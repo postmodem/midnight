@@ -240,9 +240,11 @@ fn swapped_and_by_center() {
 
 #[test]
 fn a_draws_answer_is_one_record() {
+    let paged = ANSWER.replace("draws: ", "draws from 100: ");
     let err = format!(
-        "midnight: drive: tick 3\n{}midnight: drive: try.drive:4: can't list the draws: no window is open\n",
-        said(ANSWER)
+        "midnight: drive: tick 3\n{}{}midnight: drive: try.drive:4: can't list the draws: no window is open\n",
+        said(ANSWER),
+        said(&paged)
     );
     let messages: Vec<String> = logs::parse_stderr(&err)
         .iter()
@@ -253,9 +255,12 @@ fn a_draws_answer_is_one_record() {
         [
             "drive: tick 3",
             "drive: draws",
+            "drive: draws",
             "drive: try.drive:4: can't list the draws: no window is open"
         ]
     );
+    let extracted = d::answers_text(&said(&paged));
+    assert_eq!(extracted, paged);
 }
 
 /// A task in a fresh directory, and a stub compiler whose `build` makes a

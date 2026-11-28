@@ -24,13 +24,22 @@ pub fn segments(command: &str) -> Vec<String> {
     let chars: Vec<char> = command.chars().collect();
     let mut out = vec![String::new()];
     let mut quote: Option<char> = None;
+    let mut escaped = false;
     for (i, &ch) in chars.iter().enumerate() {
         let before = if i > 0 { chars[i - 1] } else { ' ' };
         let last = out.last_mut().expect("a segment");
-        if let Some(q) = quote {
-            if ch == q {
+        if escaped {
+            escaped = false;
+            last.push(ch);
+        } else if let Some(q) = quote {
+            if q == '"' && ch == '\\' {
+                escaped = true;
+            } else if ch == q {
                 quote = None;
             }
+            last.push(ch);
+        } else if ch == '\\' {
+            escaped = true;
             last.push(ch);
         } else if ch == '\'' || ch == '"' {
             quote = Some(ch);
@@ -232,6 +241,9 @@ pub fn segment_words(words: &[String]) -> (Vec<String>, Vec<String>) {
                     found.push(target.to_string());
                 }
             } else if NO_PATHS.contains(&cmd.as_str()) {
+                if w.contains(['$', '`']) {
+                    review.push(format!("`{w}`"));
+                }
                 continue;
             } else if pattern_first && ["-e", "--regexp", "--expression"].contains(&w.as_str()) {
                 take = Take::Program;

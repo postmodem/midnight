@@ -20,7 +20,11 @@
 set -euo pipefail
 runs=${RUNS:-3}
 here=$(cd "$(dirname "$0")/.." && pwd)
-midnight=${MIDNIGHT:-"cargo run -q --release --manifest-path $here/Cargo.toml --"}
+if [ -n "${MIDNIGHT:-}" ]; then
+  read -r -a midnight <<< "$MIDNIGHT"
+else
+  midnight=(cargo run -q --release --manifest-path "$here/Cargo.toml" --)
+fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -29,7 +33,11 @@ trap 'rm -rf "$work"' EXIT
 best() {
   local fastest="" ms
   for _ in $(seq "$runs"); do
-    ms=$(env ${2:+MIDNIGHT_WINDOW=$2} "$1" | awk -F': ' '$1 == "ms_per_tick" { print $2 }')
+    if [ -n "$2" ]; then
+      ms=$(MIDNIGHT_WINDOW="$2" "$1" | awk -F': ' '$1 == "ms_per_tick" { print $2 }')
+    else
+      ms=$("$1" | awk -F': ' '$1 == "ms_per_tick" { print $2 }')
+    fi
     if [ -z "$fastest" ] || awk -v a="$ms" -v b="$fastest" 'BEGIN { exit !(a < b) }'; then
       fastest=$ms
     fi
@@ -48,7 +56,7 @@ for shapes in 0 10000 100000 1000000; do
       sed -e "s/^SHAPES = .*/SHAPES = $shapes/" -e 's/^gpu system show/system show/' \
         "$here/bench/draw_frame.12am" > "$work/$name.12am"
     fi
-    $midnight build "$work/$name.12am" -o "$work/$name"
+    "${midnight[@]}" build "$work/$name.12am" -o "$work/$name"
     if [ -z "$device" ]; then
       device=$(MIDNIGHT_GPU=${MIDNIGHT_GPU:+$MIDNIGHT_GPU,}info MIDNIGHT_WINDOW=headless "$work/$name" 2>&1 >/dev/null |
         sed -n '1s/^midnight: gpu: //p')
@@ -63,7 +71,7 @@ printf '\n%-10s %-11s %12s %12s %12s\n' characters "drawn by" shown headless fra
 for characters in 0 10000 100000; do
   name="draw_text_$characters"
   sed "s/^CHARACTERS = .*/CHARACTERS = $characters/" "$here/bench/draw_text.12am" > "$work/$name.12am"
-  $midnight build "$work/$name.12am" -o "$work/$name"
+  "${midnight[@]}" build "$work/$name.12am" -o "$work/$name"
   shown=$(best "$work/$name" "")
   headless=$(best "$work/$name" headless)
   frame=$(awk -v a="$shown" -v b="$headless" 'BEGIN { printf "%.3f", a - b }')

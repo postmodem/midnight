@@ -237,27 +237,29 @@ pub fn bad_variable(env: &Env) -> Option<String> {
                     .split(':')
                     .any(|d| !d.starts_with("/nix/store/"))
             } else {
-                name.starts_with("LD_") || name.starts_with("GCONV")
+                name.starts_with("LD_") || name.starts_with("DYLD_") || name.starts_with("GCONV")
             }
         })
         .map(str::to_string)
 }
 
-/// The file arguments of a compiler call: the files, and what `-o` names.
-pub fn file_args(argv: &[String]) -> (Vec<String>, Option<String>) {
+/// The file arguments of a compiler call: the files, and every path given to `-o`.
+pub fn file_args(argv: &[String]) -> (Vec<String>, Vec<String>) {
     let mut files = Vec::new();
-    let mut out = None;
+    let mut outs = Vec::new();
     let mut rest = argv.iter().skip(1);
     while let Some(arg) = rest.next() {
         if arg == "-o" {
-            out = rest.next().cloned();
+            if let Some(path) = rest.next() {
+                outs.push(path.clone());
+            }
         } else if arg == "--format" {
             rest.next();
         } else if !arg.starts_with('-') {
             files.push(arg.clone());
         }
     }
-    (files, out)
+    (files, outs)
 }
 
 /// Why a call must be refused, or None. root is the run's directory.
@@ -265,9 +267,14 @@ pub fn refusal(argv: &[String], caller: &Env, cwd: &str, root: &str) -> Option<S
     if let Some(variable) = bad_variable(caller) {
         return Some(format!("the variable `{variable}` is not allowed"));
     }
-    let (files, out) = file_args(argv);
+    if let Some(command) = argv.first().map(String::as_str)
+        && matches!(command, "session" | "drive" | "session-holder")
+    {
+        return Some(format!("`{command}` is not allowed in an eval run"));
+    }
+    let (files, outs) = file_args(argv);
     let mut named: Vec<(&str, String)> = files.iter().map(|f| ("file", f.clone())).collect();
-    if let Some(out) = &out {
+    for out in &outs {
         named.push(("-o", out.clone()));
     }
     if let Some(drive) = lookup(caller, "MIDNIGHT_DRIVE") {
@@ -278,9 +285,10 @@ pub fn refusal(argv: &[String], caller: &Env, cwd: &str, root: &str) -> Option<S
             return Some(format!("{what} `{path}` is outside this directory"));
         }
     }
-    let mut sources: Vec<String> = proc::glob_suffix(root, ".12am")
-        .iter()
-        .map(|f| text::join(&[root, f]))
+    let mut sources: Vec<String> = proc::walk(root, true)
+        .into_iter()
+        .filter(|f| text::basename(f).ends_with(".12am"))
+        .map(|f| text::join(&[root, &f]))
         .collect();
     sources.extend(
         files

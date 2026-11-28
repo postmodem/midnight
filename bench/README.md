@@ -5,7 +5,8 @@ nix run .#bench
 ```
 
 builds `examples/bench.12am` (one million entities with two `Float32`
-components, moved for 100 ticks) and `baseline.c` (the same work written by
+components, moved for 100 ticks, run on one thread with `MIDNIGHT_THREADS=1`)
+and `baseline.c` (the same work written by
 hand) with the same C flags, and prints the time per tick of each, their
 ratio and their peak memory. It then runs `churn.12am`, which measures
 `spawn`, `despawn`, `add`, `remove` and `e[C]`.
@@ -57,10 +58,12 @@ nix develop -c bash tests/window/compositor.sh bash bench/draws.sh
 ```
 
 times `draw_frame.12am`, which draws 0 to 1,000,000 shapes a tick in a
-window of 1920 by 1080, from a GPU system and from an ordinary one, with the
-window shown in the compositor of the window tests and headless, and prints
-the time per tick of each and their difference: what a frame of those
-shapes adds to a tick. `VK_DRIVER_FILES` chooses the device.
+window of 1920 by 1080, from a GPU system and from an ordinary one, and
+`draw_text.12am`, which draws 0 to 100,000 characters of text from an
+ordinary system, with the window shown in the compositor of the window
+tests and headless, and prints the time per tick of each and their
+difference: what a frame of those draws adds to a tick. `VK_DRIVER_FILES`
+chooses the device.
 
 The reference's "What things cost" has the numbers these measure, and what
 follows from them.

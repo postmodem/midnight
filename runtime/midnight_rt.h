@@ -1222,11 +1222,11 @@ static inline uint64_t mn_strict_enter(void) {
     uint64_t saved;
     __asm__ volatile("mrs %0, fpcr" : "=r"(saved));
     uint64_t strict = saved | (UINT64_C(1) << 24); /* FZ */
-    __asm__ volatile("msr fpcr, %0" : : "r"(strict));
+    __asm__ volatile("msr fpcr, %0" : : "r"(strict) : "memory");
     return saved;
 }
 static inline void mn_strict_leave(uint64_t saved) {
-    __asm__ volatile("msr fpcr, %0" : : "r"(saved));
+    __asm__ volatile("msr fpcr, %0" : : "r"(saved) : "memory");
 }
 #endif
 

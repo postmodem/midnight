@@ -30,30 +30,34 @@ value() {
 # Runs a program once. Its output goes to $work/NAME.out and its peak
 # resident memory, in bytes, to $work/NAME.rss.
 run_once() {
-  hyperfine -N --runs 1 --style none \
-    --output "$work/$1.out" --export-json "$work/$1.json" \
-    "$work/$1" >/dev/null 2>&1
-  jq '.results[0].memory_usage_byte[0]' "$work/$1.json" >"$work/$1.rss"
+  local name=$1
+  shift
+  env "$@" hyperfine -N --runs 1 --style none \
+    --output "$work/$name.out" --export-json "$work/$name.json" \
+    "$work/$name" >/dev/null 2>&1
+  jq '.results[0].memory_usage_byte[0]' "$work/$name.json" >"$work/$name.rss"
 }
 
 # Runs a program RUNS times. Keeps the output of the fastest run in
 # $work/NAME.out and the largest peak memory in $work/NAME.rss.
 run_best() {
+  local name=$1
+  shift
   local best="" peak=0 seconds rss
   for _ in $(seq "$runs"); do
-    run_once "$1"
-    seconds=$(value "$1" seconds)
-    rss=$(cat "$work/$1.rss")
+    run_once "$name" "$@"
+    seconds=$(value "$name" seconds)
+    rss=$(cat "$work/$name.rss")
     if [ "$rss" -gt "$peak" ]; then
       peak=$rss
     fi
     if [ -z "$best" ] || awk -v a="$seconds" -v b="$best" 'BEGIN { exit !(a < b) }'; then
       best=$seconds
-      cp "$work/$1.out" "$work/$1.best"
+      cp "$work/$name.out" "$work/$name.best"
     fi
   done
-  mv "$work/$1.best" "$work/$1.out"
-  echo "$peak" >"$work/$1.rss"
+  mv "$work/$name.best" "$work/$name.out"
+  echo "$peak" >"$work/$name.rss"
 }
 
 megabytes() {
@@ -65,10 +69,12 @@ report() {
     "$2" "$(value "$1" ms_per_tick)" "$(value "$1" updates_per_second)" "$(megabytes "$1")"
 }
 
-run_best bench
+# Compare single-threaded Midnight against single-threaded C; multi-core
+# scaling is measured by `nix run .#bench-cores`.
+run_best bench MIDNIGHT_THREADS=1
 run_best baseline
 
-echo "$(value bench entities) entities, $(value bench ticks) ticks, fastest of $runs runs"
+echo "$(value bench entities) entities, $(value bench ticks) ticks, 1 thread, fastest of $runs runs"
 report bench bench.12am
 report baseline baseline.c
 awk -v m="$(value bench seconds)" -v c="$(value baseline seconds)" \

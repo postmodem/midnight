@@ -20,7 +20,28 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#if defined(__x86_64__)
 #include <xmmintrin.h>
+static inline uint64_t strict_enter(void) {
+    unsigned int saved = _mm_getcsr();
+    _mm_setcsr(saved | 0x8040u);
+    return saved;
+}
+static inline void strict_leave(uint64_t saved) {
+    _mm_setcsr((unsigned int)saved);
+}
+#elif defined(__aarch64__)
+static inline uint64_t strict_enter(void) {
+    uint64_t saved;
+    __asm__ volatile("mrs %0, fpcr" : "=r"(saved));
+    uint64_t strict = saved | (UINT64_C(1) << 24);
+    __asm__ volatile("msr fpcr, %0" : : "r"(strict) : "memory");
+    return saved;
+}
+static inline void strict_leave(uint64_t saved) {
+    __asm__ volatile("msr fpcr, %0" : : "r"(saved) : "memory");
+}
+#endif
 
 #include <webgpu/webgpu.h>
 #include <webgpu/wgpu.h>
@@ -339,18 +360,17 @@ int main(int argc, char **argv) {
     group_descriptor.entries = entries;
     group = wgpuDeviceCreateBindGroup(device, &group_descriptor);
 
-    unsigned int saved = _mm_getcsr();
     uint64_t sqrt_count = (0x100000000ull + stride - 1) / stride;
     for (uint64_t base = 0; base < sqrt_count; base += CHUNK) {
         uint32_t count = (uint32_t)(sqrt_count - base < CHUNK ? sqrt_count - base : CHUNK);
         const uint32_t *got = run(0, (uint32_t)base, stride, count);
-        _mm_setcsr(saved | 0x8040u);
+        uint64_t saved = strict_enter();
         for (uint32_t i = 0; i < count; i++) {
             uint32_t k = (uint32_t)base + i;
             uint32_t a = stride == 1 ? k : k * stride + hash(k) % stride;
             compare("sqrt", a, UINT32_MAX, cpu_sqrt(a), got[i]);
         }
-        _mm_setcsr(saved);
+        strict_leave(saved);
         wgpuBufferUnmap(readback);
     }
     printf("sqrt: %llu inputs\n", (unsigned long long)sqrt_count);
@@ -360,13 +380,13 @@ int main(int argc, char **argv) {
         for (uint64_t base = 0; base < total; base += CHUNK) {
             uint32_t count = (uint32_t)(total - base < CHUNK ? total - base : CHUNK);
             const uint32_t *got = run(kind, (uint32_t)base, 1, count);
-            _mm_setcsr(saved | 0x8040u);
+            uint64_t saved = strict_enter();
             for (uint32_t i = 0; i < count; i++) {
                 uint32_t a, b;
                 div_inputs(kind, (uint32_t)base + i, &a, &b);
                 compare("div", a, b, cpu_div(a, b), got[i]);
             }
-            _mm_setcsr(saved);
+            strict_leave(saved);
             wgpuBufferUnmap(readback);
         }
     }

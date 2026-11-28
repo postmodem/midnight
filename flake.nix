@@ -173,6 +173,8 @@
           "gpu_strict_div_sqrt"
           "window_frames"
           "window_drawn"
+          "text_stats"
+          "session_capture"
         ];
 
       # The suite's ThreadSanitizer tests.
@@ -481,14 +483,38 @@
               '';
 
           nixfmt =
+            let
+              nixFiles = lib.fileset.toSource {
+                root = ./.;
+                fileset = lib.fileset.fileFilter (file: file.hasExt "nix") ./.;
+              };
+            in
             pkgs.runCommand "check-nixfmt"
               {
                 nativeBuildInputs = [ pkgs.nixfmt ];
               }
               ''
-                find ${self} -name '*.nix' -exec nixfmt --check {} +
+                find ${nixFiles} -name '*.nix' -exec nixfmt --check {} +
                 touch $out
               '';
+
+          # The harness's tests, tests/harness.rs, with the package as the
+          # compiler where they need one.
+          evals = midnight.overrideAttrs {
+            pname = "midnight-eval-tests";
+            src = evalsSrc;
+            MIDNIGHT_BIN = lib.getExe midnight;
+            EVAL_COREUTILS = "${pkgs.coreutils}/bin";
+            buildPhase = ''
+              export HOME=$TMPDIR
+              cargo test --offline --release --test harness
+            '';
+            doCheck = false;
+            installPhase = ''
+              touch $out
+            '';
+            postInstall = "";
+          };
         }
         // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           # The suite's GPU mode on llvmpipe, release and debug builds.
@@ -501,6 +527,7 @@
                 MIDNIGHT_WINDOW_FLAGS = windowFlagsFor pkgs;
                 MIDNIGHT_TEST_GPU = "software";
                 MIDNIGHT_TEST_SOFTWARE_ICD = softwareIcdFor pkgs;
+                NIX_HARDENING_ENABLE = "";
               }
               ''
                 export HOME=$TMPDIR XDG_RUNTIME_DIR=$TMPDIR
@@ -535,24 +562,6 @@
                 bash tests/window/test.sh $TMPDIR/window | tee $out/log
               '';
 
-          # The harness's tests, tests/harness.rs, with the package as the
-          # compiler where they need one.
-          evals = midnight.overrideAttrs {
-            pname = "midnight-eval-tests";
-            src = evalsSrc;
-            MIDNIGHT_BIN = lib.getExe midnight;
-            EVAL_COREUTILS = "${pkgs.coreutils}/bin";
-            buildPhase = ''
-              export HOME=$TMPDIR
-              cargo test --offline --release --test harness
-            '';
-            doCheck = false;
-            installPhase = ''
-              touch $out
-            '';
-            postInstall = "";
-          };
-
           # The suite's ThreadSanitizer tests.
           tsan =
             pkgs.runCommand "midnight-tsan-tests"
@@ -560,6 +569,7 @@
                 MIDNIGHT_BIN = lib.getExe midnight;
                 MIDNIGHT_CC = lib.getExe' pkgs.clang "clang";
                 MIDNIGHT_TEST_TSAN = "1";
+                NIX_HARDENING_ENABLE = "";
               }
               ''
                 export HOME=$TMPDIR

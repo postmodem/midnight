@@ -269,3 +269,17 @@ fn an_odd_call_does_not_stop_the_audit() {
     assert_eq!(paths, ["/etc/x"]);
     assert!(review[0].get("what").to_text().contains("audit failed"));
 }
+
+#[test]
+fn escaped_quotes_and_echo_subshells_are_audited() {
+    let segs = audit::segments(r#"echo "a\"b"; cat /etc/passwd"#);
+    assert_eq!(segs, [r#"echo "a\"b""#, "cat /etc/passwd"]);
+    let (escapes, review) = run_audit(&[bash("echo $(cat /etc/passwd)")]);
+    assert!(escapes.is_empty());
+    assert!(
+        review
+            .iter()
+            .any(|e| e.get("what").to_text().contains("$(cat")),
+        "expected echo subshell to require review: {review:?}"
+    );
+}

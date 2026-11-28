@@ -102,10 +102,13 @@ pub fn parse_stderr(text: &str) -> Vec<Map> {
     let lines: Vec<&str> = lines.iter().map(|l| text::chomp(l)).collect();
     let mut out = Vec::new();
     let mut answer = false;
-    let draws = format!("{SAID}draws: ");
     let more = format!("{SAID}  ");
     for (i, line) in lines.iter().enumerate() {
-        if line.starts_with(&draws) {
+        if line
+            .strip_prefix(SAID)
+            .and_then(crate::draws::after_draws_prefix)
+            .is_some()
+        {
             answer = true;
             out.push(record("midnight", "drive: draws", None, None));
             continue;

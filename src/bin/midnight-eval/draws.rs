@@ -51,17 +51,33 @@ pub struct Answer {
     pub header: Vec<String>,
 }
 
+/// The rest of a `draws` answer header after `draws: ` or `draws from N: `.
+pub fn after_draws_prefix(line: &str) -> Option<&str> {
+    if let Some(rest) = line.strip_prefix("draws: ") {
+        return Some(rest);
+    }
+    let rest = line.strip_prefix("draws from ")?;
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    if digits == 0 {
+        return None;
+    }
+    rest[digits..].strip_prefix(": ")
+}
+
 /// The lines of every `draws` answer in a program's standard error, with
 /// `midnight: drive: ` removed: each answer's first line and the lines
 /// after it that go on with two spaces.
 pub fn answers_text(stderr: &str) -> String {
     let mut out = String::new();
     let mut inside = false;
-    let first = format!("{SAID}draws: ");
     let more = format!("{SAID}  ");
     for line in text::lines(stderr) {
         let line = text::chomp(line);
-        if line.starts_with(&first) {
+        if line
+            .strip_prefix(SAID)
+            .and_then(after_draws_prefix)
+            .is_some()
+        {
             inside = true;
         } else if !(inside && line.starts_with(&more)) {
             inside = false;
@@ -157,9 +173,9 @@ pub fn shape(line: &str) -> Shape {
     }
 }
 
-/// `draws: N tick(s), SIZE, N draw(s)`: the tick and the size.
+/// `draws: N tick(s), SIZE, N draw(s)` (or `draws from K: ...`): the tick and the size.
 fn header(line: &str) -> Option<(i64, String)> {
-    let rest = line.strip_prefix("draws: ")?;
+    let rest = after_draws_prefix(line)?;
     let n = rest.chars().take_while(|c| c.is_ascii_digit()).count();
     if n == 0 {
         return None;

@@ -375,6 +375,32 @@ fn refuses_while_any_file_requires_outside() {
 }
 
 #[test]
+fn refuses_hidden_dotdir_require_and_session_subcommands() {
+    let s = Setup::new();
+    s.root.write(".hidden/evil.12am", "require \"../../x\"\n");
+    s.assert_refused(&["check", "solution.12am"], &[]);
+
+    let s2 = Setup::new();
+    s2.assert_refused(&["session", "start", "solution.12am"], &[]);
+    s2.assert_refused(&["drive", "tick"], &[]);
+    s2.assert_refused(
+        &[
+            "build",
+            "solution.12am",
+            "-o",
+            &s2.other.path("a"),
+            "-o",
+            "ok",
+        ],
+        &[],
+    );
+    s2.assert_refused(
+        &["check", "solution.12am"],
+        &[("DYLD_INSERT_LIBRARIES", "/opt/x.dylib")],
+    );
+}
+
+#[test]
 fn refuses_every_form_of_a_require_outside() {
     let s = Setup::new();
     let name = s.other_name();

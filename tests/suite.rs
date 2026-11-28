@@ -542,20 +542,9 @@ fn answers_match_expected(extension: &str, pick: fn(&str) -> String, what: &str)
 
 #[test]
 fn benchmarks_compile() {
-    let sources: Vec<PathBuf> = [
-        "examples/bench.12am",
-        "bench/churn.12am",
-        "bench/gpu_gravity.12am",
-        "bench/gpu_move.12am",
-        "bench/gpu_move_read.12am",
-        "bench/cores_age.12am",
-        "bench/cores_flee.12am",
-        "bench/cores_small.12am",
-    ]
-    .iter()
-    .map(PathBuf::from)
-    .filter(|path| path.exists())
-    .collect();
+    let mut sources = vec![PathBuf::from("examples/bench.12am")];
+    sources.extend(programs("bench"));
+    sources.retain(|path| path.exists());
     let dir = scratch("bench");
     let jobs: Vec<(&PathBuf, Mode)> = sources
         .iter()
@@ -6044,6 +6033,9 @@ fn session_commands() {
         assert!(place.sessions().join("ticker").exists());
         ok(place.run(&["session", "list"]), 0, "", "");
         assert!(!place.sessions().join("ticker").exists());
+    } else {
+        let (status, _, _) = place.run(&["session", "stop", "ticker"]);
+        assert_eq!(status, Some(0));
     }
 
     // A window program: `info` from the caller gives a `headless` line, an
@@ -6151,34 +6143,36 @@ fn session_commands() {
     );
     let long = SessionPlace::new("long");
     let fixed = long.runtime.as_os_str().len() + "/midnight/sessions/n/socket".len();
-    let deeper = long.runtime.join("a".repeat(101 - fixed - 1));
-    std::fs::DirBuilder::new()
-        .mode(0o700)
-        .create(&deeper)
-        .expect("make a directory");
-    let socket = deeper.join("midnight/sessions/n/socket");
-    assert_eq!(socket.as_os_str().len(), 101);
-    let mut command = long.command(&[
-        OsStr::new("session"),
-        OsStr::new("start"),
-        OsStr::new(ticker),
-        OsStr::new("--name"),
-        OsStr::new("n"),
-    ]);
-    let output = command
-        .env("XDG_RUNTIME_DIR", &deeper)
-        .output()
-        .expect("run midnight");
-    assert_eq!(
-        (output.status.code(), text(&output.stderr)),
-        (
-            Some(1),
-            format!(
-                "midnight: the socket `{}` would be longer than 100 bytes; set XDG_RUNTIME_DIR to a shorter directory\n",
-                socket.display()
+    if fixed + 1 < 101 {
+        let deeper = long.runtime.join("a".repeat(101 - fixed - 1));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&deeper)
+            .expect("make a directory");
+        let socket = deeper.join("midnight/sessions/n/socket");
+        assert_eq!(socket.as_os_str().len(), 101);
+        let mut command = long.command(&[
+            OsStr::new("session"),
+            OsStr::new("start"),
+            OsStr::new(ticker),
+            OsStr::new("--name"),
+            OsStr::new("n"),
+        ]);
+        let output = command
+            .env("XDG_RUNTIME_DIR", &deeper)
+            .output()
+            .expect("run midnight");
+        assert_eq!(
+            (output.status.code(), text(&output.stderr)),
+            (
+                Some(1),
+                format!(
+                    "midnight: the socket `{}` would be longer than 100 bytes; set XDG_RUNTIME_DIR to a shorter directory\n",
+                    socket.display()
+                )
             )
-        )
-    );
+        );
+    }
 }
 
 /// `skills/midnight/SKILL.md` is an Agent Skill: frontmatter with `name:
@@ -6704,8 +6698,12 @@ fn shown_frames(dir: &Path, source: &Path, mode: Mode, device: Device) -> Result
     };
     let _ = close.send(());
     if !answered {
-        // Unblocks the writer when the program never opened the pipe.
-        let _ = std::fs::OpenOptions::new().read(true).open(&pipe);
+        // Opening read+write never blocks on a FIFO and unblocks the writer
+        // if the program never opened the pipe.
+        let _ = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&pipe);
     }
     let _ = writer.join();
     let mut run = shown.finish(Duration::from_secs(30));
