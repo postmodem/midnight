@@ -1,0 +1,21 @@
+# Calling `exit` mid-tick after a drawing GPU system leaves the previous
+# completed frame's draws intact for `draws`.
+
+component Dot
+  x: Float32
+end
+
+gpu system show
+  each Dot do |d|
+    Draw.circle(d.x + Time.tick * 50, 10, 3, Color(255, 255, 255))
+  end
+end
+
+system leave_on_second
+  exit(0) if Time.tick == 1
+end
+
+spawn Dot(10)
+Window.open("Exit", 100, 100)
+World.tick
+World.tick

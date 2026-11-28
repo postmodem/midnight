@@ -1,0 +1,42 @@
+# Despawning an entity after CPU writes drop every data column off the GPU
+# still updates the GPU's Entity column so the next GPU dispatch sees the
+# swapped-in handle, not the dead one.
+
+component Pos
+  x: Float32
+end
+
+component Seen
+  matched: Int32
+end
+
+resource Target
+  e: Entity = Entity.none
+end
+
+gpu system check
+  each Entity, Pos, Seen do |e, pos, seen|
+    seen.matched = e == Target.e ? 1 : 0
+    pos.x += 0.0
+  end
+end
+
+a = spawn Pos(1), Seen(0)
+b = spawn Pos(2), Seen(0)
+Target.e = b
+
+World.tick
+
+# Overwrite Pos and Seen on the CPU so no data column stays active on the GPU,
+# then despawn `a` (swapping `b` into row 0).
+each Pos, Seen do |p, s|
+  p.x += 10
+  s.matched = 0
+end
+a.despawn
+
+World.tick
+
+each Entity, Seen do |e, s|
+  puts "#{e} #{s.matched}"
+end

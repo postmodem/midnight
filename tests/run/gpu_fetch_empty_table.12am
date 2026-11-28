@@ -1,0 +1,22 @@
+# Despawning every row of an ON_GPU table and spawning a fresh row before a
+# CPU read leaves zero GPU rows to copy back (must not call memcpy with NULL).
+
+component Pos
+  x: Float32
+end
+
+gpu system bump
+  each Pos do |p|
+    p.x += 1
+  end
+end
+
+e = spawn Pos(5)
+World.tick
+
+e.despawn
+spawn Pos(42)
+
+each Pos do |p|
+  puts p.x
+end

@@ -213,7 +213,7 @@ typedef struct MnWorld {
     /* Nesting depth of `each`. */
     uint32_t defer_depth;
     /* Number of queued structural changes. */
-    uint32_t deferred_count;
+    size_t deferred_count;
     const MnProgram *program;
     /* Runtime-private fields follow. */
     uint32_t slot_capacity;

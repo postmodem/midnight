@@ -83,7 +83,7 @@ typedef struct Worker {
     _Atomic uint32_t asleep;
     uint32_t index;
     /* The loop count the thread has seen. Its own, once it runs. */
-    uint32_t seen;
+    uint64_t seen;
     /* The state of the `jitter` generator. */
     uint64_t random;
     pthread_t handle;
@@ -122,7 +122,7 @@ static struct {
 
     /* Counts the loops. A thread with nothing to do waits for it to
      * change. */
-    _Alignas(64) _Atomic uint32_t epoch;
+    _Alignas(64) _Atomic uint64_t epoch;
     _Atomic uint32_t shutdown;
     /* The threads inside the loop besides the caller, or CLOSED. */
     _Alignas(64) _Atomic uint32_t inside;
@@ -376,7 +376,9 @@ static _Noreturn void fail_wait(void) {
     for (;;) {
         pthread_mutex_lock(&pool.fail_mutex);
         uint64_t limit = atomic_load(&pool.limit);
-        if (all_before_finished(limit)) loop->failed(loop->context, limit);
+        if (all_before_finished(limit) && atomic_load(&pool.limit) == limit) {
+            loop->failed(loop->context, limit);
+        }
         pthread_mutex_unlock(&pool.fail_mutex);
         struct timespec pause = {0, FAIL_WAIT_NS};
         nanosleep(&pause, NULL);
@@ -426,13 +428,13 @@ static void loop_leave(void) {
 
 /* Returns the loop count once it is no longer the one the thread has
  * seen: polls, then blocks unless `awake`. */
-static uint32_t next_epoch(Worker *me) {
-    uint32_t seen = me->seen;
+static uint64_t next_epoch(Worker *me) {
+    uint64_t seen = me->seen;
     for (;;) {
         uint64_t started = now_ns();
         do {
             for (int i = 0; i < 16; i++) {
-                uint32_t epoch = atomic_load(&pool.epoch);
+                uint64_t epoch = atomic_load(&pool.epoch);
                 if (epoch != seen) return epoch;
                 cpu_relax();
             }

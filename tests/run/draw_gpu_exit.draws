@@ -1,0 +1,3 @@
+draws: 1 tick, 100x100, 1 draw
+  Window.background = Color(0, 0, 0, 255)
+  Draw.circle(10.0, 10.0, 3.0, Color(255, 255, 255, 255))

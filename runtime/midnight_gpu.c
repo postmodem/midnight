@@ -12,6 +12,7 @@
 #include "midnight_gpu.h"
 
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -223,8 +224,13 @@ extern void *__interceptor_dlopen(const char *file, int mode)
  *   symbolizer the same thing: the program itself is opened and closed.
  *   The list is read again when it is next needed. */
 void *dlopen(const char *file, int mode) {
-    static void *(*next)(const char *, int);
-    if (!next) next = (void *(*)(const char *, int))dlsym(RTLD_NEXT, "dlopen");
+    typedef void *(*DlopenFn)(const char *, int);
+    static _Atomic(DlopenFn) next_fn;
+    DlopenFn next = atomic_load_explicit(&next_fn, memory_order_acquire);
+    if (!next) {
+        next = (DlopenFn)dlsym(RTLD_NEXT, "dlopen");
+        atomic_store_explicit(&next_fn, next, memory_order_release);
+    }
     if ((mode & RTLD_DEEPBIND) && __interceptor_dlopen) {
         return __interceptor_dlopen(file, mode);
     }
@@ -472,7 +478,20 @@ static const void *buffer_read(const Buffer *buffer, uint64_t bytes) {
     device_poll_until(&done);
     gpu.pending = false;
     if (done < 0) gpu_fail("can't read a buffer back");
-    return wgpuBufferGetConstMappedRange(buffer->handle, 0, (size_t)bytes);
+    const void *mapped =
+        wgpuBufferGetConstMappedRange(buffer->handle, 0, (size_t)bytes);
+    if (!mapped) gpu_fail("can't read a buffer back");
+    return mapped;
+}
+
+/* Grows a uint32_t capacity by doubling until it is at least `need`. */
+static uint32_t grow_u32(uint32_t current, uint32_t initial, uint32_t need) {
+    uint32_t capacity = current ? current : initial;
+    while (capacity < need) {
+        if (capacity > UINT32_MAX / 2) mn_out_of_memory();
+        capacity *= 2;
+    }
+    return capacity;
 }
 
 /* ---- Column copies ------------------------------------------------------- */
@@ -507,9 +526,10 @@ static Column *column_for(MnTable *table, const MnGpuColumn *named) {
         table->gpu = copies;
     }
     if (copies->count == copies->capacity) {
-        uint32_t capacity = copies->capacity ? copies->capacity * 2 : 4;
+        if (copies->count == UINT32_MAX) mn_out_of_memory();
+        uint32_t capacity = grow_u32(copies->capacity, 4, copies->count + 1);
         copies->columns =
-            mn_realloc(copies->columns, (size_t)capacity * sizeof(Column));
+            mn_realloc(copies->columns, mn_mul((size_t)capacity, sizeof(Column)));
         copies->capacity = capacity;
     }
     column = &copies->columns[copies->count++];
@@ -529,8 +549,8 @@ static uint8_t row_marks(const Column *column, uint32_t row) {
 /* Gives a row a mark, listing the row if it is not listed. */
 static void row_mark(Column *column, uint32_t row, uint8_t mark) {
     if (row >= column->marks_capacity) {
-        uint32_t capacity = column->marks_capacity ? column->marks_capacity : 64;
-        while (capacity <= row) capacity *= 2;
+        if (row == UINT32_MAX) mn_out_of_memory();
+        uint32_t capacity = grow_u32(column->marks_capacity, 64, row + 1);
         column->marks = mn_realloc(column->marks, capacity);
         memset(column->marks + column->marks_capacity, 0,
                capacity - column->marks_capacity);
@@ -538,10 +558,11 @@ static void row_mark(Column *column, uint32_t row, uint8_t mark) {
     }
     if (!(column->marks[row] & ROW_LISTED)) {
         if (column->listed_count == column->listed_capacity) {
+            if (column->listed_count == UINT32_MAX) mn_out_of_memory();
             uint32_t capacity =
-                column->listed_capacity ? column->listed_capacity * 2 : 16;
-            column->listed =
-                mn_realloc(column->listed, capacity * sizeof(uint32_t));
+                grow_u32(column->listed_capacity, 16, column->listed_count + 1);
+            column->listed = mn_realloc(
+                column->listed, mn_mul((size_t)capacity, sizeof(uint32_t)));
             column->listed_capacity = capacity;
         }
         column->listed[column->listed_count++] = row;
@@ -695,8 +716,10 @@ static void column_ready(MnTable *table, Column *column) {
         uint32_t row = column->listed[i];
         if (!(column->marks[row] & ROW_SEND) || row >= column->held) continue;
         if (count == gpu.rows_capacity) {
-            gpu.rows_capacity = gpu.rows_capacity ? gpu.rows_capacity * 2 : 64;
-            gpu.rows = mn_realloc(gpu.rows, gpu.rows_capacity * sizeof(uint32_t));
+            if (count == UINT32_MAX) mn_out_of_memory();
+            gpu.rows_capacity = grow_u32(gpu.rows_capacity, 64, count + 1);
+            gpu.rows = mn_realloc(
+                gpu.rows, mn_mul((size_t)gpu.rows_capacity, sizeof(uint32_t)));
         }
         gpu.rows[count++] = row;
     }
@@ -732,8 +755,11 @@ static void column_overwrite(MnTable *table, Column *column) {
 
 static Fetch *fetch_push(MnTable *table, Column *column, uint32_t row) {
     if (gpu.fetch_count == gpu.fetch_capacity) {
-        uint32_t capacity = gpu.fetch_capacity ? gpu.fetch_capacity * 2 : 16;
-        gpu.fetches = mn_realloc(gpu.fetches, capacity * sizeof(Fetch));
+        if (gpu.fetch_count == UINT32_MAX) mn_out_of_memory();
+        uint32_t capacity =
+            grow_u32(gpu.fetch_capacity, 16, gpu.fetch_count + 1);
+        gpu.fetches =
+            mn_realloc(gpu.fetches, mn_mul((size_t)capacity, sizeof(Fetch)));
         gpu.fetch_capacity = capacity;
     }
     Fetch *fetch = &gpu.fetches[gpu.fetch_count++];
@@ -788,7 +814,7 @@ static void fetch_whole(MnTable *table, Column *column,
         memcpy(saved, data + (size_t)row * size, size);
         saved += size;
     }
-    memcpy(data, from, (size_t)column->held * size);
+    if (column->held != 0) memcpy(data, from, (size_t)column->held * size);
     saved = gpu.saved;
     for (uint32_t i = 0; i < column->listed_count; i++) {
         uint32_t row = column->listed[i];
@@ -1021,10 +1047,12 @@ typedef struct Block {
     /* The uniform words, the outer columns, the inner columns, the error
      * word, the zeros and the draw records. */
     uint32_t binding_count;
-    /* One per table of the outer query, in the query's order. */
+    /* One per table of the outer query (two slots per table when the block
+     * draws, so a mid-tick exit does not overwrite the last frame's records). */
     Target *targets;
     uint32_t target_count;
-    /* When the block draws, the draw records of each table, as `targets`. */
+    uint32_t target_slots;
+    /* When the block draws, two draw-record buffers per table, as `targets`. */
     Buffer *records;
     /* The uniform words of every table, table t's at t * uniform_stride
      * bytes, and the copy of them in CPU memory that a run fills and
@@ -1073,7 +1101,9 @@ static uint32_t records_binding(const MnGpuBlock *block) {
 
 /* The bytes of a block's draw records for a table of `rows` rows. */
 static uint64_t records_bytes(const MnGpuBlock *block, uint64_t rows) {
-    return rows * block->draws * sizeof(MnDraw);
+    uint64_t per_row = (uint64_t)block->draws * sizeof(MnDraw);
+    if (per_row != 0 && rows > UINT64_MAX / per_row) return UINT64_MAX;
+    return rows * per_row;
 }
 
 /* The distance in bytes from one table's uniform words to the next's. */
@@ -1280,17 +1310,19 @@ static Block *block_make(const MnGpuBlock *block) {
         buffer_make(&state->error_read, 4, READBACK_USAGE);
     }
     if (block->strict && !gpu.zeros.handle) buffer_make(&gpu.zeros, 8, COLUMN_USAGE);
+    state->target_slots = block->draws != 0 ? 2 : 1;
     return state;
 }
 
 void mn_gpu_device_forget(void *block_state) {
     Block *state = block_state;
     if (!state) return;
-    for (uint32_t t = 0; t < state->target_count; t++) {
-        Target *target = &state->targets[t];
+    size_t entries = (size_t)state->target_count * state->target_slots;
+    for (size_t i = 0; i < entries; i++) {
+        Target *target = &state->targets[i];
         if (target->group) wgpuBindGroupRelease(target->group);
         free(target->serials);
-        if (state->records) buffer_drop(&state->records[t]);
+        if (state->records) buffer_drop(&state->records[i]);
     }
     free(state->records);
     buffer_drop(&state->uniforms);
@@ -1401,11 +1433,13 @@ static Buffer *snapshot_ready(const MnGpuBlock *block, Block *state,
     return &snapshot->buffer;
 }
 
-/* Points the bind group of the block's table `t` at the buffers in
- * state->bound, building it again when any of them is not the one it was
- * built from. The uniform words are the table's part of their buffer. */
-static void target_bind(const MnGpuBlock *block, Block *state, uint32_t t) {
-    Target *target = &state->targets[t];
+/* Points the bind group of the block's table `t` (and draw slot `slot`) at
+ * the buffers in state->bound, building it again when any of them is not the
+ * one it was built from. The uniform words are the table's part of their
+ * buffer. */
+static void target_bind(const MnGpuBlock *block, Block *state, uint32_t t,
+                        uint32_t slot) {
+    Target *target = &state->targets[(size_t)t * state->target_slots + slot];
     uint32_t count = state->binding_count;
     if (!target->serials) target->serials = mn_calloc(count, sizeof(uint64_t));
     bool same = target->group != NULL;
@@ -1432,7 +1466,7 @@ static void target_bind(const MnGpuBlock *block, Block *state, uint32_t t) {
 }
 
 const char *mn_gpu_device_run(MnGpuBlock *block, uint32_t *uniform,
-                              void **block_state) {
+                              void **block_state, uint32_t draw_slot) {
     if (!gpu.device) return "no device";
     if (block->strict && mn_gpu_strict_refused) {
         block_to_cpu(block);
@@ -1483,23 +1517,28 @@ const char *mn_gpu_device_run(MnGpuBlock *block, uint32_t *uniform,
     }
     if (block->strict) bound[zeros_binding(block)] = gpu.zeros;
 
+    uint32_t slot = state->target_slots == 2 ? (draw_slot & 1u) : 0;
     if (state->target_count < outer->table_count) {
-        size_t more = outer->table_count - state->target_count;
-        state->targets = mn_realloc(
-            state->targets, (size_t)outer->table_count * sizeof(Target));
-        memset(state->targets + state->target_count, 0, more * sizeof(Target));
+        size_t slots = state->target_slots;
+        size_t old_entries = (size_t)state->target_count * slots;
+        size_t new_entries = (size_t)outer->table_count * slots;
+        size_t more = new_entries - old_entries;
+        state->targets =
+            mn_realloc(state->targets, mn_mul(new_entries, sizeof(Target)));
+        memset(state->targets + old_entries, 0, more * sizeof(Target));
         if (block->draws != 0) {
-            state->records = mn_realloc(
-                state->records, (size_t)outer->table_count * sizeof(Buffer));
-            memset(state->records + state->target_count, 0, more * sizeof(Buffer));
+            state->records =
+                mn_realloc(state->records, mn_mul(new_entries, sizeof(Buffer)));
+            memset(state->records + old_entries, 0, more * sizeof(Buffer));
         }
         state->target_count = outer->table_count;
     }
     size_t stride = state->uniform_stride;
-    if (state->uniforms.size < stride * outer->table_count) {
+    uint64_t need_uniforms = (uint64_t)stride * outer->table_count;
+    if (state->uniforms.size < need_uniforms) {
         /* Room for as many tables again, when the device has it. */
-        uint64_t size = stride * outer->table_count * 2;
-        if (size > gpu.max_buffer) size = stride * outer->table_count;
+        uint64_t size =
+            need_uniforms <= gpu.max_buffer / 2 ? need_uniforms * 2 : need_uniforms;
         buffer_make(&state->uniforms, size, UNIFORM_USAGE);
         free(state->uniform_words);
         state->uniform_words = mn_calloc((size_t)size, 1);
@@ -1523,17 +1562,16 @@ const char *mn_gpu_device_run(MnGpuBlock *block, uint32_t *uniform,
             bound[1 + i] = column->buffer;
         }
         if (block->draws != 0) {
-            Buffer *records = &state->records[t];
+            Buffer *records = &state->records[(size_t)t * 2 + slot];
             uint64_t need = records_bytes(block, table->count);
             if (records->size < need) {
                 /* Room for as many rows again, when the device has it. */
-                uint64_t roomy = need * 2;
-                if (roomy > gpu.max_binding) roomy = need;
+                uint64_t roomy = need <= gpu.max_binding / 2 ? need * 2 : need;
                 buffer_make(records, roomy, RECORDS_USAGE);
             }
             bound[records_binding(block)] = *records;
         }
-        target_bind(block, state, t);
+        target_bind(block, state, t, slot);
         uniform[0] = table->count;
         memcpy((char *)state->uniform_words + t * stride, uniform,
                (size_t)block->uniform_words * 4);
@@ -1562,10 +1600,11 @@ const char *mn_gpu_device_run(MnGpuBlock *block, uint32_t *uniform,
         uint64_t groups = ((uint64_t)table->count + 63) / 64;
         uint32_t across = groups < MAX_GROUPS ? (uint32_t)groups : MAX_GROUPS;
         uint32_t down = (uint32_t)((groups + MAX_GROUPS - 1) / MAX_GROUPS);
-        wgpuComputePassEncoderSetBindGroup(pass, 0, state->targets[t].group, 0,
-                                           NULL);
+        wgpuComputePassEncoderSetBindGroup(
+            pass, 0, state->targets[(size_t)t * state->target_slots + slot].group,
+            0, NULL);
         wgpuComputePassEncoderDispatchWorkgroups(pass, across, down, 1);
-        if (block->draws != 0) buffer_use(&state->records[t]);
+        if (block->draws != 0) buffer_use(&state->records[(size_t)t * 2 + slot]);
 
         for (uint32_t i = 0; i < block->outer_count; i++) {
             Column *column = column_find(table, block->outer_columns[i].component);
@@ -1595,7 +1634,7 @@ const char *mn_gpu_device_run(MnGpuBlock *block, uint32_t *uniform,
 
 WGPUBuffer mn_gpu_records(const MnGpuRecords *records) {
     const Block *state = records->state;
-    return state->records[records->table].handle;
+    return state->records[(size_t)records->table * 2 + (records->slot & 1u)].handle;
 }
 
 void mn_gpu_records_read(const MnGpuRecords *records, size_t count, MnDraw *out) {
@@ -1610,8 +1649,9 @@ void mn_gpu_records_read(const MnGpuRecords *records, size_t count, MnDraw *out)
         uint64_t bytes = records[i].count * sizeof(MnDraw);
         if (bytes == 0) continue;
         Block *state = records[i].state;
-        buffer_copy(&state->records[records[i].table], 0, &gpu.records_read,
-                    offset, bytes);
+        buffer_copy(&state->records[(size_t)records[i].table * 2 +
+                                    (records[i].slot & 1u)],
+                    0, &gpu.records_read, offset, bytes);
         offset += bytes;
         mn_gpu_downloads++;
     }

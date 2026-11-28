@@ -332,6 +332,9 @@ static void window_finish(void);
 
 _Noreturn void mn_exit(int64_t status) {
     drive_finish();
+#ifdef MN_GPU
+    mn_gpu_device_wait();
+#endif
 #ifdef MN_WINDOW
     window_finish();
 #endif
@@ -367,7 +370,7 @@ void *mn_realloc(void *memory, size_t size) {
 }
 
 /* a * b, or an out-of-memory exit if the product does not fit. */
-static size_t mn_mul(size_t a, size_t b) {
+size_t mn_mul(size_t a, size_t b) {
     if (b != 0 && a > SIZE_MAX / b) mn_out_of_memory();
     return a * b;
 }
@@ -674,7 +677,7 @@ static inline uint32_t table_append(MnTable *table, MnEntity e) {
  * the row are not dropped. */
 static void table_remove(MnTable *table, uint32_t row) {
 #ifdef MN_GPU
-    if (table->gpu && mn_gpu_active) mn_gpu_leave(table, row);
+    if (table->gpu) mn_gpu_leave(table, row);
 #endif
     uint32_t last = --table->count;
     if (row == last) return;
@@ -1401,6 +1404,7 @@ typedef struct DrawSpan {
     size_t count;
     void *state;
     uint32_t table;
+    uint32_t slot;
 } DrawSpan;
 
 /* Draws in the order they were made, as spans, and the bytes of their
@@ -1420,6 +1424,8 @@ static struct {
     DrawList list;
     /* The draws of the last frame. */
     DrawList frame;
+    /* Which per-table GPU draw-record buffer (0 or 1) the current tick writes. */
+    uint32_t slot;
 #ifdef MN_FRAMES
     /* The last frame's spans as midnight_window.c is given them. */
     MnSpan *view;
@@ -1452,6 +1458,9 @@ static MnDraw *draws_extend(MnDraws *draws, size_t more) {
 
 static DrawSpan *list_span(DrawList *list) {
     if (list->span_count == list->span_capacity) {
+        if (list->span_capacity > SIZE_MAX / 2 / sizeof(DrawSpan)) {
+            mn_out_of_memory();
+        }
         size_t capacity = list->span_capacity ? list->span_capacity * 2 : 16;
         list->spans = mn_realloc(list->spans, mn_mul(capacity, sizeof(DrawSpan)));
         list->span_capacity = capacity;
@@ -1615,6 +1624,9 @@ static int input_named(const char *const *names, int count, const char *name) {
 
 static void input_happened(HappenedKind kind, uint32_t which, double x, double y) {
     if (input.count == input.capacity) {
+        if (input.capacity > SIZE_MAX / 2 / sizeof *input.list) {
+            mn_out_of_memory();
+        }
         input.capacity = input.capacity ? input.capacity * 2 : 64;
         input.list = mn_realloc(input.list, input.capacity * sizeof *input.list);
     }
@@ -2113,6 +2125,7 @@ static void window_draws(const char *text, int64_t from) {
             if (!span->state) continue;
             fetch[fetched].state = span->state;
             fetch[fetched].table = span->table;
+            fetch[fetched].slot = span->slot;
             fetch[fetched].count = span->count;
             fetched++;
             fetched_records += span->count;
@@ -2178,7 +2191,7 @@ static void window_draws(const char *text, int64_t from) {
             memcpy(place, &draw->n[3], sizeof place);
             MnBuilder line = {0};
             char number[MN_FLOAT_TEXT];
-            mn_sb_bytes(&line, "  Draw.text(", 12);
+            mn_sb_bytes(&line, "midnight: drive:   Draw.text(", 29);
             for (int n = 0; n < 2; n++) {
                 mn_sb_bytes(&line, number, format_number((double)draw->n[n], true, number));
                 mn_sb_bytes(&line, ", ", 2);
@@ -2187,11 +2200,11 @@ static void window_draws(const char *text, int64_t from) {
             mn_sb_bytes(&line, ", ", 2);
             mn_sb_bytes(&line, number, format_number((double)draw->n[2], true, number));
             char color[64];
-            int color_len = snprintf(color, sizeof color, ", Color(%u, %u, %u, %u))",
+            int color_len = snprintf(color, sizeof color, ", Color(%u, %u, %u, %u))\n",
                                      (unsigned)draw->color.r, (unsigned)draw->color.g,
                                      (unsigned)draw->color.b, (unsigned)draw->color.a);
             mn_sb_bytes(&line, color, color_len);
-            drive_answer("%.*s", (int)line.len, line.bytes);
+            say(line.bytes, line.len);
             free(line.bytes);
             continue;
         }
@@ -2315,6 +2328,7 @@ static void window_frame(void) {
     drawing.frame = drawing.list;
     drawing.list = frame;
     list_clear(&drawing.list);
+    drawing.slot ^= 1u;
 }
 
 /* Shows a window of win.width by win.height points titled `title` and
@@ -2360,6 +2374,7 @@ static MnFrame frame_now(void) {
         if (from->state) {
             span->on_device.state = from->state;
             span->on_device.table = from->table;
+            span->on_device.slot = from->slot;
             span->on_device.count = from->count;
         } else {
             span->records = list->records.data + from->first;
@@ -2494,9 +2509,19 @@ static void window_pace(void) {
         return;
     }
     fflush(stdout);
+#if defined(__APPLE__)
+    int64_t wait_ns = win.due - now_ns;
+    struct timespec pause = {(time_t)(wait_ns / 1000000000),
+                             (long)(wait_ns % 1000000000)};
+    struct timespec rem = {0};
+    while (nanosleep(&pause, &rem) == -1 && errno == EINTR) {
+        pause = rem;
+    }
+#else
     struct timespec due = {(time_t)(win.due / 1000000000), (long)(win.due % 1000000000)};
     while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &due, NULL) == EINTR) {
     }
+#endif
 }
 #endif
 
@@ -2593,6 +2618,7 @@ typedef struct PngOut {
 
 static void png_byte(PngOut *out, unsigned char byte) {
     if (out->len == out->capacity) {
+        if (out->capacity > SIZE_MAX / 2) mn_out_of_memory();
         out->capacity = out->capacity ? out->capacity * 2 : 4096;
         out->data = mn_realloc(out->data, out->capacity);
     }
@@ -4744,7 +4770,7 @@ static void stretch_append(const MnStretch *stretch) {
     size_t size = stretch->end - stretch->begin;
     if (stretch->kind == 0) {
         memcpy(commands_extend(size), bytes->data + stretch->begin, size);
-        mn_world.deferred_count += (uint32_t)stretch->count;
+        mn_world.deferred_count += (size_t)stretch->count;
     } else if (stretch->kind == 1 + mn_world.program->event_count) {
 #ifdef MN_WINDOW
         memcpy(list_extend(&drawing.list, (size_t)stretch->count),
@@ -5169,7 +5195,8 @@ static MnDraw *gpu_records(const MnGpuBlock *block, MnGpuScratch *scratch,
 /* Adds to the list the records a block that draws wrote on the device: one
  * span for each table of its outer query that has rows, in the query's
  * order. */
-static void gpu_device_spans(const MnGpuBlock *block, void *state) {
+static void gpu_device_spans(const MnGpuBlock *block, void *state,
+                             uint32_t slot) {
     const MnQuery *query = block->outer;
     for (uint32_t t = 0; t < query->table_count; t++) {
         uint32_t rows = query->tables[t]->count;
@@ -5178,6 +5205,7 @@ static void gpu_device_spans(const MnGpuBlock *block, void *state) {
         span->count = (size_t)rows * block->draws;
         span->state = state;
         span->table = t;
+        span->slot = slot;
     }
 }
 #endif
@@ -5217,6 +5245,10 @@ static void gpu_piece(void *context, uint64_t piece, uint32_t thread) {
 }
 #endif
 
+#ifdef MN_GPU
+static const char *gpu_device_start(struct WGPUSurfaceImpl *surface);
+#endif
+
 void mn_gpu_run(MnGpuBlock *block) {
     MnGpuScratch *scratch = gpu_scratch(block);
     MnQuery *query = block->outer;
@@ -5236,10 +5268,17 @@ void mn_gpu_run(MnGpuBlock *block) {
 
     const char *reason = "no device";
 #ifdef MN_GPU
-    reason = mn_gpu_device_run(block, uniform, &scratch->device);
+    gpu_device_start(NULL);
+    uint32_t draw_slot = 0;
+#ifdef MN_WINDOW
+    draw_slot = drawing.slot;
+#endif
+    reason = mn_gpu_device_run(block, uniform, &scratch->device, draw_slot);
     if (!reason) {
 #ifdef MN_WINDOW
-        if (block->draws != 0 && win.open) gpu_device_spans(block, scratch->device);
+        if (block->draws != 0 && win.open) {
+            gpu_device_spans(block, scratch->device, draw_slot);
+        }
 #endif
         return;
     }
@@ -5420,18 +5459,27 @@ static const char *gpu_device_start(struct WGPUSurfaceImpl *surface) {
         device = mn_gpu_device_start(gpu_options.software, surface);
     }
     if (gpu_options.info) gpu_device_line(device);
+#ifdef MN_GPU_SYSTEMS
+    if (device && mn_gpu_check) gpu_strict_check(device);
+#endif
     return device;
 }
 #endif
 
 #ifdef MN_GPU_SYSTEMS
-/* Reads MIDNIGHT_GPU, chooses the device and prints the `info` line. */
+/* Reads MIDNIGHT_GPU, chooses the device and prints the `info` line.
+ * When a shown window may open, defer device selection until Window.open
+ * provides its surface (or the first GPU block runs) so multi-GPU hosts
+ * pick an adapter that can present to that surface. */
 static void gpu_start(void) {
     gpu_read_options();
     mn_gpu_rows = gpu_options.rows;
 #ifdef MN_GPU
-    const char *device = gpu_device_start(NULL);
-    if (device && mn_gpu_check) gpu_strict_check(device);
+#ifdef MN_FRAMES
+    if (win.headless) gpu_device_start(NULL);
+#else
+    gpu_device_start(NULL);
+#endif
 #else
     if (gpu_options.info) gpu_device_line(NULL);
 #endif
@@ -5532,11 +5580,11 @@ void mn_start(const MnProgram *program) {
 #ifdef MN_THREADS
     threads_start();
 #endif
-#ifdef MN_GPU_SYSTEMS
-    gpu_start();
-#endif
 #ifdef MN_WINDOW
     window_start();
+#endif
+#ifdef MN_GPU_SYSTEMS
+    gpu_start();
 #endif
     drive_start();
     clock_gettime(CLOCK_MONOTONIC, &mn_started);
@@ -5603,6 +5651,9 @@ static MN_MAYBE_UNUSED void say_buffers_alive(int64_t count) {
 
 void mn_finish(void) {
     drive_finish();
+#ifdef MN_GPU
+    mn_gpu_device_wait();
+#endif
 #ifdef MN_WINDOW
     window_finish();
 #endif

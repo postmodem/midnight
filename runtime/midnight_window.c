@@ -375,11 +375,13 @@ static void shapes_make(void) {
     layout_descriptor.entryCount = BINDINGS;
     layout_descriptor.entries = entries;
     WGPUBindGroupLayout layout = wgpuDeviceCreateBindGroupLayout(device, &layout_descriptor);
+    if (!layout) window_fail("can't build the pipeline that draws shapes");
     WGPUPipelineLayoutDescriptor pipeline_layout_descriptor = {0};
     pipeline_layout_descriptor.bindGroupLayoutCount = 1;
     pipeline_layout_descriptor.bindGroupLayouts = &layout;
     WGPUPipelineLayout pipeline_layout =
         wgpuDeviceCreatePipelineLayout(device, &pipeline_layout_descriptor);
+    if (!pipeline_layout) window_fail("can't build the pipeline that draws shapes");
 
     WGPUBindGroupEntry binds[BINDINGS] = {0};
     binds[0].binding = 0;
@@ -395,6 +397,7 @@ static void shapes_make(void) {
     group_descriptor.entryCount = BINDINGS;
     group_descriptor.entries = binds;
     win.shape_group = wgpuDeviceCreateBindGroup(device, &group_descriptor);
+    if (!win.shape_group) window_fail("can't build the pipeline that draws shapes");
 
     /* A record: the kind and the first three numbers, then the other three
      * and the color, each as 32-bit words. */
@@ -476,19 +479,29 @@ static void shapes_drop(void) {
 /* Makes the buffer of records hold `count` records, unless it does. */
 static void records_size(uint64_t count) {
     if (win.records_capacity >= count) return;
+    uint64_t cap = mn_gpu_largest_buffer() / sizeof(MnDraw);
+    uint64_t grown = win.records_capacity ? win.records_capacity : 64;
+    while (grown < count) {
+        if (grown >= cap / 2) {
+            grown = count;
+            break;
+        }
+        grown *= 2;
+    }
+    if (grown > cap) grown = count;
     if (win.records) {
         wgpuBufferDestroy(win.records);
         wgpuBufferRelease(win.records);
     }
     WGPUBufferDescriptor descriptor = {0};
     descriptor.usage = WGPUBufferUsage_Vertex | WGPUBufferUsage_CopyDst;
-    descriptor.size = count * sizeof(MnDraw);
+    descriptor.size = grown * sizeof(MnDraw);
     win.records = wgpuDeviceCreateBuffer(mn_gpu_device(), &descriptor);
     if (!win.records) {
         window_fail("can't make a buffer of %llu bytes",
                     (unsigned long long)descriptor.size);
     }
-    win.records_capacity = count;
+    win.records_capacity = grown;
 }
 
 static void frame_texture_drop(void) {
@@ -524,6 +537,7 @@ static void frame_texture_size(uint32_t width, uint32_t height) {
         window_fail("can't make a frame of %ux%u pixels", width, height);
     }
     win.view = wgpuTextureCreateView(win.texture, NULL);
+    if (!win.view) window_fail("can't make a view of a frame");
     win.width = width;
     win.height = height;
 }
@@ -730,12 +744,23 @@ static WGPUCommandEncoder frame_record(WGPUCommandEncoder encoder,
     uniform[5] = (float)frame->height;
     wgpuQueueWriteBuffer(mn_gpu_queue(), win.shape_uniform, 0, uniform, sizeof uniform);
 
+#ifdef MN_TEXT
+    bool stack_texts[64];
+    uint64_t stack_counts[64];
+    bool *span_texts = frame->span_count <= 64
+                           ? stack_texts
+                           : mn_malloc(mn_mul(frame->span_count, sizeof(bool)));
+    uint64_t *span_counts =
+        frame->span_count <= 64
+            ? stack_counts
+            : mn_malloc(mn_mul(frame->span_count, sizeof(uint64_t)));
+#endif
     uint64_t total = 0;
     for (size_t s = 0; s < frame->span_count; s++) {
         if (!frame->spans[s].records) continue;
 #ifdef MN_TEXT
-        bool texts;
-        total += span_glyph_count(frame, &frame->spans[s], &texts);
+        span_counts[s] = span_glyph_count(frame, &frame->spans[s], &span_texts[s]);
+        total += span_counts[s];
 #else
         total += frame->spans[s].count;
 #endif
@@ -760,10 +785,8 @@ static WGPUCommandEncoder frame_record(WGPUCommandEncoder encoder,
 #ifdef MN_TEXT
         /* A span's records of text become the records of their glyphs; a
          * span is sent when it has a record after that. */
-        bool texts;
-        uint64_t count = span_glyph_count(frame, span, &texts);
-        if (texts) {
-            if (count != 0) {
+        if (span_texts[s]) {
+            if (span_counts[s] != 0) {
                 mn_gpu_uploads++;
                 span_send_glyphs(&encoder, &pass, &used, frame, span);
             }
@@ -773,6 +796,12 @@ static WGPUCommandEncoder frame_record(WGPUCommandEncoder encoder,
         if (span->count != 0) mn_gpu_uploads++;
         records_send(&encoder, &pass, &used, span->records, span->count);
     }
+#ifdef MN_TEXT
+    if (span_texts != stack_texts) {
+        free(span_texts);
+        free(span_counts);
+    }
+#endif
     wgpuRenderPassEncoderEnd(pass);
     wgpuRenderPassEncoderRelease(pass);
     win.drawn = frame->number;
@@ -822,11 +851,13 @@ static void blit_make(WGPUTextureFormat format) {
     layout_descriptor.entryCount = 1;
     layout_descriptor.entries = &entry;
     win.blit_layout = wgpuDeviceCreateBindGroupLayout(device, &layout_descriptor);
+    if (!win.blit_layout) window_fail("can't build the pipeline that shows a frame");
     WGPUPipelineLayoutDescriptor pipeline_layout_descriptor = {0};
     pipeline_layout_descriptor.bindGroupLayoutCount = 1;
     pipeline_layout_descriptor.bindGroupLayouts = &win.blit_layout;
     WGPUPipelineLayout pipeline_layout =
         wgpuDeviceCreatePipelineLayout(device, &pipeline_layout_descriptor);
+    if (!pipeline_layout) window_fail("can't build the pipeline that shows a frame");
 
     WGPUColorTargetState target = {0};
     target.format = format;
@@ -845,6 +876,7 @@ static void blit_make(WGPUTextureFormat format) {
     descriptor.multisample.mask = ~0u;
     descriptor.fragment = &fragment;
     win.blit = wgpuDeviceCreateRenderPipeline(device, &descriptor);
+    if (!win.blit) window_fail("can't build the pipeline that shows a frame");
     wgpuPipelineLayoutRelease(pipeline_layout);
     wgpuShaderModuleRelease(module);
     win.blit_format = format;
@@ -951,13 +983,16 @@ const char *mn_window_read(const MnFrame *frame, unsigned char *rgba) {
     if (frame->width == 0 || frame->height == 0) return "the frame has no pixels";
     frame_size_check(frame);
     WGPUDevice device = mn_gpu_device();
-    WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device, NULL);
-    if (!win.holds || win.drawn != frame->number || win.width != frame->width ||
-        win.height != frame->height) {
-        encoder = frame_record(encoder, frame);
-    }
+    bool redraw = !win.holds || win.drawn != frame->number ||
+                  win.width != frame->width || win.height != frame->height;
     uint32_t row = padded_row(frame->width);
     uint64_t size = (uint64_t)row * frame->height;
+    if (redraw || win.readback_size < size) mn_gpu_device_wait();
+    WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device, NULL);
+    if (!encoder) window_fail("can't make a command encoder");
+    if (redraw) {
+        encoder = frame_record(encoder, frame);
+    }
     if (win.readback_size < size) {
         if (win.readback) {
             wgpuBufferDestroy(win.readback);
@@ -994,6 +1029,7 @@ const char *mn_window_read(const MnFrame *frame, unsigned char *rgba) {
     if (done < 0) window_fail("can't read a frame back");
     const unsigned char *mapped =
         wgpuBufferGetConstMappedRange(win.readback, 0, (size_t)size);
+    if (!mapped) window_fail("can't read a frame back");
     for (uint32_t y = 0; y < frame->height; y++) {
         memcpy(rgba + (size_t)y * frame->width * 4, mapped + (size_t)y * row,
                (size_t)frame->width * 4);
@@ -1273,6 +1309,7 @@ void mn_window_poll(MnWindowSizes *sizes) {
 
 void mn_window_close(void) {
     if (win.surface) {
+        if (mn_gpu_device()) mn_gpu_device_wait();
         if (win.config.width != 0) wgpuSurfaceUnconfigure(win.surface);
         wgpuSurfaceRelease(win.surface);
     }
@@ -1289,6 +1326,7 @@ void mn_window_close(void) {
 /* ---- The end ------------------------------------------------------------- */
 
 void mn_window_finish(void) {
+    if (mn_gpu_device()) mn_gpu_device_wait();
     mn_window_close();
     blit_drop();
     shapes_drop();

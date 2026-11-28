@@ -35,6 +35,7 @@ _Noreturn void mn_device_fail(bool window, const char *format, va_list args);
 void *mn_malloc(size_t size);
 void *mn_calloc(size_t count, size_t size);
 void *mn_realloc(void *memory, size_t size);
+size_t mn_mul(size_t a, size_t b);
 
 /* Component columns of one table copied to GPU memory and back since the
  * last `stats` line. Entity handles, uniform words, the error word and
@@ -98,7 +99,7 @@ struct WGPUQueueImpl *mn_gpu_queue(void);
  * and returns the reason as text that is valid until the next call.
  * `*state` is what the device keeps for the block, NULL at first. */
 const char *mn_gpu_device_run(MnGpuBlock *block, uint32_t *uniform,
-                              void **state);
+                              void **state, uint32_t draw_slot);
 
 /* Runs the strict check's shader on the device and writes its results to
  * `out`, as check->cpu does. Returns NULL, or why the device cannot run it.
@@ -112,12 +113,14 @@ struct WGPUBufferImpl;
 
 /* The draw records a block wrote on the device for one table of its outer
  * query: `state` is what mn_gpu_device_run kept for the block, `table` the
- * table's place in the query, `count` the number of records (the rows the
- * table had when the block ran, times the block's draw statements). They
- * are good until the block runs again. */
+ * table's place in the query, `slot` which of the two per-table buffers was
+ * written (0 or 1), `count` the number of records (the rows the table had
+ * when the block ran, times the block's draw statements). They are good
+ * until the block runs again into the same slot. */
 typedef struct MnGpuRecords {
     void *state;
     uint32_t table;
+    uint32_t slot;
     uint64_t count;
 } MnGpuRecords;
 
