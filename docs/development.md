@@ -60,7 +60,8 @@ specs/          one spec per change
 ```
 
 `tests/COVERAGE.md` maps each section of the reference to the tests that
-exercise it. After a deliberate change to a diagnostic,
+exercise it, and [`testing.md`](testing.md) lists the detailed contract of
+every test suite and fixture file. After a deliberate change to a diagnostic,
 `UPDATE_EXPECT=1 cargo test` rewrites the expected files; review the diff
 before committing it. With `MIDNIGHT_TEST_GPU` set it rewrites the `.stats`
 and `.frames` files, the only expected files that come from a device.

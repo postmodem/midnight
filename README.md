@@ -255,14 +255,15 @@ WGSL shader for each loop of a GPU system, which runs through
 | [`docs/json.md`](docs/json.md)                 | The JSON lines of the compiler and of programs        |
 | [`docs/building.md`](docs/building.md)         | Build modes, C flags, and what a program links against |
 | [`docs/development.md`](docs/development.md)   | Working on Midnight: the repository and its tests     |
+| [`docs/testing.md`](docs/testing.md)           | Detailed test suites, fixtures, and test modes        |
 | [`bench/README.md`](bench/README.md)           | The benchmarks                                        |
 | [`specs/`](specs/)                             | One spec per change, with its acceptance criteria and outcome |
 | [`skills/midnight/`](skills/midnight/SKILL.md) | A short guide for agents that write and drive Midnight programs |
 
-The guide is an Agent Skill, as Claude Code reads them:
-copy or link `skills/midnight/` into a project's `.claude/skills/`, or
-into `~/.claude/skills/` for every project, and an agent loads it when
-it works with Midnight.
+The guide is an Agent Skill: copy or link `skills/midnight/` into a project's
+`.claude/skills/` or `.agents/skills/` (or globally into `~/.claude/skills/`
+or `~/.gemini/config/skills/`), and an agent loads it when it works with
+Midnight.
 
 The evals measure how well agents work with Midnight from its
 documentation and tools alone. They run only when a spec asks them a question, and its Outcome
