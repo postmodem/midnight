@@ -6113,6 +6113,42 @@ fn session_commands() {
             open.runtime.join("midnight").display()
         ),
     );
+    let (status, out, err) = open.run(&["session", "list", "--format", "json"]);
+    assert_eq!(status, Some(1), "{err}");
+    assert!(out.starts_with("{\"kind\":\"midnight\","), "{out}");
+    assert!(
+        err.starts_with("{\"kind\":\"midnight\",") && err.contains("\"kind\":\"session_error\""),
+        "{err}"
+    );
+
+    // Rapid stop and immediate restart with the same name must not let the
+    // exiting holder delete the new session's directory.
+    for _ in 0..5 {
+        ok(
+            place.run(&["session", "start", ticker, "--name", "reuse"]),
+            0,
+            "",
+            "midnight: session: started `reuse`\n",
+        );
+        ok(
+            place.run(&["drive", "--session", "reuse", "tick"]),
+            0,
+            "tick 1\n",
+            "midnight: drive: tick\n",
+        );
+        let (status, _, _) = place.run(&["session", "stop", "reuse"]);
+        assert_eq!(status, Some(0));
+    }
+
+    // A program that crashes before its first tick still reports its actual
+    // error instead of losing it to an early holder exit.
+    let crash = place.program("crash", "n = 0\nputs 1 / n\n");
+    let (status, _, err) = place.run(&["session", "start", crash.to_str().unwrap()]);
+    assert_eq!(status, Some(1), "{err}");
+    assert!(
+        err.contains("division by zero"),
+        "expected crash diagnostic, got: {err}"
+    );
     let long = SessionPlace::new("long");
     let fixed = long.runtime.as_os_str().len() + "/midnight/sessions/n/socket".len();
     let deeper = long.runtime.join("a".repeat(101 - fixed - 1));

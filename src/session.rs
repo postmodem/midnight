@@ -162,31 +162,60 @@ fn pass_on(out: bool, bytes: &[u8]) {
 
 // ---- Where sessions live ------------------------------------------------------
 
-/// The user's number: that of a file made for the purpose in the temporary
-/// directory.
-fn user_number() -> Result<u32, String> {
+/// The user's number: from `/proc/self` when available, else from a probe
+/// file made in `base`.
+fn user_number(base: &Path) -> Result<u32, String> {
+    if let Ok(metadata) = std::fs::metadata("/proc/self") {
+        return Ok(metadata.uid());
+    }
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |time| time.subsec_nanos());
-    let probe = std::env::temp_dir().join(format!("midnight-user-{}-{nanos}", std::process::id()));
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&probe)
-        .map_err(|error| format!("can't make a file in the temporary directory: {error}"))?;
-    let uid = file.metadata().map(|metadata| metadata.uid());
-    drop(file);
-    let _ = std::fs::remove_file(&probe);
-    uid.map_err(|error| format!("can't read a file in the temporary directory: {error}"))
+    let pid = std::process::id();
+    for attempt in 0u32..32 {
+        let probe = base.join(format!("midnight-user-{pid}-{nanos}-{attempt}"));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&probe)
+        {
+            Ok(file) => {
+                let uid = file.metadata().map(|metadata| metadata.uid());
+                drop(file);
+                let _ = std::fs::remove_file(&probe);
+                return uid.map_err(|error| {
+                    format!("can't read a file in `{}`: {error}", base.display())
+                });
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(format!(
+                    "can't make a file in `{}`: {error}",
+                    base.display()
+                ));
+            }
+        }
+    }
+    Err(format!(
+        "can't make a file in `{}`: file exists",
+        base.display()
+    ))
 }
 
-/// The directory that holds the sessions' directories.
-fn sessions_dir(uid: u32) -> PathBuf {
+/// The directory that holds the sessions' directories, and the directory
+/// checked when discovering the user's number.
+fn sessions_dir() -> Result<(u32, PathBuf), String> {
     match std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) {
-        Some(dir) => PathBuf::from(dir).join("midnight").join("sessions"),
-        None => std::env::temp_dir()
-            .join(format!("midnight-{uid}"))
-            .join("sessions"),
+        Some(dir) => {
+            let base = PathBuf::from(dir);
+            let uid = user_number(&base)?;
+            Ok((uid, base.join("midnight").join("sessions")))
+        }
+        None => {
+            let base = std::env::temp_dir();
+            let uid = user_number(&base)?;
+            Ok((uid, base.join(format!("midnight-{uid}")).join("sessions")))
+        }
     }
 }
 
@@ -231,8 +260,7 @@ fn private_dir(dir: &Path, uid: u32, make: bool) -> Result<bool, String> {
 /// The directory of sessions, each directory on its way checked, made
 /// when `make`; `None` when it does not exist and not `make`.
 fn sessions(make: bool) -> Result<Option<PathBuf>, String> {
-    let uid = user_number()?;
-    let dir = sessions_dir(uid);
+    let (uid, dir) = sessions_dir()?;
     let parent = dir.parent().expect("the sessions directory has a parent");
     if !private_dir(parent, uid, make)? {
         return Ok(None);
@@ -342,6 +370,9 @@ fn send(out: &mut impl Write, tag: &str, payload: &[u8]) -> std::io::Result<()> 
     out.flush()
 }
 
+/// Largest frame payload accepted on a session socket (64 MiB).
+const MAX_FRAME: usize = 64 * 1024 * 1024;
+
 /// Reads one frame; `None` at the end of the stream.
 fn receive(input: &mut impl BufRead) -> std::io::Result<Option<(String, Vec<u8>)>> {
     let mut head = String::new();
@@ -351,6 +382,9 @@ fn receive(input: &mut impl BufRead) -> std::io::Result<Option<(String, Vec<u8>)
     let bad = || std::io::Error::new(std::io::ErrorKind::InvalidData, "a bad frame");
     let (tag, len) = head.trim_end().split_once(' ').ok_or_else(bad)?;
     let len: usize = len.parse().map_err(|_| bad())?;
+    if len > MAX_FRAME {
+        return Err(bad());
+    }
     let mut payload = vec![0; len];
     input.read_exact(&mut payload)?;
     Ok(Some((tag.to_string(), payload)))
@@ -555,7 +589,10 @@ fn begin(file: &str, name: &str, debug: bool, format: Format, idle: u64) -> Resu
     } else {
         "text"
     };
-    let exe = std::env::current_exe().map_err(|error| format!("can't find midnight: {error}"))?;
+    let exe = std::env::current_exe().map_err(|error| {
+        let _ = std::fs::remove_dir_all(&session);
+        format!("can't find midnight: {error}")
+    })?;
     let mut holder = Command::new(exe)
         .arg(HOLDER)
         .arg(&session)
@@ -577,11 +614,19 @@ fn begin(file: &str, name: &str, debug: bool, format: Format, idle: u64) -> Resu
         match Link::open(&session, "start") {
             Ok(link) => break link,
             Err(LinkError::Version(version)) => {
+                let _ = holder.kill();
+                let _ = holder.wait();
+                let _ = std::fs::remove_dir_all(&session);
                 return Err(format!("the holder is midnight {version}"));
             }
             Err(LinkError::Stale) => {}
         }
-        if holder.try_wait().ok().flatten().is_some() || started.elapsed() > STOP_WAIT {
+        let exited = holder.try_wait().ok().flatten().is_some();
+        if exited || started.elapsed() > STOP_WAIT {
+            if !exited {
+                let _ = holder.kill();
+                let _ = holder.wait();
+            }
             let _ = std::fs::remove_dir_all(&session);
             return Err("the session's holder ended before it started".to_string());
         }
@@ -774,6 +819,7 @@ fn list(args: &[String]) -> Result<u8, Usage> {
         Ok(Some(dir)) => running(&dir),
         Ok(None) => Vec::new(),
         Err(message) => {
+            say.first_line();
             say.error(&message);
             return Ok(1);
         }
@@ -846,6 +892,12 @@ struct State {
     status: Option<i64>,
     /// The program was stopped for writing no first `ready` in time.
     timed_out: bool,
+    /// The initial `start` client has been answered (or abandoned).
+    started_served: bool,
+    /// Whether `self.dir` has already been removed by this holder.
+    dir_removed: bool,
+    /// When the program exited, if known.
+    exited_at: Option<Instant>,
     /// Clients being answered.
     clients: u32,
 }
@@ -971,13 +1023,33 @@ impl Holder {
         }
     }
 
+    /// Removes the session's directory at most once, so a restarted session
+    /// with the same name can never have its directory deleted by an exiting
+    /// holder.
+    fn remove_dir_once(&self) {
+        let mut state = self.state.lock().unwrap();
+        if state.dir_removed {
+            return;
+        }
+        state.dir_removed = true;
+        drop(state);
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+
     /// Removes the session's directory and ends the holder once the
-    /// program has ended, its streams are read and no client is being
-    /// answered.
+    /// program has ended, its streams are read, its initial `start` client
+    /// has been answered, and no client is being answered.
     fn finish_if_done(&self) {
-        let state = self.state.lock().unwrap();
-        if state.status.is_some() && state.err_closed && state.out_closed && state.clients == 0 {
-            let _ = std::fs::remove_dir_all(&self.dir);
+        let done = {
+            let state = self.state.lock().unwrap();
+            state.status.is_some()
+                && state.err_closed
+                && state.out_closed
+                && state.started_served
+                && state.clients == 0
+        };
+        if done {
+            self.remove_dir_once();
             std::process::exit(0);
         }
     }
@@ -999,7 +1071,7 @@ impl Holder {
         let ended = if said.ended {
             // The session is gone before its client hears so, so that the
             // name is free when the client goes on.
-            let _ = std::fs::remove_dir_all(&self.dir);
+            self.remove_dir_once();
             ("stopped", self.status().to_string())
         } else if done {
             (
@@ -1038,9 +1110,15 @@ impl Holder {
                 let _ = send(&mut out, "status", payload.as_bytes());
             }
             "start" => {
+                let _turn = self.turn.lock().unwrap();
                 let (said, _) = self.take_to(&mut out);
-                let timed_out = self.state.lock().unwrap().timed_out;
+                let timed_out = {
+                    let mut state = self.state.lock().unwrap();
+                    state.started_served = true;
+                    state.timed_out
+                };
                 if said.ended && timed_out {
+                    self.remove_dir_once();
                     let _ = send(&mut out, "err", &said.err);
                     let _ = send(&mut out, "timeout", start_seconds().to_string().as_bytes());
                 } else {
@@ -1049,8 +1127,18 @@ impl Holder {
             }
             "stop" => {
                 self.close_input();
-                let (said, _) = self.take_to(&mut out);
-                self.hand_on(&mut out, &said, true);
+                let _turn = self.turn.lock().unwrap();
+                let mut err = Vec::new();
+                loop {
+                    let (mut said, _) = self.take_to(&mut out);
+                    err.append(&mut said.err);
+                    if said.ended {
+                        said.err = err;
+                        self.state.lock().unwrap().started_served = true;
+                        self.hand_on(&mut out, &said, true);
+                        break;
+                    }
+                }
             }
             "drive" => {
                 let _turn = self.turn.lock().unwrap();
@@ -1121,6 +1209,7 @@ fn holder(args: &[String]) -> u8 {
         .env("MIDNIGHT_DRIVE", "-")
         .env("MIDNIGHT_WINDOW", window_words())
         .env_remove("LD_LIBRARY_PATH")
+        .env_remove("DYLD_LIBRARY_PATH")
         .env_remove("MIDNIGHT_SESSION_IDLE_SECONDS")
         .env_remove("MIDNIGHT_SESSION_START_SECONDS")
         .stdin(Stdio::piped())
@@ -1210,6 +1299,7 @@ fn holder(args: &[String]) -> u8 {
                     };
                     let mut state = holder.state.lock().unwrap();
                     state.status = Some(code);
+                    state.exited_at = Some(Instant::now());
                     holder.changed.notify_all();
                     break;
                 }
@@ -1226,21 +1316,50 @@ fn holder(args: &[String]) -> u8 {
         std::thread::spawn(move || {
             loop {
                 std::thread::sleep(Duration::from_millis(100));
-                let state = holder.state.lock().unwrap();
-                if state.status.is_some() {
-                    break;
-                }
-                if state.readies == 0 && Instant::now() >= deadline {
-                    drop(state);
-                    holder.state.lock().unwrap().timed_out = true;
-                    let _ = holder.child.lock().unwrap().kill();
-                    break;
-                }
-                let idle_for = state.last_ready.map(|at| at.elapsed());
-                if !state.in_command && state.clients == 0 && idle_for.is_some_and(|d| d >= idle) {
-                    drop(state);
-                    holder.close_input();
-                    break;
+                if let Ok(_turn) = holder.turn.try_lock() {
+                    let mut state = holder.state.lock().unwrap();
+                    if state.status.is_some() {
+                        if state.started_served {
+                            break;
+                        }
+                        if state.exited_at.is_some_and(|at| at.elapsed() >= STOP_WAIT) {
+                            state.started_served = true;
+                            drop(state);
+                            holder.finish_if_done();
+                            break;
+                        }
+                        continue;
+                    }
+                    if state.readies == 0 && Instant::now() >= deadline {
+                        state.timed_out = true;
+                        drop(state);
+                        let _ = holder.child.lock().unwrap().kill();
+                        break;
+                    }
+                    let idle_for = state.last_ready.map(|at| at.elapsed());
+                    if !state.in_command
+                        && state.clients == 0
+                        && idle_for.is_some_and(|d| d >= idle)
+                    {
+                        state.started_served = true;
+                        drop(state);
+                        holder.close_input();
+                        break;
+                    }
+                } else {
+                    let mut state = holder.state.lock().unwrap();
+                    if state.status.is_some() {
+                        if state.started_served {
+                            break;
+                        }
+                        continue;
+                    }
+                    if state.readies == 0 && Instant::now() >= deadline {
+                        state.timed_out = true;
+                        drop(state);
+                        let _ = holder.child.lock().unwrap().kill();
+                        break;
+                    }
                 }
             }
         });
@@ -1274,5 +1393,17 @@ fn serve_failure(listener: &UnixListener, message: &str) {
                 return;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn receive_rejects_oversized_frame() {
+        let mut cursor = std::io::Cursor::new(format!("command {}\n", MAX_FRAME + 1));
+        let err = receive(&mut cursor).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
     }
 }
