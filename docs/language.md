@@ -9,6 +9,14 @@ syntax borrows from Ruby. Source files end in `.12am`.
 This document is the reference for what a program means. Where the
 compiler and this document disagree, one of them has a bug.
 
+## Contents
+
+- [A first program](#a-first-program) · [The model](#the-model) · [Lexical structure](#lexical-structure) · [Types](#types) · [Variables and values](#variables-and-values) · [Expressions](#expressions) · [Control flow](#control-flow) · [Functions](#functions) · [Declaring data](#declaring-data)
+- [Entities](#entities) · [Queries](#queries) · [Structural changes inside `each`](#structural-changes-inside-each) · [Systems and ticks](#systems-and-ticks) · [Events](#events) · [Built-ins](#built-ins) · [Programs and files](#programs-and-files)
+- [Driving](#driving) · [The window](#the-window) · [Drawing](#drawing) · [Keyboard and mouse](#keyboard-and-mouse)
+- [GPU systems](#gpu-systems) · [Several cores](#several-cores) · [What things cost](#what-things-cost)
+- [Errors](#errors) · [Grammar](#grammar) · [Not in 0.11](#not-in-011) · [Specs](#specs)
+
 ## A first program
 
 ```ruby
@@ -808,7 +816,9 @@ left out; `none` when there are none.
 ```
 query: `Bal` is not a component or tag of this program; it has Ball, Paddle, Frozen (tag)
 resource: `Average` is not a resource of this program; it has Score, Stats
-``` A command of the window while
+```
+
+A command of the window while
 `Window.open?` is false stops the program with ``can't `COMMAND`: no
 window is open``, `COMMAND` as written (`capture` and `draws` say ``can't
 capture: no window is open`` and ``can't list the draws: no window is
@@ -818,7 +828,7 @@ commands that cannot be opened stops the program with status 1 when the
 first command is wanted.
 
 ```
-midnight: drive: steps.drive:4: query: `Postion` is not a component or tag of this program
+midnight: drive: steps.drive:4: query: `Postion` is not a component or tag of this program; it has Position, Velocity, Frozen (tag)
 ```
 
 `MIDNIGHT_FORMAT=json` writes each answer and error as a JSON object;
@@ -1685,7 +1695,7 @@ midnight: drive:   Draw.circle(197.0, 96.0, 4.0, Color(255, 200, 0, 255))
   the draws: no window is open`. ``draws: `from` takes a draw number from
   0 up`` is the error for `from` with no number after it, or one that is
   not all digits, and
-  ``\`draws\` takes nothing, or `from` and a draw number`` for anything
+  `` `draws` takes nothing, or `from` and a draw number `` for anything
   else after `draws`.
 - It writes no file.
 
@@ -3326,9 +3336,9 @@ The runtime errors are:
   progress, or from a function called inside the body of an `each`,
 - `Window.open` while a window is open, with a width or height less than 1
   or more than 8192, or when no window can be shown,
+- `ljust` or `rjust` given an empty padding string, whatever `n` is,
 - an `Int` that does not fit in 32 bits where a GPU system reads it from a
   resource field or a constant.
-- `ljust` or `rjust` given an empty padding string, whatever `n` is.
 
 The commands of `MIDNIGHT_DRIVE` stop a program with errors of their own,
 which a [session](#a-session) refuses instead; see [Driving](#driving),

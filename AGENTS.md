@@ -81,7 +81,7 @@ nix develop -c cargo run -- run FILE.12am  # also: build, check, emit-c; add --d
 nix develop -c cargo run -- loops FILE.12am  # where each loop runs, and what keeps one on one core
 nix develop -c cargo run -- check --format json FILE.12am  # JSON lines; also build, run, plan, loops
 nix develop -c cargo run -- session start FILE.12am  # then `drive 'tick 3' 'query Ball'`, `session stop`
-nix flake check                            # package, clippy, rustfmt, nixfmt, evals' harness and tasks, GPU programs on llvmpipe, ThreadSanitizer, windows
+nix flake check                            # package, clippy, rustfmt, nixfmt, evals' harness, GPU programs on llvmpipe, ThreadSanitizer, windows
 nix run .#bench                            # timings against bench/baseline.c
 nix run .#bench-cores                      # loops on one thread and on all cores
 nix run .#gpu-test                         # GPU programs on this machine's GPU, both build modes

@@ -26,7 +26,8 @@
 //!
 //! The GPU tests (`gpu_programs`, `gpu_stats_match_plan`,
 //! `gpu_stats_match_expected`, `gpu_driver_finds_its_parts`,
-//! `gpu_strict_div_sqrt` and `window_frames`) do nothing unless
+//! `gpu_strict_div_sqrt`, `window_frames`, `window_drawn`, `text_stats` and
+//! `session_capture`) do nothing unless
 //! `MIDNIGHT_TEST_GPU` names where GPU systems and frames are to run:
 //!
 //! - `software`: on Mesa's `llvmpipe`. `MIDNIGHT_TEST_SOFTWARE_ICD` is the
@@ -37,7 +38,7 @@
 //! Either way every program runs as a release and as a debug build.
 //!
 //! `gpu_programs` runs every program of `tests/run`, `tests/panic` and
-//! `examples`, and every eval task's `solution.12am`, that declares a GPU
+//! `examples` that declares a GPU
 //! system, as it is and again with
 //! `MIDNIGHT_GPU=rows`. Standard output must match
 //! `NAME.out`: exactly, or, when the program has a `# tolerance: T` line,
@@ -89,8 +90,7 @@
 //! after ten seconds.
 //!
 //! `thread_programs` runs every program of `tests/run`, `examples` and
-//! `tests/panic`, and every eval task's `solution.12am` (against its
-//! `expected.out`), that has a loop that can be split, as a release and as a
+//! `tests/panic` that has a loop that can be split, as a release and as a
 //! debug build, with `MIDNIGHT_THREADS` set to `1`, `4`, `3,small`,
 //! `7,small,reverse`, `64,small,jitter` and `2,small,awake`: each run must
 //! give the program's expected output, and a program that stops with an

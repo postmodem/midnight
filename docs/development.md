@@ -28,9 +28,11 @@ src/            the compiler, one module per stage:
 runtime/        midnight_rt.h, midnight_rt.c; midnight_gpu.h, midnight_gpu.c
                 for programs with a GPU system or a window;
                 midnight_window.h, midnight_window.c for programs with a
-                window; midnight_pool.h, midnight_pool.c for programs with
+                window; font.txt, the built-in pixel font;
+                midnight_pool.h, midnight_pool.c for programs with
                 a loop that can be split
 docs/           the reference, the principles, and these guides
+skills/         Agent Skill guide for agents working with Midnight
 examples/       programs with their expected output
 tests/run/      programs that must print exactly NAME.out, on a device the
                 `stats` lines in NAME.stats when there is one, and with
@@ -43,9 +45,12 @@ tests/panic/    programs that must stop with the run-time error in NAME.err
 tests/plan/     programs whose transfer plan must be exactly NAME.plan
 tests/loops/    programs for which `midnight loops` must print exactly
                 NAME.loops
+tests/json/     programs checked for exact `--format json` and
+                MIDNIGHT_FORMAT=json output
 tests/session/  programs held in a session with NAME.drive on standard
                 input, which must print NAME.out and write NAME.session
                 to standard error
+tests/runtime/  C unit tests for runtime formatting and pool helpers
 tests/pool/     stress.c, which exercises the thread pool on its own
 tests/device/   strict_div_sqrt.c, strict `/` and `sqrt` on the device
 tests/render/   the reference renderer that captures are held to
@@ -53,9 +58,8 @@ tests/window/   compositor.sh, test.sh; smoke.c, a window from SDL 3 and
                 wgpu-native on its own; input.c, a keyboard and a pointer
                 for a headless compositor
 bench/          the benchmarks and their programs; see bench/README.md
-evals/          the evals: tasks, kit, results/, committed runs and
-                reports; the harness is src/bin/midnight-eval/; see
-                evals/README.md
+evals/          the evals: kit, results/, ledger.md, and preamble.md;
+                the harness is src/bin/midnight-eval/; see evals/README.md
 specs/          one spec per change
 ```
 

@@ -127,7 +127,8 @@ With `MIDNIGHT_TEST_GPU=software` (llvmpipe) or
 `MIDNIGHT_TEST_GPU=hardware` (the machine's GPU), the tests
 `gpu_programs`, `gpu_stats_match_plan`, `gpu_stats_match_expected`,
 `gpu_driver_finds_its_parts`, `gpu_strict_div_sqrt`, `window_frames`,
-`window_drawn` and `text_stats` also run, on release and debug builds.
+`window_drawn`, `text_stats` and `session_capture` also run, on release
+and debug builds.
 Without it they do nothing. `checks.gpu` is the software mode in the build
 sandbox; `apps.gpu-test` is the hardware mode, on the device the Vulkan
 loader finds, which a `VK_DRIVER_FILES` the caller sets chooses.

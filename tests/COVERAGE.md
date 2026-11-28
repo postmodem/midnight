@@ -20,9 +20,9 @@ The expected output of the `cores_*` programs is what each prints on one
 thread, read against its source; every run on several threads must give
 the same.
 
-Counts: 292 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
-361 in `tests/fail`, 92 in `tests/panic`, 16 in `tests/plan`, 39 in
-`tests/loops`.
+Counts: 326 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
+377 in `tests/fail`, 94 in `tests/panic`, 16 in `tests/plan`, 41 in
+`tests/loops`, 11 in `tests/json`, 8 in `tests/session`.
 
 ## A first program, The model
 
@@ -183,7 +183,7 @@ Counts: 292 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
 | `each_with_index` | `loop_each_with_index` |
 | List iteration walks the list as it was when the loop started | `loop_list_snapshot` |
 | Updating in place by index | `loop_update_by_index` |
-| A `do` block written on one line | `loop_do_one_line` (contradiction 1) |
+| A `do` block written on one line | `loop_do_one_line` |
 | `break` in `while`, `until`, `loop` | `break_basic_loops` |
 | `break` in `times`, `upto`, `downto` | `break_counting` |
 | `break` in list `each`, `each_with_index` | `break_list_each` |
@@ -678,6 +678,9 @@ by the program itself.
 | The second block of a GPU system fails: nothing after it runs, not the next block, not the ordinary system after it | `panic/gpu_second_block_fails` |
 | A GPU system of several blocks, one with a nested `each` over two tables and one that can fail, before an ordinary system that reads their results | `gpu_batch` |
 | Rows moved in GPU memory, then written by `e[C]`, a spawn and a whole upload before the next GPU system: the writes land after the moves | `gpu_queue_order` |
+| Despawning after CPU writes drop every data column off the GPU still updates the GPU's `Entity` column | `gpu_entities_despawn` |
+| Despawning every row of an `ON_GPU` table and spawning a fresh row before a CPU read copies zero GPU rows cleanly | `gpu_fetch_empty_table` |
+| Calling `exit` mid-tick after a drawing GPU system leaves the previous completed frame's draws intact | `draw_gpu_exit` |
 | A block that uses none of its parameters | `gpu_statements` |
 | Names that WGSL or C reserve, as fields, locals, parameters, functions and types | `gpu_names` |
 | Run-time errors in a GPU system | `panic/gpu_*` (see [Runtime errors](#runtime-errors)) |
@@ -1084,10 +1087,10 @@ the rule for where a column lives.
 | Int `**` with a negative exponent | variable | `panic/power_negative_exponent` | `negative exponent -2` |
 | | computed | `panic/power_negative_exponent_computed` | `negative exponent -3` |
 | `rand(n)` with `n <= 0` | zero | `panic/rand_zero` | `rand(0): the argument must be positive` |
-| `ljust` or `rjust` with an empty padding string | padding needed | `panic/ljust_empty_pad` | `` `ljust` needs a padding string that is not empty `` |
-| | no padding needed | `panic/rjust_empty_pad` | `` `rjust` needs a padding string that is not empty `` |
 | | zero from a list length | `panic/rand_empty_list_length` | `rand(0): the argument must be positive` |
 | | negative | `panic/rand_negative` | `rand(-3): the argument must be positive` |
+| `ljust` or `rjust` with an empty padding string | padding needed | `panic/ljust_empty_pad` | `` `ljust` needs a padding string that is not empty `` |
+| | no padding needed | `panic/rjust_empty_pad` | `` `rjust` needs a padding string that is not empty `` |
 | `World.tick` during a tick | in a system, under `World.tick` | `panic/world_tick_in_system` | `World.tick called while a tick is in progress` |
 | | in a system, under `World.run` | `panic/world_tick_in_system_during_run` | `World.tick called while a tick is in progress` |
 | | in a function called by a system | `panic/world_tick_in_function` | `World.tick called while a tick is in progress` |
@@ -1305,6 +1308,21 @@ against that header.
 | `delete_at` needs a list that can be modified; `batch` is the read-only parameter of `on` | `delete_at_readonly_on_param.12am` | 10 | What can be modified; Lists |
 | `push` does not take a `do` block; `do … end` is accepted only by the loop forms (`times`, `upto`, `downto`, `each`, `each_with_index`, `loop`, a query `each`, `on`) | `do_block_not_loop.12am` | 5 | Control flow: blocks are not values |
 | a function call can't take a `do` block (blocks are not values; `do … end` is accepted only by the loop forms) | `do_block_on_function.12am` | 8 | Control flow: blocks are not values |
+| `Draw.circle` takes 4 arguments, but 3 were given | `draw_arguments.12am` | 8 | Drawing |
+| `Draw` is a built-in name and can't be redefined | `draw_as_value.12am` | 4 | Drawing |
+| `Draw.circle` takes its color last | `draw_color_first.12am` | 6 | Drawing |
+| a draw can't stand in a function called from a GPU system | `draw_gpu_places.12am` | 9 | Drawing; GPU systems |
+| `Draw.sprite` is not in this version of Midnight, which draws shapes and text | `draw_not_shapes.12am` | 6 | Drawing |
+| unknown type `Circle` (hinting at `Draw.circle`) | `draw_shape_names.12am` | 5 | Drawing |
+| `Draw.text` takes no arguments by name | `draw_text_form.12am` | 7 | Drawing: Text |
+| `Draw.text` can't stand in a function called from a GPU system | `draw_text_gpu.12am` | 9 | Drawing: Text; GPU systems |
+| unknown function `text` (hinting at `Draw.text`) | `draw_text_hints.12am` | 5 | Drawing: Text |
+| `Draw` has no `print` (hinting at `Draw.text`) | `draw_text_names.12am` | 6 | Drawing: Text |
+| `Draw.text` own names and types | `draw_text_own_names.12am` | 15 | Drawing: Text |
+| `Draw.text` takes a `String` to draw | `draw_text_types.12am` | 18 | Drawing: Text |
+| nothing opens a window for `Draw.text` to draw in | `draw_text_without_window.12am` | 5 | Drawing: Text |
+| `Draw` has no `rectangle` (hinting at `Draw.rect`) | `draw_unknown_member.12am` | 6 | Drawing |
+| nothing opens a window for `Draw.circle` to draw in | `draw_without_window.12am` | 5 | Drawing |
 | duplicate definition: the field `x` of `Vec2` is already defined on line 5 | `duplicate_field.12am` | 7 | Programs and files (one namespace); Functions |
 | duplicate definition: the function `area` is already defined on line 4 (there is no overloading) | `duplicate_function.12am` | 8 | Programs and files (one namespace); Functions |
 | duplicate definition: the method `doubled` of `Vec2` is already defined on line 7 | `duplicate_method.12am` | 11 | Programs and files (one namespace); Functions |

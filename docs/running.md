@@ -229,10 +229,10 @@ The reference defines the variables and every command: see
 
 `MIDNIGHT_FORMAT=json` makes every line a program writes to standard
 error a JSON object: answers, `draws`, `stats`, `info` lines and errors.
-Standard output does not change. `midnight run --format json` sets it for
-the program it runs, and `check`, `build`, `plan` and `loops` take
-`--format json` for their own output. [JSON output](json.md) describes
-every line.
+Standard output does not change. `midnight run --format json` and
+`midnight session start --format json` set it for the program they run, and
+`check`, `build`, `plan`, `loops`, `session` and `drive` take `--format json`
+for their own output. [JSON output](json.md) describes every line.
 
 ```sh
 MIDNIGHT_FORMAT=json MIDNIGHT_DRIVE=look.drive nix run . -- run examples/move.12am

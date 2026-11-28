@@ -67,13 +67,14 @@ string `to_s` gives it: `"Entity(3v1)"`, `"Entity(none)"`.
 
 ## The compiler
 
-`--format json` is an option of `check`, `build`, `run`, `plan` and
-`loops`. The JSON goes where the text goes: diagnostics and the
-compiler's own messages on standard error, `plan` and `loops` on standard
-output. The first line comes before anything else, on standard error for
-`check`, `build` and `run`, on standard output for `plan` and `loops`; a
-`plan` or `loops` that finds errors writes it to both. Exit statuses are
-those of the text form.
+`--format json` is an option of `check`, `build`, `run`, `plan`, `loops`,
+`session` and `drive`. The JSON goes where the text goes: diagnostics and the
+compiler's own messages on standard error, `plan`, `loops` and `session list`
+on standard output. The first line comes before anything else, on standard
+error for `check`, `build`, `run`, `session start`, `session stop` and `drive`,
+and on standard output for `plan`, `loops` and `session list`; when one of
+those finds errors it writes the first line to standard error too. Exit
+statuses are those of the text form.
 
 ### `error`
 

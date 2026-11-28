@@ -27,7 +27,7 @@ midnight run examples/move.12am
 midnight loops examples/bounce.12am
 ```
 
-Every command takes `--format json` for JSON lines (`docs/json.md`).
+Every command except `emit-c` and `emit-wgsl` takes `--format json` for JSON lines (`docs/json.md`).
 
 ## Looking at a running program
 

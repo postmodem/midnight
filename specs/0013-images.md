@@ -1258,10 +1258,10 @@ and into the Outcome.
    assets`, and what the runtime does with texels), the costs measured
    with nothing else running, `examples/moths.12am`, the README, the
    skill as the spike left it, `evals/README.md`, the repository's
-   `CLAUDE.md` (`docs/png.md` in "What defines what";
+   `AGENTS.md` (`docs/png.md` in "What defines what";
    `midnight_images.bin`, `MN_IMAGES` and `#embed` in its rules, where
-   `midnight_window.c` is said to be C11; `tests/png` and
-   `tests/assets` in its tests), `tests/COVERAGE.md`, the Outcome,
+   `midnight_window.c` is said to be C11), `docs/testing.md` (`tests/png`
+   and `tests/assets`), `tests/COVERAGE.md`, the Outcome,
    which also says whether the macOS outputs of the flake build a
    program with an image.
 
