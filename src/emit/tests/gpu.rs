@@ -1439,3 +1439,62 @@ int main(void) {
     return bad != 0;
 }
 "#;
+
+#[test]
+fn overwritten_gpu_column_skips_initial_load() {
+    let text = "\
+component Pos
+  x: Float32
+  y: Float32
+end
+component Vel
+  dx: Float32
+  dy: Float32
+end
+gpu system reset
+  each Pos, Vel do |p, v|
+    p = Pos(v.dx, v.dy)
+  end
+end
+";
+    let wgsl = &shaders(text)[0];
+    // Column 0 is Pos (overwritten), column 1 is Vel (read). Pos must only be
+    // written, never loaded at the start of the shader.
+    assert_lacks(wgsl, "= bitcast<f32>(c0[");
+    assert_has(wgsl, "c0[");
+}
+
+#[test]
+fn g32_fpow_handles_nan_and_negative_zero() {
+    let text = "\
+component Case
+  a: Float32
+  b: Float32
+  r: Float32
+end
+gpu system eval
+  each Case do |c|
+    c.r = c.a ** c.b
+  end
+end
+nan = 0.0 / 0.0
+neg_zero = -0.0
+spawn Case(0.0, nan, 0.0)
+spawn Case(nan, 2.0, 0.0)
+spawn Case(neg_zero, 3.0, 0.0)
+spawn Case(neg_zero, -3.0, 0.0)
+spawn Case(neg_zero, 2.0, 0.0)
+World.tick
+each Case do |c|
+  if c.r != c.r
+    puts \"NaN\"
+  elsif c.r == 0.0 && (1.0 / c.r) < 0.0
+    puts \"-0.0\"
+  else
+    puts c.r
+  end
+end
+";
+    let c = emit_c("g32_fpow_edge", text);
+    super::expect_output("g32_fpow_edge", &c, "NaN\nNaN\n-0.0\n-Infinity\n0.0\n");
+}

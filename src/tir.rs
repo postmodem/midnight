@@ -381,9 +381,9 @@ pub struct System {
 #[derive(Clone, Debug)]
 pub struct Block {
     pub stmts: Vec<Stmt>,
-    /// The block's value: present exactly when the block is used for one
-    /// (a function body that returns its last expression, a branch of an
-    /// `If` whose type is not `Void`).
+    /// The block's value: present when the block is used for one (a function
+    /// body that returns its last expression, or a branch of an `If` whose
+    /// type is not `Void`) and does not leave early.
     pub value: Option<Box<Expr>>,
 }
 

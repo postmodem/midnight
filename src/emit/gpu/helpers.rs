@@ -420,13 +420,63 @@ fn define_in(name: &str, f: F) -> Func {
                     vec![ret(float(1.0))],
                 ),
                 if_(
+                    binary(Or, is_nan(a()), is_nan(b())),
+                    vec![ret(Expr::F32Bits(NAN_BITS))],
+                ),
+                if_(
                     binary(Gt, a(), float(0.0)),
                     vec![ret(math(MathFn::Pow, vec![a(), b()]))],
                 ),
                 if_(
                     binary(Eq, a(), float(0.0)),
                     vec![
-                        if_(binary(Gt, b(), float(0.0)), vec![ret(float(0.0))]),
+                        let_(
+                            "neg_odd",
+                            Ty::Bool,
+                            binary(
+                                And,
+                                binary(Eq, bits(Ty::U32, a()), Expr::Hex(SIGN_BIT)),
+                                binary(
+                                    And,
+                                    binary(Eq, math(MathFn::Floor, vec![b()]), b()),
+                                    binary(
+                                        And,
+                                        binary(
+                                            Ne,
+                                            binary(BitAnd, bits(Ty::U32, b()), Expr::Hex(ABS_MASK)),
+                                            Expr::Hex(INFINITY_BITS),
+                                        ),
+                                        binary(
+                                            Ne,
+                                            binary(
+                                                Sub,
+                                                b(),
+                                                binary(
+                                                    Mul,
+                                                    float(2.0),
+                                                    math(
+                                                        MathFn::Floor,
+                                                        vec![binary(Mul, b(), float(0.5))],
+                                                    ),
+                                                ),
+                                            ),
+                                            float(0.0),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                        if_(
+                            binary(Gt, b(), float(0.0)),
+                            vec![
+                                if_(var("neg_odd"), vec![ret(Expr::F32Bits(SIGN_BIT))]),
+                                ret(float(0.0)),
+                            ],
+                        ),
+                        if_(
+                            var("neg_odd"),
+                            vec![ret(Expr::F32Bits(SIGN_BIT | INFINITY_BITS))],
+                        ),
                         ret(Expr::F32Bits(INFINITY_BITS)),
                     ],
                 ),

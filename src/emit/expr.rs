@@ -817,7 +817,7 @@ impl<'a> FnCx<'a, '_> {
                     }
                     // A square is a product, which is exact.
                     _ if right.c == names::float_lit(2.0) => {
-                        let left = self.stabilize(left, &Type::Float);
+                        let left = self.once(left, &Type::Float);
                         let c = format!("{} * {}", left.p(MUL), left.p(UNARY));
                         Val::lazy(c, MUL, left.dep)
                     }

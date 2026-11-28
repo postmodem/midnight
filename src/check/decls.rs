@@ -388,7 +388,7 @@ impl<'a> Checker<'a> {
             "Bool" => return Some(Type::Bool),
             "String" => return Some(Type::String),
             "Entity" => return Some(Type::Entity),
-            "World" | "Time" | "Math" => {
+            "World" | "Time" | "Math" | "Keyboard" | "Draw" => {
                 self.err(format!("`{name}` is not a type"), ty.span);
                 return None;
             }

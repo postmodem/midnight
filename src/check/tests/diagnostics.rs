@@ -2376,3 +2376,20 @@ fn a_compound_assignment_that_would_store_a_float_in_an_int() {
     );
     ok(&with("n = 1\nn += 2\nx = 1.5\nx += 1\nx -= 0.5"));
 }
+
+#[test]
+fn typed_var_cannot_shadow_self_field_and_builtins_are_not_types() {
+    assert_error(
+        "struct S\n  x: Int\n  def f -> Int\n    x: Int = 1\n    x\n  end\nend\n",
+        "variable `x` already exists",
+        "x",
+        "`x` is a field of `self`",
+    );
+    assert_error(
+        "def f(k: Keyboard)\nend\n",
+        "`Keyboard` is not a type",
+        "Keyboard",
+        "",
+    );
+    assert_error("def f(d: Draw)\nend\n", "`Draw` is not a type", "Draw", "");
+}

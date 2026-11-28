@@ -302,9 +302,26 @@ fn reach(program: &Program) -> Vec<Vec<bool>> {
     reaches
 }
 
+/// Whether a statement can leave the enclosing `each` early: a `return`, or
+/// a `break` or `next` that targets that `each` (even inside an expression
+/// such as `if c then next else 1 end`).
+fn leaves_each(stmt: &Stmt) -> bool {
+    let mut leaves = false;
+    visit_stmt(stmt, 0, &mut |node, depth| {
+        if let Node::Stmt(s) = node {
+            match s.kind {
+                StmtKind::Return(_) => leaves = true,
+                StmtKind::Break | StmtKind::Next if depth == 0 => leaves = true,
+                _ => {}
+            }
+        }
+    });
+    leaves
+}
+
 /// Whether a statement can be part of the run that starts a body.
 fn plain(stmt: &Stmt) -> bool {
-    match &stmt.kind {
+    let kind_ok = match &stmt.kind {
         StmtKind::Let { .. }
         | StmtKind::Assign { .. }
         | StmtKind::CompoundAssign { .. }
@@ -313,7 +330,8 @@ fn plain(stmt: &Stmt) -> bool {
         | StmtKind::Emit { .. } => true,
         StmtKind::Expr(e) => !matches!(e.kind, ExprKind::If { .. } | ExprKind::Block(_)),
         _ => false,
-    }
+    };
+    kind_ok && !leaves_each(stmt)
 }
 
 /// Whether a statement of the run reads `param`. The place an assignment
@@ -339,6 +357,10 @@ fn reads(stmt: &Stmt, param: LocalId) -> bool {
                         }
                         visit_expr(index, 0, &mut check);
                         chain = base;
+                    }
+                    PlaceKind::Component { entity, .. } => {
+                        visit_expr(entity, 0, &mut check);
+                        break;
                     }
                     _ => break,
                 }

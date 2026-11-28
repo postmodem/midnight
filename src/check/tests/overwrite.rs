@@ -180,3 +180,21 @@ fn a_term_the_body_does_not_name_is_not() {
     ));
     assert_eq!(found, vec![just("P")]);
 }
+
+#[test]
+fn early_exit_inside_an_expression_prevents_overwrite() {
+    let found = overwritten(&program(
+        "system s\n  each P, Q do |p, q|\n    x = if q.a > 0 then next else 1 end\n    p = P(x, 0)\n  end\nend\n\
+         gpu system g\n  each P, Q do |p, q|\n    x = if q.a > 0 then next else 1 end\n    p = P(x, 0)\n  end\nend\n",
+    ));
+    assert_eq!(found, vec![none(), none()]);
+}
+
+#[test]
+fn entity_index_on_assignment_lhs_counts_as_read() {
+    let found = overwritten(&program(
+        "component Link\n  target: Entity\nend\n\
+         system s\n  each Link do |link|\n    link.target[Q].a = 0\n    link = Link(Entity.none)\n  end\nend\n",
+    ));
+    assert_eq!(found, vec![none()]);
+}

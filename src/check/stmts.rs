@@ -252,6 +252,14 @@ impl Checker<'_> {
             );
             return None;
         }
+        if self.is_self_field(&name.name) {
+            self.err_label(
+                format!("variable `{}` already exists", name.name),
+                name.span,
+                format!("`{}` is a field of `self`", name.name),
+            );
+            return None;
+        }
         let local = self.declare_local(&name.name, name.span, ty, tir::LocalKind::Var, None);
         Some(StmtKind::Let { local, init: init? })
     }

@@ -2299,3 +2299,29 @@ fn statements_carry_their_source_lines() {
     assert_eq!(directive, format!("#line {number} \"program.c\""));
     expect_output("lines", &c, "3\n\n");
 }
+
+#[test]
+fn float_square_evaluates_operand_once() {
+    let text = "\
+def f(x: Float) -> Float
+  Math.sin(x) ** 2.0
+end
+puts f(1.0)
+";
+    let mut sources = SourceMap::new();
+    let file = sources.add(
+        "test.12am".to_string(),
+        std::path::PathBuf::from("test.12am"),
+        text.to_string(),
+    );
+    let items = crate::parser::parse(file, text).expect("parse");
+    let prog = crate::source::with_builtins(&mut sources, items);
+    let prog = crate::check::check(&prog, &sources).expect("check");
+    let c = crate::emit::emit(&prog, &sources);
+    let body = function_text(&c, "static double F_f(double x_0)");
+    assert_eq!(
+        body.matches("sin(").count(),
+        1,
+        "expected `sin` to be evaluated once:\n{body}"
+    );
+}

@@ -46,10 +46,13 @@ Options of build, run, check, plan, loops, session and drive:
                        MIDNIGHT_FORMAT=json for the program
 
 Environment:
-  MIDNIGHT_CC          the C compiler to use (default: cc)
-  MIDNIGHT_CFLAGS      extra flags for the C compiler
-  MIDNIGHT_GPU_FLAGS   flags that build and link the GPU runtime against
-                       wgpu-native; without them GPU systems run on the CPU
+  MIDNIGHT_CC            the C compiler to use (default: cc)
+  MIDNIGHT_CFLAGS        extra flags for the C compiler
+  MIDNIGHT_GPU_FLAGS     flags that build and link the GPU runtime against
+                         wgpu-native; without them GPU systems run on the CPU
+  MIDNIGHT_WINDOW_FLAGS  flags that build and link the window runtime against
+                         SDL 3; without them and MIDNIGHT_GPU_FLAGS windows
+                         run only headless
 ";
 
 /// Exit status for a program with errors.
@@ -202,7 +205,15 @@ fn run(args: &Args) -> u8 {
                 .out
                 .clone()
                 .unwrap_or_else(|| default_output(&args.file));
-            driver::build(&c_source, &out, args.debug, parts, format).map(|()| 0)
+            if args.out.is_none() && same_path(&args.file, &out) {
+                Err(driver::Message::CantWrite {
+                    file: out.display().to_string(),
+                    error: "default output would overwrite the source file; pass `-o OUT`"
+                        .to_string(),
+                })
+            } else {
+                driver::build(&c_source, &out, args.debug, parts, format).map(|()| 0)
+            }
         }
         "run" => driver::run(&c_source, args.debug, parts, format, args.format),
         _ => unreachable!(),
@@ -279,4 +290,12 @@ fn check_file(path: &Path, format: Format, first_line: bool) -> Option<(tir::Pro
 /// The root file's name without its extension, in the current directory.
 fn default_output(file: &Path) -> PathBuf {
     PathBuf::from(file.file_stem().unwrap_or(file.as_os_str()))
+}
+
+/// Whether `a` and `b` name the same existing file.
+fn same_path(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
 }

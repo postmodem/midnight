@@ -1858,12 +1858,15 @@ impl Checker<'_> {
             .as_ref()
             .map(|ty| self.hidden_local("$case", ty.clone(), tir::LocalKind::Var));
 
-        // The condition of each arm, and the enum variants they name.
+        // The condition of each arm, whether every value of each arm is an
+        // enum variant, and the enum variants they name.
         let mut conds: Vec<Option<tir::Expr>> = Vec::new();
+        let mut all_variants: Vec<bool> = Vec::new();
         let mut covered: Vec<usize> = Vec::new();
         for arm in arms {
             let mut cond: Option<tir::Expr> = None;
             let mut ok = !arm.values.is_empty();
+            let mut arm_variants = true;
             for value in &arm.values {
                 let value = match &subject_ty {
                     Some(ty) => {
@@ -1885,6 +1888,8 @@ impl Checker<'_> {
                 };
                 if let ExprKind::EnumVariant(index) = value.kind {
                     covered.push(index);
+                } else {
+                    arm_variants = false;
                 }
                 let value_span = value.span;
                 let subject_read = read(tir::Place {
@@ -1909,6 +1914,7 @@ impl Checker<'_> {
                 });
             }
             conds.push(if ok { cond } else { None });
+            all_variants.push(arm_variants);
         }
 
         // An enum with no `else` must have every variant covered; the
@@ -1983,8 +1989,19 @@ impl Checker<'_> {
                 value: None,
             }
         };
-        if else_.is_none() && exhaustive {
-            conds.pop();
+        if else_.is_none()
+            && exhaustive
+            && let Some(last_cond) = conds.pop()
+            && !all_variants.pop().unwrap_or(true)
+        {
+            let cond_span = last_cond.span;
+            rest.stmts.insert(
+                0,
+                tir::Stmt {
+                    kind: tir::StmtKind::Expr(last_cond),
+                    span: cond_span,
+                },
+            );
         }
         for (cond, then) in conds.into_iter().zip(blocks).rev() {
             let chain = mk(
@@ -2030,8 +2047,7 @@ impl Checker<'_> {
     /// blocks and that type: `Void`, with no block values, when the
     /// construct has no value. In `Value` mode a branch that neither has a
     /// value nor leaves is an error; in `Maybe` mode the construct then
-    /// simply has no value. A branch that leaves gets a value that is
-    /// never used, so that every block has one.
+    /// simply has no value. A branch that leaves keeps `value: None`.
     fn join(
         &mut self,
         mut branches: Vec<Branch>,
@@ -2127,37 +2143,7 @@ impl Checker<'_> {
                 }
             }
         };
-        let mut blocks = Vec::new();
-        for mut branch in branches {
-            if branch.block.value.is_none() {
-                branch.block.value = Some(Box::new(self.zero_value(&ty, branch.span)));
-            }
-            blocks.push(branch.block);
-        }
+        let blocks = branches.into_iter().map(|branch| branch.block).collect();
         Some((blocks, ty))
-    }
-
-    /// The all-zero value of a type.
-    fn zero_value(&self, ty: &Type, span: Span) -> tir::Expr {
-        let kind = match ty {
-            Type::Int | Type::Void | Type::Compact(_) => ExprKind::Int(0),
-            Type::Float => ExprKind::Float(0.0),
-            Type::Bool => ExprKind::Bool(false),
-            Type::String => ExprKind::Str(String::new()),
-            Type::Entity => ExprKind::EntityNone,
-            Type::List(_) => ExprKind::ListLit(Vec::new()),
-            Type::Enum(_) => ExprKind::EnumVariant(0),
-            Type::Record(id) => ExprKind::Construct(
-                self.records[id.0]
-                    .fields
-                    .iter()
-                    .map(|field| match &field.ty {
-                        Some(ty) => self.zero_value(&ty.value_type(), span),
-                        None => mk(ExprKind::Int(0), Type::Int, span),
-                    })
-                    .collect(),
-            ),
-        };
-        mk(kind, ty.clone(), span)
     }
 }

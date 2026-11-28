@@ -949,3 +949,19 @@ puts BIG
         holds,
     );
 }
+
+#[test]
+fn diverging_branch_of_uint32_record_is_not_a_construction() {
+    ok("\
+component Cell
+  id: UInt32
+  n: Int32
+end
+gpu system step
+  each Cell do |cell|
+    picked = if cell.n == 0 then next else cell end
+    cell = picked
+  end
+end
+");
+}

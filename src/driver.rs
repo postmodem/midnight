@@ -209,6 +209,11 @@ const TARGET_FLAGS: &[&str] = &["-march=x86-64-v3"];
 #[cfg(not(target_arch = "x86_64"))]
 const TARGET_FLAGS: &[&str] = &[];
 
+/// Whether a failed compilation kept the build directory for diagnostics.
+fn kept_dir(result: &Result<(), Message>) -> bool {
+    matches!(result, Err(Message::CCompiler { kept: Some(_), .. }))
+}
+
 /// Compiles `c_source` and the runtime into the executable `out`. Says on
 /// standard error, in `format`, what runs without flags.
 pub fn build(
@@ -220,7 +225,7 @@ pub fn build(
 ) -> Result<(), Message> {
     let dir = make_build_dir()?;
     let result = compile_in(&dir, c_source, out, debug, parts, format);
-    if result.is_ok() {
+    if !kept_dir(&result) {
         let _ = std::fs::remove_dir_all(&dir);
     }
     result
@@ -228,9 +233,9 @@ pub fn build(
 
 /// Compiles into a temporary directory, runs the program with this
 /// process's standard streams, and returns its exit status. The program
-/// runs without `LD_LIBRARY_PATH`: it finds its libraries through its
-/// runpaths. With `program_format`, it runs with `MIDNIGHT_FORMAT=json`,
-/// or without the variable for text.
+/// runs without `LD_LIBRARY_PATH` or `DYLD_LIBRARY_PATH`: it finds its
+/// libraries through its runpaths. With `program_format`, it runs with
+/// `MIDNIGHT_FORMAT=json`, or without the variable for text.
 pub fn run(
     c_source: &str,
     debug: bool,
@@ -240,9 +245,16 @@ pub fn run(
 ) -> Result<u8, Message> {
     let dir = make_build_dir()?;
     let exe = dir.join("program");
-    compile_in(&dir, c_source, &exe, debug, parts, format)?;
+    let compiled = compile_in(&dir, c_source, &exe, debug, parts, format);
+    if compiled.is_err() {
+        if !kept_dir(&compiled) {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        compiled?;
+    }
     let mut command = Command::new(&exe);
     command.env_remove("LD_LIBRARY_PATH");
+    command.env_remove("DYLD_LIBRARY_PATH");
     match program_format {
         Some(Format::Json) => {
             command.env("MIDNIGHT_FORMAT", "json");
@@ -343,9 +355,10 @@ fn compile_in(
         write("midnight_pool.c", POOL_C)?;
     }
 
-    let cc = std::env::var("MIDNIGHT_CC").unwrap_or_else(|_| "cc".to_string());
+    let cc = flags_variable("MIDNIGHT_CC").unwrap_or_else(|| "cc".to_string());
     let mut command = Command::new(&cc);
     command.env_remove("LD_LIBRARY_PATH");
+    command.env_remove("DYLD_LIBRARY_PATH");
     command.arg("-std=c11");
     command.args(if debug { DEBUG_FLAGS } else { RELEASE_FLAGS });
     command.args(TARGET_FLAGS);

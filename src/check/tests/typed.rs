@@ -971,14 +971,14 @@ fn a_branch_that_leaves_needs_no_value() {
             "def f(n: Int) -> Int\n  x = if n > 0 then n else return 0 end\n  x * 2\nend\n",
             "f"
         ),
-        "f(n: Int) -> Int { let x = (if (> n 0) { => n } { return 0; => 0 }); => (* x 2) }"
+        "f(n: Int) -> Int { let x = (if (> n 0) { => n } { return 0 }); => (* x 2) }"
     );
     assert_eq!(
         func(
             "def f(n: Int) -> Int\n  if n == 0\n    return 1\n  else\n    2\n  end\nend\n",
             "f"
         ),
-        "f(n: Int) -> Int { => (if (== n 0) { return 1; => 0 } { => 2 }) }"
+        "f(n: Int) -> Int { => (if (== n 0) { return 1 } { => 2 }) }"
     );
     assert_eq!(
         func(
@@ -986,6 +986,33 @@ fn a_branch_that_leaves_needs_no_value() {
             "f"
         ),
         "f(n: Int) -> Int { (if (== n 0) { return 1 } { return 2 }) }"
+    );
+}
+
+#[test]
+fn exhaustive_case_keeps_non_variant_last_arm_condition() {
+    let text = "\
+enum Dir
+  Up
+  Down
+end
+def pick -> Dir
+  puts \"side\"
+  Dir::Up
+end
+def f(d: Dir) -> Int
+  case d
+  when Dir::Up
+    1
+  when pick(), Dir::Down
+    2
+  end
+end
+";
+    let body = func(text, "f");
+    assert!(
+        body.contains("pick()"),
+        "expected side-effecting `when` expression in last arm to remain: {body}"
     );
 }
 

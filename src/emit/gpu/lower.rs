@@ -728,11 +728,12 @@ impl<'l, 'a> BodyCx<'l, 'a> {
                         .0;
                     let leaves: Vec<Leaf> = self.lo.layouts().leaves(record);
                     let row_size = self.lo.layouts().record(record).size;
+                    let overwrite = *overwritten && !inner;
                     let column = columns.len();
                     columns.push(Column {
                         component: Some(component.0),
                         write: *write,
-                        overwrite: *overwritten && !inner,
+                        overwrite,
                     });
                     loads.push(Stmt::Let {
                         name: name.clone(),
@@ -755,9 +756,10 @@ impl<'l, 'a> BodyCx<'l, 'a> {
                         };
                         let read = Paths::covers(&paths.read, &leaf.path);
                         let written = Paths::covers(&paths.write, &leaf.path);
-                        // A field the block assigns is loaded too: a run that
-                        // does not reach the assignment stores what was there.
-                        if read || written {
+                        // A field the block assigns is loaded too when the
+                        // component is not overwritten: a run that does not
+                        // reach the assignment stores what was there.
+                        if !overwrite && (read || written) {
                             loads.push(assign(place.clone(), Expr::Load(cell.clone())));
                         }
                         if written {
@@ -786,14 +788,10 @@ impl<'l, 'a> BodyCx<'l, 'a> {
         }
     }
 
-    /// The statements of a block, then its value.
-    fn block_value(&mut self, block: &'a TBlock) -> Val {
+    /// The statements of a block, then its value if the block did not leave.
+    fn block_value(&mut self, block: &'a TBlock) -> Option<Val> {
         self.stmts(&block.stmts);
-        let value = block
-            .value
-            .as_ref()
-            .expect("a block used for its value has one");
-        self.expr(value)
+        block.value.as_ref().map(|value| self.expr(value))
     }
 
     fn loop_body(&mut self, body: &'a TBlock) -> Vec<Stmt> {
@@ -1301,15 +1299,18 @@ impl<'l, 'a> BodyCx<'l, 'a> {
                 let (mut then, first) = self.capture(|cx| cx.block_value(then));
                 let (mut else_, second) = self.capture(|cx| cx.block_value(else_));
                 // A select evaluates both sides, so it only stands for an
-                // `if` whose sides need no statements and can't fail.
-                let scalar = !matches!(ty, Ty::Entity | Ty::Record(_));
-                let eager = !first.e.can_fail() && !second.e.can_fail();
-                if scalar && eager && then.is_empty() && else_.is_empty() {
-                    return Val {
-                        fixed: cond.fixed && first.fixed && second.fixed,
-                        e: choose(cond.e, first.e, second.e),
-                        ty,
-                    };
+                // `if` whose sides both produce a value, need no statements
+                // and can't fail.
+                if let (Some(first), Some(second)) = (&first, &second) {
+                    let scalar = !matches!(ty, Ty::Entity | Ty::Record(_));
+                    let eager = !first.e.can_fail() && !second.e.can_fail();
+                    if scalar && eager && then.is_empty() && else_.is_empty() {
+                        return Val {
+                            fixed: cond.fixed && first.fixed && second.fixed,
+                            e: choose(cond.e, first.e.clone(), second.e.clone()),
+                            ty,
+                        };
+                    }
                 }
                 let name = self.fresh("t");
                 self.out.push(Stmt::Let {
@@ -1318,8 +1319,12 @@ impl<'l, 'a> BodyCx<'l, 'a> {
                     init: None,
                     unused: false,
                 });
-                then.push(assign(var(&name), first.e));
-                else_.push(assign(var(&name), second.e));
+                if let Some(first) = first {
+                    then.push(assign(var(&name), first.e));
+                }
+                if let Some(second) = second {
+                    else_.push(assign(var(&name), second.e));
+                }
                 self.out.push(Stmt::If(cond.e, then, else_));
                 Val::literal(var(&name), ty)
             }
@@ -1738,7 +1743,8 @@ fn int_range(expr: &TExpr, folded: &[Option<Folded>]) -> (i64, i64) {
                 let (a, b) = (int_range(a, folded), int_range(b, folded));
                 (a.0.min(b.0), a.1.max(b.1))
             }
-            _ => FULL,
+            (Some(a), None) | (None, Some(a)) => int_range(a, folded),
+            (None, None) => FULL,
         },
         _ => FULL,
     }
