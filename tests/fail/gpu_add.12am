@@ -8,7 +8,7 @@ end
 tag Frozen
 
 gpu system freeze
-  each Entity, Body do |e, body|
+  every Entity, Body do |e, body|
     e.add(Frozen) if body.x < 0
   end
 end

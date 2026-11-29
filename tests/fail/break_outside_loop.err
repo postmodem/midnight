@@ -2,4 +2,4 @@ error: `break` outside a loop
  --> tests/fail/break_outside_loop.12am:5:3
   |
 5 |   break
-  |   ^^^^^ it belongs in `while`, `until`, `loop`, `each`, `on` or a `do` block
+  |   ^^^^^ it belongs in `while`, `until`, `loop`, `every`, `on` or a `do` block

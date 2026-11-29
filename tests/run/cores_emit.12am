@@ -25,7 +25,7 @@ resource Heard
 end
 
 system look
-  each Entity, Unit do |e, unit|
+  every Entity, Unit do |e, unit|
     emit Seen(unit.id, e) if unit.id % 5 != 0
     emit Shout(unit.id * 2) if unit.id % 7 == 0
     # A second event of one type from one row comes after the first.
@@ -38,7 +38,7 @@ def report(id: Int)
 end
 
 system look_again
-  each Unit, with: Loud do |unit|
+  every Unit, with: Loud do |unit|
     report(unit.id) if unit.id % 1000 == 1
   end
 end

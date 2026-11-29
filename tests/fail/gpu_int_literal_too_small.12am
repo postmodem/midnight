@@ -6,7 +6,7 @@ component Body
 end
 
 gpu system clamp
-  each Body do |body|
+  every Body do |body|
     body.n = max(body.n, -2147483648)
     floor = -2147483649
   end

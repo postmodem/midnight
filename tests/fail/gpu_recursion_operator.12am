@@ -21,7 +21,7 @@ component Motion
 end
 
 gpu system accelerate
-  each Motion do |motion|
+  every Motion do |motion|
     motion.velocity += motion.push
   end
 end

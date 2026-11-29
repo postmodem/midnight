@@ -38,32 +38,32 @@ tag Frozen
 tag Fast
 
 system move
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     pos.at += vel.by * Time.dt
   end
 end
 
 system reset
-  each Position do |pos|
+  every Position do |pos|
     pos = Position(Vec2(0.0, 0.0))
   end
 end
 
 system level_up
-  each Named do |named|
+  every Named do |named|
     next_level = named.level + 1
     named.level = next_level
   end
 end
 
 system own
-  each Entity, Owner do |e, owner|
+  every Entity, Owner do |e, owner|
     owner.me = e
   end
 end
 
 system filtered
-  each Velocity, with: Fast, without: Frozen do |vel|
+  every Velocity, with: Fast, without: Frozen do |vel|
     vel.by.x *= 2.0
   end
 end

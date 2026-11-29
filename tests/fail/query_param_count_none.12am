@@ -6,6 +6,6 @@ component Position
   y: Float
 end
 
-each Position do
+every Position do
   puts "one"
 end

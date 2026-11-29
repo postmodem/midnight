@@ -10,7 +10,7 @@ def wrap(n: Int) -> Int
 end
 
 gpu system wrap_all
-  each Body do |body|
+  every Body do |body|
     body.n = wrap(body.n)
   end
 end

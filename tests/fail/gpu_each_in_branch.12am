@@ -6,9 +6,9 @@ component Body
 end
 
 gpu system relax
-  each Body do |a|
+  every Body do |a|
     if a.x > 0
-      each Body do |b|
+      every Body do |b|
         a.x += b.x
       end
     end

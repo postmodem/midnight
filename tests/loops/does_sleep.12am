@@ -10,13 +10,13 @@ def rest
 end
 
 system direct
-  each Stamp do |stamp|
+  every Stamp do |stamp|
     sleep(stamp.at)
   end
 end
 
 system called
-  each Stamp do |stamp|
+  every Stamp do |stamp|
     rest if stamp.at < 0.0
   end
 end

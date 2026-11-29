@@ -24,14 +24,14 @@ component Doom
 end
 
 gpu system move
-  each Position, Charge do |pos, charge|
+  every Position, Charge do |pos, charge|
     pos.x += charge.q
     charge.r += 1
   end
 end
 
 system shuffle
-  each Doom do |doom|
+  every Doom do |doom|
     doom.victims.each do |e|
       e.despawn
     end
@@ -40,13 +40,13 @@ system shuffle
     end
     doom.poked[Position].y = Time.tick * 100
   end
-  each Charge do |charge|
+  every Charge do |charge|
     charge = Charge(2, 0)
   end
 end
 
 gpu system settle
-  each Position, Charge do |pos, charge|
+  every Position, Charge do |pos, charge|
     pos.y += charge.q + charge.r
   end
 end
@@ -64,7 +64,7 @@ doom = spawn Doom([], some[0])
 end
 
 sum = 0
-each Position, Charge do |pos, charge|
+every Position, Charge do |pos, charge|
   sum = (sum * 31 + pos.x * 1000 + pos.y + charge.q * 7 + charge.r) % 1000003
 end
 puts "#{World.count(Position)} entities, checksum #{sum}"

@@ -10,7 +10,7 @@ def mark(x: Float)
 end
 
 gpu system show
-  each Spot do |spot|
+  every Spot do |spot|
     Draw.circle(spot.x, 0, 1, Color(1, 1, 1)) if spot.x > 0.0
     if spot.x < 0.0
       Draw.rect(spot.x, 0, 1, 1, Color(1, 1, 1))
@@ -18,7 +18,7 @@ gpu system show
     3.times do |i|
       Draw.line(spot.x, i, 0, 0, 1, Color(1, 1, 1))
     end
-    each Spot do |other|
+    every Spot do |other|
       Draw.rect(other.x, 0, 1, 1, Color(1, 1, 1))
     end
     mark(spot.x)

@@ -50,7 +50,7 @@ system backdrop
 end
 
 gpu system show
-  each Spot do |s|
+  every Spot do |s|
     Draw.image(s.x, s.y, SPRITE, 1, WHITE)
   end
 end

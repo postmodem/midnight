@@ -21,21 +21,21 @@ component Age
 end
 
 gpu system move
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     pos.x += vel.dx * Time.dt
     pos.y += vel.dy * Time.dt
   end
 end
 
 system reap
-  each Entity, Age do |e, age|
+  every Entity, Age do |e, age|
     age.ticks += 1
     e.despawn if age.ticks > 3
   end
 end
 
 system report
-  each Position do |pos|
+  every Position do |pos|
     puts pos.x
   end
 end

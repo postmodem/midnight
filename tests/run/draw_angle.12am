@@ -36,21 +36,21 @@ def draw_helper(x: Float, y: Float, a: Float)
 end
 
 system split_draw
-  each Mover do |m|
+  every Mover do |m|
     Draw.rect(m.x, m.y, 6, 3, RED, angle: m.angle)
     Draw.image(m.x + 10, m.y, CAR.flip_x.turn_cw, 2, WHITE, angle: m.angle)
   end
 end
 
 gpu system plain_gpu_draw
-  each Mover, without: Strict do |m|
+  every Mover, without: Strict do |m|
     Draw.rect(m.x, m.y + 20, 4, 2, BLUE, angle: m.angle)
     Draw.image(m.x, m.y + 30, CAR.turn_ccw, 2, WHITE, angle: m.angle)
   end
 end
 
 strict gpu system strict_gpu_draw
-  each Mover, with: Strict do |m|
+  every Mover, with: Strict do |m|
     a = Math.atan2(m.y, m.x)
     Draw.rect(m.x, m.y + 40, 5, 3, RED, angle: a)
     Draw.image(m.x, m.y + 50, CAR, 2, WHITE, angle: a)

@@ -8,7 +8,7 @@ component Position
 end
 
 gpu system move
-  each Position do |pos|
+  every Position do |pos|
     pos.x += 1
   end
 end

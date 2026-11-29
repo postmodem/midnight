@@ -9,10 +9,10 @@ component Charge
 end
 
 gpu system charge
-  each Charge do |charge|
+  every Charge do |charge|
     charge.level = 2 ** charge.rate
   end
-  each Charge do |charge|
+  every Charge do |charge|
     charge.level = charge.level / (charge.rate + 1)
   end
 end

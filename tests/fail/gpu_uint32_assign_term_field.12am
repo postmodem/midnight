@@ -12,7 +12,7 @@ component Cell
 end
 
 gpu system mark
-  each Cell do |cell|
+  every Cell do |cell|
     cell.spare = cell.stamp
     cell.stamp.serial = 0
   end

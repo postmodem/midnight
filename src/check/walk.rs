@@ -52,7 +52,7 @@ pub(super) fn stmt(s: &mut Stmt, f: Visit<'_>) {
             expr(list, f);
             block(body, f);
         }
-        StmtKind::Each { body, .. } | StmtKind::On { body, .. } => block(body, f),
+        StmtKind::Every { body, .. } | StmtKind::On { body, .. } => block(body, f),
         StmtKind::Puts(args) | StmtKind::Print(args) => {
             for arg in args {
                 expr(arg, f);

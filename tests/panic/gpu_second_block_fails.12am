@@ -11,19 +11,19 @@ resource Divisor
 end
 
 gpu system work
-  each Cell do |cell|
+  every Cell do |cell|
     cell.v += 1
   end
-  each Cell do |cell|
+  every Cell do |cell|
     cell.v = cell.v / Divisor.by
   end
-  each Cell do |cell|
+  every Cell do |cell|
     cell.v += 100
   end
 end
 
 system report
-  each Cell do |cell|
+  every Cell do |cell|
     puts cell.v
   end
 end

@@ -11,14 +11,14 @@ def checked(x: Float) -> Float
 end
 
 gpu system first
-  each Body do |body|
+  every Body do |body|
     body.x = checked(body.x)
     body.x = checked(body.x + 1)
   end
 end
 
 gpu system second
-  each Body do |body|
+  every Body do |body|
     body.x = checked(body.x)
   end
 end

@@ -26,7 +26,7 @@ component Spin
 end
 
 gpu system step
-  each Force, Screen, Heading, Spin do |force, screen, heading, spin|
+  every Force, Screen, Heading, Spin do |force, screen, heading, spin|
     force.fx += 1.0
     force.fy += force.fx
     screen.x += 1.0
@@ -37,13 +37,13 @@ gpu system step
 end
 
 system clear
-  each Force do |force|
+  every Force do |force|
     force = Force(0.0, 0.0)
   end
 end
 
 system project
-  each Screen do |screen|
+  every Screen do |screen|
     scale = 2.0
     screen.x = scale
     screen.y = scale * 3.0
@@ -51,13 +51,13 @@ system project
 end
 
 system fade
-  each Heading do |heading|
+  every Heading do |heading|
     heading.a = 0.0
   end
 end
 
 system damp
-  each Spin do |spin|
+  every Spin do |spin|
     was = spin.a
     spin = Spin(was * 0.5, 0.0)
   end

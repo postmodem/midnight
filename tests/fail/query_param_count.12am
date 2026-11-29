@@ -11,6 +11,6 @@ component Velocity
   dy: Float
 end
 
-each Position, Velocity do |pos|
+every Position, Velocity do |pos|
   puts pos.x
 end

@@ -6,8 +6,8 @@ component Ring
 end
 
 gpu system place
-  each Ring do |ring|
-    each Ring do |other|
+  every Ring do |ring|
+    every Ring do |other|
       ring.slot += 7 % other.size
     end
   end

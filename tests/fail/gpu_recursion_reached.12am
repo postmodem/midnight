@@ -15,7 +15,7 @@ def spread(x: Float) -> Float
 end
 
 gpu system grow
-  each Body do |body|
+  every Body do |body|
     body.x = spread(body.x)
   end
 end

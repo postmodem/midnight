@@ -6,7 +6,7 @@ component Body
 end
 
 gpu system settle
-  each Body do |body|
+  every Body do |body|
     while body.x > 10
       body.x /= 2
       break if body.x < 11

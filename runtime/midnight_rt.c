@@ -239,7 +239,7 @@ static void format_start(const MnProgram *program) {
         mn_json_lines = true;
         MnBuilder b = {0};
         mn_j_begin(&b, "midnight");
-        mn_j_int(&b, "format", 2);
+        mn_j_int(&b, "format", 3);
         mn_j_str(&b, "version", program->version ? program->version : "");
         mn_j_say(&b);
     }
@@ -1176,7 +1176,7 @@ void mn_tick(MnLoc loc) {
         mn_panic(loc, "World.tick called while a tick is in progress");
     }
     if (mn_world.defer_depth != 0) {
-        mn_panic(loc, "World.tick called inside an `each`");
+        mn_panic(loc, "World.tick called inside an `every`");
     }
     tick();
 }
@@ -1186,7 +1186,7 @@ void mn_run(MnLoc loc) {
         mn_panic(loc, "World.run called while a tick is in progress");
     }
     if (mn_world.defer_depth != 0) {
-        mn_panic(loc, "World.run called inside an `each`");
+        mn_panic(loc, "World.run called inside an `every`");
     }
     mn_world.stop_requested = false;
     do {

@@ -58,7 +58,7 @@ def from_function -> Float
 end
 
 gpu system read_all
-  each Entity, Probe do |me, probe|
+  every Entity, Probe do |me, probe|
     probe.f = Wind.speed + Wind.origin.x + ORIGIN.y + ROOT + LIMITS.spot.y + from_function
     probe.n = Wind.gusts + Wind.level + LIMIT + LIMITS.low + LIMITS.high
     probe.n += Wind.big / 1000 + BIG % 1000 if Wind.blowing && FLAG
@@ -76,7 +76,7 @@ first = spawn Probe(0.0, 0, Dir::North, true, 0, 0.0, 0.0)
 second = spawn Probe(0.0, 0, Dir::North, true, 0, 0.0, 0.0)
 Time.dt = 0.25
 World.tick
-each Probe do |probe|
+every Probe do |probe|
   puts probe
 end
 Wind.speed = -2.5
@@ -88,7 +88,7 @@ Wind.leader = second
 Time.dt = 0.5
 World.tick
 World.tick
-each Probe do |probe|
+every Probe do |probe|
   puts probe
 end
 puts Wind.big / 1000 + BIG % 1000, Wind.low + BIG, Wind.fine == 16777216.0

@@ -26,7 +26,7 @@ def unit -> Float
 end
 
 system drift
-  each Cloud do |cloud|
+  every Cloud do |cloud|
     cloud.x += cloud.speed * unit
     cloud.x = -60.0 * unit if cloud.x > Window.width
   end
@@ -35,7 +35,7 @@ end
 system sky
   s = unit
   Draw.circle(Window.width - 70.0 * s, 50 * s, 24 * s, Color(255, 210, 60))
-  each Cloud do |cloud|
+  every Cloud do |cloud|
     Draw.rect(cloud.x, 40 * s, 60 * s, 18 * s, Color(255, 255, 255, 160))
   end
 end

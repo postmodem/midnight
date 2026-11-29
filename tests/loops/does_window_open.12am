@@ -10,6 +10,6 @@ def start(n: Int)
   Window.open("x", n, n) if n > 2
 end
 
-each Health do |health|
+every Health do |health|
   start(health.hp)
 end

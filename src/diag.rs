@@ -209,16 +209,16 @@ mod tests {
     fn renders_the_reference_example() {
         let mut sources = SourceMap::new();
         let mut text = "\n".repeat(13);
-        text.push_str("  each Postion, Velocity do |pos, vel|\n");
+        text.push_str("  every Postion, Velocity do |pos, vel|\n");
         let file = sources.add("move.12am".into(), PathBuf::from("move.12am"), text);
-        let diagnostic = Diagnostic::new("unknown component `Postion`", Span::new(file, 20, 27))
+        let diagnostic = Diagnostic::new("unknown component `Postion`", Span::new(file, 21, 28))
             .label("did you mean `Position`?");
         let expected = "\
 error: unknown component `Postion`
-  --> move.12am:14:8
+  --> move.12am:14:9
    |
-14 |   each Postion, Velocity do |pos, vel|
-   |        ^^^^^^^ did you mean `Position`?
+14 |   every Postion, Velocity do |pos, vel|
+   |         ^^^^^^^ did you mean `Position`?
 ";
         assert_eq!(render(&sources, &[diagnostic], false), expected);
     }

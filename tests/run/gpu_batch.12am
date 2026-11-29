@@ -23,28 +23,28 @@ resource Scale
 end
 
 gpu system work
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     pos.x += vel.dx
     pos.y += vel.dy
   end
-  each Velocity, Mass do |vel, mass|
+  every Velocity, Mass do |vel, mass|
     s = 0
-    each Mass do |other|
+    every Mass do |other|
       s += other.m
     end
     vel.dx = (vel.dx + s) % 5 - 2
   end
-  each Mass do |mass|
+  every Mass do |mass|
     mass.m = (mass.m * 7) / Scale.by % 11
   end
-  each Position do |pos|
+  every Position do |pos|
     pos.y -= 1
   end
 end
 
 system report
   sum = 0
-  each Position, Mass do |pos, mass|
+  every Position, Mass do |pos, mass|
     sum += pos.x * 3 + pos.y + mass.m
   end
   puts sum

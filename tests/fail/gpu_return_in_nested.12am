@@ -6,8 +6,8 @@ component Body
 end
 
 gpu system settle
-  each Body do |a|
-    each Body do |b|
+  every Body do |a|
+    every Body do |b|
       return if b.x > a.x
     end
     3.times do

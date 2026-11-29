@@ -12,7 +12,7 @@ component Spot
 end
 
 gpu system place
-  each Spot do |spot|
+  every Spot do |spot|
     spot.x = Mouse.x
     spot.x = 0.0 if Keyboard.down?(Key::Space)
     spot.x = 1.0 if clicked

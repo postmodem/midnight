@@ -8,7 +8,7 @@ end
 TITLE = "run"
 
 gpu system title
-  each Body do |body|
+  every Body do |body|
     body.x += TITLE.length
   end
 end

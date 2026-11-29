@@ -6,9 +6,9 @@ component Body
 end
 
 gpu system forget
-  each Entity, Body do |e, a|
+  every Entity, Body do |e, a|
     e = Entity.none
-    each Entity, Body do |other, b|
+    every Entity, Body do |other, b|
       other = e
     end
   end

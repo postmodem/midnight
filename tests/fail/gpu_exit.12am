@@ -6,7 +6,7 @@ component Body
 end
 
 gpu system guard
-  each Body do |body|
+  every Body do |body|
     exit(1) if body.x.nan?
   end
 end

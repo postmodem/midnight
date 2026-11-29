@@ -12,7 +12,7 @@ component Velocity
 end
 
 gpu system move
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     pos.x += vel.dx * 0.5
     pos.y += vel.dy * 0.5
   end
@@ -24,6 +24,6 @@ spawn Position(1.5, 1.5), Velocity(0.0, 0.0)
 3.times do
   World.tick
 end
-each Position do |pos|
+every Position do |pos|
   puts "#{pos.x} #{pos.y}"
 end

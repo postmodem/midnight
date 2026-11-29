@@ -21,7 +21,7 @@ end
 tag Extra
 
 system compute
-  each Angle do |a|
+  every Angle do |a|
     a.out_s = Math.sin(a.x)
     a.out_c = Math.cos(a.x)
     a.out_t = Math.tan(a.x)
@@ -95,7 +95,7 @@ end
 
 World.tick
 
-each Angle do |a|
+every Angle do |a|
   if a.id == 0 || a.id == 37 || a.id == 60 || a.id == 119
     puts "row #{a.id} #{a.out_s} #{a.out_c} #{a.out_t} #{a.out_a}"
   end

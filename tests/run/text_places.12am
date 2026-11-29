@@ -27,7 +27,7 @@ end
 
 system names
   Draw.rect(0, 0, 64, 48, Color(20, 20, 20))
-  each Name do |name|
+  every Name do |name|
     Draw.text(name.x, 24, name.label, 12, Color(255, 255, 255))
     Draw.circle(name.x, 24, 2, Color(255, 0, 0))
   end

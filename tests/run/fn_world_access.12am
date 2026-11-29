@@ -23,7 +23,7 @@ def populate(n: Int)
 end
 
 def damage_all(amount: Int)
-  each Health, with: Monster do |h|
+  every Health, with: Monster do |h|
     h.hp -= amount
     emit Slain(5) if h.hp <= 0
   end
@@ -31,7 +31,7 @@ end
 
 def reap -> Int
   removed = 0
-  each Entity, Health do |e, h|
+  every Entity, Health do |e, h|
     if h.hp <= 0
       e.despawn
       removed += 1
@@ -48,7 +48,7 @@ end
 
 def total_hp -> Int
   sum = 0
-  each Health do |h|
+  every Health do |h|
     sum += h.hp
   end
   sum

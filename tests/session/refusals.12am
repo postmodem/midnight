@@ -16,7 +16,7 @@ end
 
 system report
   puts "tick #{Time.tick}: #{Window.width}x#{Window.height} #{Window.pixel_width}x#{Window.pixel_height} a #{Keyboard.down?(Key::A)} left #{Mouse.down?(MouseButton::Left)} at #{Mouse.x}, #{Mouse.y}"
-  each Ball do |b|
+  every Ball do |b|
     b.x += 1.0
     Draw.circle(b.x, 10.0, 4.0, Color(255, 255, 0))
   end

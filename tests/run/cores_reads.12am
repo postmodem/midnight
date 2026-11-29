@@ -22,8 +22,8 @@ tag Tired
 tag Fast
 
 system flee
-  each Position, Velocity, without: Hunter do |pos, vel|
-    each Position, with: Hunter do |hunter|
+  every Position, Velocity, without: Hunter do |pos, vel|
+    every Position, with: Hunter do |hunter|
       away_x = pos.x - hunter.x
       away_y = pos.y - hunter.y
       near = 1.0 / (1.0 + away_x * away_x + away_y * away_y)
@@ -34,7 +34,7 @@ system flee
 end
 
 system follow
-  each Entity, Velocity, Follows do |e, vel, follows|
+  every Entity, Velocity, Follows do |e, vel, follows|
     leader = follows.leader
     next unless leader.alive? && leader.has?(Position)
     vel.dx += leader[Position].x * 0.001
@@ -45,7 +45,7 @@ system follow
 end
 
 system move
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     pos.x += vel.dx * Time.dt
     pos.y += vel.dy * Time.dt
   end
@@ -76,12 +76,12 @@ gone.despawn
 end
 total_x = 0.0
 total_y = 0.0
-each Position, Velocity do |pos, vel|
+every Position, Velocity do |pos, vel|
   total_x += pos.x + vel.dx
   total_y += pos.y + vel.dy
 end
 puts total_x
 puts total_y
-each Position, Velocity, with: Tired do |pos, vel|
+every Position, Velocity, with: Tired do |pos, vel|
   puts "#{pos.x} #{pos.y} #{vel.dx} #{vel.dy}"
 end

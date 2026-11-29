@@ -25,7 +25,7 @@ resource Total
 end
 
 gpu system move
-  each A, B do |a, b|
+  every A, B do |a, b|
     a.x += 1.0
     b.y += 1.0
   end
@@ -33,7 +33,7 @@ end
 
 system read
   sum = 0.0
-  each A, B do |a, b|
+  every A, B do |a, b|
     sum += a.x + b.y
   end
   Total.s = sum

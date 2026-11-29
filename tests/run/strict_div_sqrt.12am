@@ -11,7 +11,7 @@ component Row
 end
 
 strict gpu system divide
-  each Row do |r|
+  every Row do |r|
     r.quotient = r.a / r.b
     r.root = Math.sqrt(r.a)
   end
@@ -34,6 +34,6 @@ x = 1.0e-30
   x *= 1234.5678
 end
 World.tick
-each Row do |r|
+every Row do |r|
   puts "#{r.a} / #{r.b} = #{r.quotient}, sqrt #{r.root}"
 end

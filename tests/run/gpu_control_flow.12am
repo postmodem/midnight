@@ -30,7 +30,7 @@ def drew(answer: Bool) -> Bool
 end
 
 gpu system flow
-  each Input, Output do |input, output|
+  every Input, Output do |input, output|
     if input.n < 0
       output.branch = 1
     elsif input.n == 0
@@ -107,6 +107,6 @@ spawn Input(0, Size::Medium, false), Output(0, 0, 0, 0, 0, Size::Small)
 spawn Input(2, Size::Large, true), Output(0, 0, 0, 0, 0, Size::Small)
 spawn Input(5, Size::Small, false), Output(0, 0, 0, 0, 0, Size::Small)
 World.tick
-each Output do |output|
+every Output do |output|
   puts output
 end

@@ -11,14 +11,14 @@ component Spend
 end
 
 gpu system spend
-  each Spend do |spend|
+  every Spend do |spend|
     spend.n = min(spend.n + 1, Budget.limit)
   end
 end
 
 spawn Spend(1)
 World.tick
-each Spend do |spend|
+every Spend do |spend|
   puts spend
 end
 Budget.limit += 1

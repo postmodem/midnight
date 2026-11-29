@@ -22,32 +22,32 @@ component Watch
 end
 
 gpu system move
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     pos.x += vel.dx * Time.dt
     pos.y += vel.dy * Time.dt
   end
 end
 
 system peek
-  each Watch do |watch|
+  every Watch do |watch|
     puts watch.target[Position].x
   end
 end
 
 system nudge
-  each Watch do |watch|
+  every Watch do |watch|
     watch.target[Position].y += 1.0
   end
 end
 
 system place
-  each Watch do |watch|
+  every Watch do |watch|
     watch.target[Position] = Position(0.0, 0.0)
   end
 end
 
 system steer
-  each Watch do |watch|
+  every Watch do |watch|
     watch.target[Velocity].dx = 2.0
   end
 end

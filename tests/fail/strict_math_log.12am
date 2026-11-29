@@ -6,7 +6,7 @@ component Body
 end
 
 strict gpu system wobble
-  each Body do |body|
+  every Body do |body|
     body.x = Math.log(body.x)
   end
 end

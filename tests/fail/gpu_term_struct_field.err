@@ -1,5 +1,5 @@
-error: `Motion` can't be a term of an `each` in a GPU system
-  --> tests/fail/gpu_term_struct_field.12am:15:8
+error: `Motion` can't be a term of an `every` in a GPU system
+  --> tests/fail/gpu_term_struct_field.12am:15:9
    |
-15 |   each Motion do |motion|
-   |        ^^^^^^ its fields `velocity.x` and `velocity.y` are `Float`s, 64 bits wide; the GPU holds numbers of at most 32 bits, so declare them `Float32`
+15 |   every Motion do |motion|
+   |         ^^^^^^ its fields `velocity.x` and `velocity.y` are `Float`s, 64 bits wide; the GPU holds numbers of at most 32 bits, so declare them `Float32`

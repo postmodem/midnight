@@ -18,7 +18,7 @@ system show
   Draw.text(8, 8, score, 24, Color(255, 255, 255))
   Draw.text(8, 8, MAX, 24, Color(255, 255, 255))
   Draw.text(8, 8, Score.points, 24, Color(255, 255, 255))
-  each Ball do |ball|
+  every Ball do |ball|
     Draw.text(8, 8, ball.hp, 24, Color(255, 255, 255))
   end
   Draw.text(8, 8, score + 1, 24, Color(255, 255, 255))

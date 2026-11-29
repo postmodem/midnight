@@ -15,7 +15,7 @@ resource Wind
 end
 
 gpu system gust
-  each Body do |body|
+  every Body do |body|
     Wind.force.x = body.x
   end
 end

@@ -13,21 +13,21 @@ component Velocity
 end
 
 gpu system move
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     pos.x += vel.dx * Time.dt
     pos.y += vel.dy * Time.dt
   end
 end
 
 strict gpu system settle
-  each Position do |pos|
+  every Position do |pos|
     pos.x = pos.x * 0.5
     pos.y = pos.y * 0.5
   end
 end
 
 system report
-  each Position do |pos|
+  every Position do |pos|
     pos.x += 1.0
   end
 end

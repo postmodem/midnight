@@ -15,7 +15,7 @@ def counted(x: Float) -> Float
 end
 
 gpu system count
-  each Body do |body|
+  every Body do |body|
     body.x = counted(body.x)
   end
 end

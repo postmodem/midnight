@@ -8,19 +8,19 @@ component Dot
 end
 
 system labels
-  each Dot do |dot|
+  every Dot do |dot|
     Draw.text(dot.x, 0, "dot", 12, Color(255, 255, 255))
   end
 end
 
 system health
-  each Dot do |dot|
+  every Dot do |dot|
     Draw.text(dot.x, 12, "#{dot.hp} hp", 12, Color(255, 0, 0))
   end
 end
 
 system marks
-  each Dot do |dot|
+  every Dot do |dot|
     Draw.circle(dot.x, 24, 2, Color(0, 255, 0))
   end
 end

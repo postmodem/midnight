@@ -866,7 +866,7 @@ fn loop_text(line: &json_lines::Value) -> Result<String, String> {
         other => return Err(format!("`runs` is `{other}`")),
     };
     Ok(collapse_spaces(&format!(
-        "{}:{} {stands_in} each {} {runs}",
+        "{}:{} {stands_in} every {} {runs}",
         line.str("file")?,
         line.int("line")?,
         names("terms")?.join(", ")
@@ -991,7 +991,7 @@ fn json_programs() {
 /// The first line of every JSON form, with this compiler's version.
 fn json_first_line() -> String {
     format!(
-        "{{\"kind\":\"midnight\",\"format\":2,\"version\":\"{}\"}}\n",
+        "{{\"kind\":\"midnight\",\"format\":3,\"version\":\"{}\"}}\n",
         env!("CARGO_PKG_VERSION")
     )
 }
@@ -1960,7 +1960,7 @@ component Body
 end
 
 strict gpu system exact
-  each Body do |b|
+  every Body do |b|
     b.x = Math.sqrt(b.x) / b.x
   end
 end
@@ -2067,7 +2067,7 @@ component Body
 end
 
 strict gpu system exact
-  each Body do |b|
+  every Body do |b|
     b.y = Math.sin(b.x) + Math.cos(b.x) + Math.tan(b.x) + Math.atan2(b.y, b.x)
   end
 end
@@ -3585,9 +3585,9 @@ fn a_program_states_why_a_block_runs_on_the_cpu() {
 
 #[test]
 fn a_block_runs_on_the_cpu_only_as_stated() {
-    let said = "midnight: gpu: wide (each 1) runs on the CPU: it binds 1000\n";
-    let other = "midnight: gpu: narrow (each 1) runs on the CPU: no device\n";
-    let strict = "midnight: gpu: s (each 1) runs on the CPU: MIDNIGHT_GPU has strict-cpu\n";
+    let said = "midnight: gpu: wide (every 1) runs on the CPU: it binds 1000\n";
+    let other = "midnight: gpu: narrow (every 1) runs on the CPU: no device\n";
+    let strict = "midnight: gpu: s (every 1) runs on the CPU: MIDNIGHT_GPU has strict-cpu\n";
     let rest = "midnight: gpu: strict check passed\n";
     let stderr = format!("{said}{rest}");
     assert_eq!(
@@ -4525,7 +4525,7 @@ fn trig64_is_exact_across_modes() {
 fn lines_no_program_writes_on_demand() {
     let dir = scratch("lines");
     let exe = build_lines(&dir, true);
-    let first = "{\"kind\":\"midnight\",\"format\":2,\"version\":\"test\"}\n";
+    let first = "{\"kind\":\"midnight\",\"format\":3,\"version\":\"test\"}\n";
     for (mode, status, text_line, json_line) in [
         (
             "gpu_error",
@@ -5243,7 +5243,7 @@ fn query_errors() {
     );
     let not_component =
         "query: `Ghost` is not a component or tag of this program; it has Body, Frozen (tag)";
-    let unreadable = "`query` takes the terms of an `each`";
+    let unreadable = "`query` takes the terms of an `every`";
     let no_resource = "`resource` takes the name of a resource";
     let cases = [
         ("query Ghost", not_component),
@@ -5337,7 +5337,7 @@ fn a_program_without_a_window_is_driven() {
         &dir,
         "count",
         "component Counter\n  n: Int\nend\n\n\
-         system count\n  each Counter do |c|\n    c.n += 1\n    puts \"tick #{Time.tick}: #{c.n}\"\n  end\n  World.stop if Time.tick == 4\nend\n\n\
+         system count\n  every Counter do |c|\n    c.n += 1\n    puts \"tick #{Time.tick}: #{c.n}\"\n  end\n  World.stop if Time.tick == 4\nend\n\n\
          spawn Counter(0)\nputs \"before\"\nWorld.run\nputs \"ended at #{Time.tick}\"\n",
     );
     let count: String = (0..5)

@@ -16,7 +16,7 @@ event Hit
 end
 
 system combat
-  each Attack do |attack|
+  every Attack do |attack|
     emit Hit(attack.target, attack.power)
   end
 end

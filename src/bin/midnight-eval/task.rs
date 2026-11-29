@@ -156,7 +156,7 @@ impl Task {
     }
 
     /// The systems a program must declare, in the order they run, as
-    /// (name, each). A last line `others after` says that any other system
+    /// (name, every). A last line `others after` says that any other system
     /// runs after them.
     pub fn systems(&self) -> Result<Vec<(String, bool)>, Failure> {
         let mut lines = self.systems_lines()?;
@@ -166,15 +166,15 @@ impl Task {
         lines
             .into_iter()
             .map(|l| {
-                let each = l.get(1);
-                if l.len() > 2 || each.is_some_and(|e| e != "each") {
+                let every = l.get(1);
+                if l.len() > 2 || every.is_some_and(|e| e != "every") {
                     return Err(Failure(format!(
-                        "{}/systems: `{}` is not `NAME [each]`",
+                        "{}/systems: `{}` is not `NAME [every]`",
                         self.name,
                         l.join(" ")
                     )));
                 }
-                Ok((l[0].clone(), each.is_some()))
+                Ok((l[0].clone(), every.is_some()))
             })
             .collect()
     }

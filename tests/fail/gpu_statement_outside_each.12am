@@ -7,7 +7,7 @@ end
 
 gpu system fall
   gravity = 9.8
-  each Body do |body|
+  every Body do |body|
     body.x -= 1
   end
   if Time.tick > 100

@@ -240,7 +240,7 @@ impl<'p> Scan<'_, 'p> {
                 self.expr(list, depth);
                 self.block(body, depth + 1);
             }
-            StmtKind::Each {
+            StmtKind::Every {
                 query,
                 params,
                 body,
@@ -739,7 +739,7 @@ impl Weigher<'_> {
                 total.add(self.block(body, locals).scaled(LOOP_ROUNDS));
                 total
             }
-            StmtKind::Each { query, body, .. } => self.block(body, locals).times_rows(query.id),
+            StmtKind::Every { query, body, .. } => self.block(body, locals).times_rows(query.id),
             StmtKind::On { body, .. } => self.block(body, locals).scaled(LOOP_ROUNDS),
             StmtKind::Puts(args) | StmtKind::Print(args) => self.exprs(args, locals).plus(8),
             StmtKind::Emit { value, .. } => self.expr(value, locals).plus(8),
@@ -1107,7 +1107,7 @@ impl<'p> Analysis<'p> {
     /// another `each`.
     fn body(&mut self, locals: &'p [Local], outer: &[&'p Stmt]) {
         for stmt in outer {
-            let StmtKind::Each {
+            let StmtKind::Every {
                 query,
                 params,
                 body,
@@ -1215,7 +1215,7 @@ impl<'p> Analysis<'p> {
 /// block or of an `each` inside one.
 fn gpu_named(program: &Program, unfit: &[Option<EffectKind>]) -> Vec<Option<usize>> {
     fn terms(stmt: &Stmt, system: usize, named: &mut [Option<usize>]) {
-        if let StmtKind::Each { query, .. } = &stmt.kind {
+        if let StmtKind::Every { query, .. } = &stmt.kind {
             for term in &query.terms {
                 if let Term::Component { component, .. } = term {
                     named[component.0].get_or_insert(system);
@@ -1230,7 +1230,7 @@ fn gpu_named(program: &Program, unfit: &[Option<EffectKind>]) -> Vec<Option<usiz
         }
         for stmt in &system.body.block.stmts {
             terms(stmt, index, &mut named);
-            if let StmtKind::Each { body, .. } = &stmt.kind {
+            if let StmtKind::Every { body, .. } = &stmt.kind {
                 for inner in scan(unfit, &system.body.locals, body).outer {
                     terms(inner, index, &mut named);
                 }
@@ -1247,7 +1247,7 @@ pub(super) fn analyze(program: &mut Program) {
     let mut number = |node: walk::Node<'_>| {
         let query = match node {
             walk::Node::Stmt(Stmt {
-                kind: StmtKind::Each { query, .. },
+                kind: StmtKind::Every { query, .. },
                 ..
             }) => query,
             walk::Node::Expr(Expr {
@@ -1331,7 +1331,7 @@ pub(super) fn analyze(program: &mut Program) {
     let mut runs = runs;
     let mut place = |node: walk::Node<'_>| {
         if let walk::Node::Stmt(Stmt {
-            kind: StmtKind::Each { run, .. },
+            kind: StmtKind::Every { run, .. },
             span,
         }) = node
             && let Some(found) = runs.remove(span)

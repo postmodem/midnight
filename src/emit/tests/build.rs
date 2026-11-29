@@ -503,7 +503,7 @@ pub fn each(
     params: Vec<&Place>,
     body: Vec<Stmt>,
 ) -> Stmt {
-    st(StmtKind::Each {
+    st(StmtKind::Every {
         query: query(terms, with, without),
         params: params.into_iter().map(id).collect(),
         body: blk(body),

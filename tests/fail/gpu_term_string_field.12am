@@ -7,7 +7,7 @@ component Named
 end
 
 gpu system move
-  each Named do |named|
+  every Named do |named|
     named.x += 1
   end
 end

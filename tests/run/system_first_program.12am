@@ -13,17 +13,17 @@ end
 tag Frozen
 
 system move
-  each Position, Velocity, without: Frozen do |pos, vel|
+  every Position, Velocity, without: Frozen do |pos, vel|
     pos.x += vel.dx * Time.dt
     pos.y += vel.dy * Time.dt
   end
 end
 
 system report
-  each Position, without: Frozen do |pos|
+  every Position, without: Frozen do |pos|
     puts "moving: (#{pos.x}, #{pos.y})"
   end
-  each Position, with: Frozen do |pos|
+  every Position, with: Frozen do |pos|
     puts "frozen: (#{pos.x}, #{pos.y})"
   end
 end

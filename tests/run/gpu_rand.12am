@@ -17,19 +17,19 @@ def roll(n: Int) -> Int
 end
 
 gpu system throw
-  each Dice do |dice|
+  every Dice do |dice|
     dice.first = rand(1000)
     dice.second = rand(1000)
     dice.rolled = roll(1000) + roll(1000) * 1000
     dice.unit = rand
   end
-  each Dice do |dice|
+  every Dice do |dice|
     dice.other = rand(1000)
   end
 end
 
 def show
-  each Dice do |dice|
+  every Dice do |dice|
     bits = (dice.unit * 16777216.0).to_i
     puts "#{dice.first} #{dice.second} #{dice.rolled} #{bits} #{dice.other}"
   end

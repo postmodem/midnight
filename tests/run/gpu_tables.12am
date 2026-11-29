@@ -14,9 +14,9 @@ tag Heavy
 tag Marked
 
 gpu system grow
-  each Mass do |mass|
+  every Mass do |mass|
     heavier = 0
-    each Mass do |other|
+    every Mass do |other|
       heavier += 1 if other.m > mass.m
     end
     mass.m += heavier
@@ -24,8 +24,8 @@ gpu system grow
 end
 
 gpu system add_up
-  each Total do |total|
-    each Mass do |mass|
+  every Total do |total|
+    every Mass do |mass|
       total.sum += mass.m
     end
   end
@@ -39,11 +39,11 @@ spawn Mass(16)
 spawn Mass(32), Heavy
 2.times do
   World.tick
-  each Mass do |mass|
+  every Mass do |mass|
     print mass.m, " "
   end
   puts
-  each Total do |total|
+  every Total do |total|
     print total.sum, " "
   end
   puts

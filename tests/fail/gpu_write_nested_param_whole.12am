@@ -6,8 +6,8 @@ component Body
 end
 
 gpu system copy
-  each Body do |a|
-    each Body do |b|
+  every Body do |a|
+    every Body do |b|
       b = Body(a.x)
     end
   end

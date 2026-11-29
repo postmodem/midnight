@@ -6,7 +6,7 @@ component Body
 end
 
 gpu system walk
-  each Body do |body|
+  every Body do |body|
     steps = [1, 2, 3]
     steps.push(4)
     body.x += steps[0]

@@ -32,13 +32,13 @@ resource Stats
 end
 
 gpu system steer
-  each Boid do |boid|
+  every Boid do |boid|
     boid.x += boid.vx * Time.dt
   end
 end
 
 system age
-  each Entity, Life do |e, life|
+  every Entity, Life do |e, life|
     life.left -= Time.dt
     if life.left <= 0.0
       Stats.expired += 1
@@ -48,8 +48,8 @@ system age
 end
 
 system flee
-  each Position, Velocity, with: Prey do |pos, vel|
-    each Position, with: Hunter do |hunter|
+  every Position, Velocity, with: Prey do |pos, vel|
+    every Position, with: Hunter do |hunter|
       vel.dx += (pos.x - hunter.x) * 0.01
       vel.dy += (pos.y - hunter.y) * 0.01
     end
@@ -57,24 +57,24 @@ system flee
 end
 
 system drift
-  each Velocity do |vel|
+  every Velocity do |vel|
     Stats.drift += vel.dx
   end
 end
 
 system jitter
-  each Velocity do |vel|
+  every Velocity do |vel|
     vel.dx += rand - 0.5
   end
 end
 
 def nearest(limit: Float) -> Float
-  each Position do |pos|
+  every Position do |pos|
     return pos.x if pos.x < limit
   end
   limit
 end
 
-each Entity, Position do |e, pos|
+every Entity, Position do |e, pos|
   puts "#{e} #{pos.x}"
 end

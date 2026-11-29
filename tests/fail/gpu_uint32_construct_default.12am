@@ -20,7 +20,7 @@ resource Config
 end
 
 gpu system mark
-  each Body do |body|
+  every Body do |body|
     grid = Grid(body.n, Config.cell)
     body.n = grid.width + Grid(body.n).width
   end

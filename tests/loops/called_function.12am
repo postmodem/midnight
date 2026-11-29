@@ -53,13 +53,13 @@ def spin(n: Int) -> Int
 end
 
 system deep
-  each Health do |health|
+  every Health do |health|
     health.hp = choose(health.hp)
   end
 end
 
 system first_wins
-  each Health do |health|
+  every Health do |health|
     health.hp = quiet(health.hp)
     health.hp = pick(health.hp)
     show(health.hp)
@@ -67,25 +67,25 @@ system first_wins
 end
 
 system in_order
-  each Health do |health|
+  every Health do |health|
     health.hp = both(health.hp)
   end
 end
 
 system spins
-  each Health do |health|
+  every Health do |health|
     health.hp = spin(3)
   end
 end
 
 system method
-  each Health do |health|
+  every Health do |health|
     health.meter.show
   end
 end
 
 system operator
-  each Health do |health|
+  every Health do |health|
     health.meter += 1
   end
 end

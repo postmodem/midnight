@@ -14,7 +14,7 @@ def total(values: [Float]) -> Float
 end
 
 gpu system sum
-  each Body do |body|
+  every Body do |body|
     body.x = total([body.x, 1.0])
   end
 end

@@ -13,7 +13,7 @@ resource Config
 end
 
 gpu system work
-  each A do |a|
+  every A do |a|
     a.v = a.v / Config.d + 7
   end
 end

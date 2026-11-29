@@ -37,7 +37,7 @@ def root -> Float
 end
 
 gpu system probe
-  each Probe do |probe|
+  every Probe do |probe|
     probe.huge = is_huge
     probe.overflow = overflows
     probe.rounded = rounds
@@ -49,7 +49,7 @@ end
 
 spawn Probe(true, false, false, false, false, 0.0)
 World.tick
-each Probe do |probe|
+every Probe do |probe|
   puts "#{probe.huge} #{probe.overflow} #{probe.rounded} #{probe.negative} #{probe.tiny} #{probe.root.round(2)}"
 end
 puts "#{is_huge} #{overflows} #{rounds} #{below_all} #{vanishes} #{root.round(2)}"

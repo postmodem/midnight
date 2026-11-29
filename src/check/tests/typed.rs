@@ -749,14 +749,14 @@ end
 tag Frozen
 
 system move
-  each Position, Velocity, without: Frozen do |pos, vel|
+  every Position, Velocity, without: Frozen do |pos, vel|
     pos.x += vel.dx * Time.dt
     pos.y += vel.dy * Time.dt
   end
 end
 
 system report
-  each Entity, Position do |e, pos|
+  every Entity, Position do |e, pos|
     puts \"#{e} is at (#{pos.x}, #{pos.y})\"
   end
 end
@@ -771,12 +771,12 @@ end
 ";
     assert_eq!(
         system(text, "move"),
-        ["each (Position!, Velocity without Frozen) |pos, vel| { \
+        ["every (Position!, Velocity without Frozen) |pos, vel| { \
           pos.x += (* vel.dx Time.dt); pos.y += (* vel.dy Time.dt) }"]
     );
     assert_eq!(
         system(text, "report"),
-        ["each (Entity, Position) |e, pos| { \
+        ["every (Entity, Position) |e, pos| { \
           puts (concat ToS(e) \" is at (\" ToS(pos.x) \", \" ToS(pos.y) \")\") }"]
     );
     assert_eq!(
@@ -802,53 +802,53 @@ end
 
 #[test]
 fn query_terms_record_writes() {
-    let each = |body: &str| {
+    let every = |body: &str| {
         let text = format!(
-            "each Entity, Position, Health, Inventory, with: Player, without: [Frozen] do |e, pos, health, inv|\n{body}\nend"
+            "every Entity, Position, Health, Inventory, with: Player, without: [Frozen] do |e, pos, health, inv|\n{body}\nend"
         );
         let printed = stmt(&text);
         printed[..printed.find(" |").unwrap()].to_string()
     };
     assert_eq!(
-        each("puts pos.x"),
-        "each (Entity, Position, Health, Inventory with Player without Frozen)"
+        every("puts pos.x"),
+        "every (Entity, Position, Health, Inventory with Player without Frozen)"
     );
     assert_eq!(
-        each("pos.x = 1"),
-        "each (Entity, Position!, Health, Inventory with Player without Frozen)"
+        every("pos.x = 1"),
+        "every (Entity, Position!, Health, Inventory with Player without Frozen)"
     );
     assert_eq!(
-        each("health.hp -= 1"),
-        "each (Entity, Position, Health!, Inventory with Player without Frozen)"
+        every("health.hp -= 1"),
+        "every (Entity, Position, Health!, Inventory with Player without Frozen)"
     );
     assert_eq!(
-        each("pos = Position(1, 2)"),
-        "each (Entity, Position!, Health, Inventory with Player without Frozen)"
+        every("pos = Position(1, 2)"),
+        "every (Entity, Position!, Health, Inventory with Player without Frozen)"
     );
     assert_eq!(
-        each("inv.items.push(1)\ninv.items[0] = 2"),
-        "each (Entity, Position, Health, Inventory! with Player without Frozen)"
+        every("inv.items.push(1)\ninv.items[0] = 2"),
+        "every (Entity, Position, Health, Inventory! with Player without Frozen)"
     );
     assert_eq!(
-        each("x = inv.items.pop"),
-        "each (Entity, Position, Health, Inventory! with Player without Frozen)"
+        every("x = inv.items.pop"),
+        "every (Entity, Position, Health, Inventory! with Player without Frozen)"
     );
     assert_eq!(
-        each("copy = health\ncopy.hp = 1\nputs inv.items.length"),
-        "each (Entity, Position, Health, Inventory with Player without Frozen)"
+        every("copy = health\ncopy.hp = 1\nputs inv.items.length"),
+        "every (Entity, Position, Health, Inventory with Player without Frozen)"
     );
     // Writing through `e[C]` is recorded on that place, not on the term.
     assert_eq!(
-        each("e[Health].hp = 1"),
-        "each (Entity, Position, Health, Inventory with Player without Frozen)"
+        every("e[Health].hp = 1"),
+        "every (Entity, Position, Health, Inventory with Player without Frozen)"
     );
 }
 
 #[test]
 fn the_entity_parameter_is_an_ordinary_variable() {
     assert_eq!(
-        stmt("each Entity, with: Player do |e|\n  e = Entity.none\nend"),
-        "each (Entity with Player) |e| { e = Entity.none }"
+        stmt("every Entity, with: Player do |e|\n  e = Entity.none\nend"),
+        "every (Entity with Player) |e| { e = Entity.none }"
     );
 }
 
@@ -857,11 +857,11 @@ fn queries_nest_and_run_anywhere() {
     assert_eq!(
         func(
             &format!(
-                "{DECLS}def crowd -> Int\n  n = 0\n  each Position do |a|\n    each Entity, Position do |e, b|\n      n += 1\n    end\n  end\n  n\nend\n"
+                "{DECLS}def crowd -> Int\n  n = 0\n  every Position do |a|\n    every Entity, Position do |e, b|\n      n += 1\n    end\n  end\n  n\nend\n"
             ),
             "crowd"
         ),
-        "crowd() -> Int { let n = 0; each (Position) |a| { each (Entity, Position) |e, b| { n += 1 } }; => n }"
+        "crowd() -> Int { let n = 0; every (Position) |a| { every (Entity, Position) |e, b| { n += 1 } }; => n }"
     );
 }
 
@@ -1388,7 +1388,7 @@ component Attack
 end
 tag Dead
 system combat
-  each Entity, Attack do |e, attack|
+  every Entity, Attack do |e, attack|
     emit Hit(attack.target, attack.power)
   end
 end
@@ -1399,7 +1399,7 @@ system damage
   end
 end
 system reap
-  each Entity, Health do |e, health|
+  every Entity, Health do |e, health|
     e.despawn if health.hp <= 0
   end
 end
@@ -1423,7 +1423,7 @@ target = player
 health = target[Health]
 health.hp -= 10
 target[Health].hp -= 10
-each Entity, Health, with: Player, without: [Dead, Frozen] do |e, health2|
+every Entity, Health, with: Player, without: [Dead, Frozen] do |e, health2|
   puts \"#{e} has #{health2.hp} hp\"
 end
 Score.points += 10

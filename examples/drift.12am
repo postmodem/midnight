@@ -206,7 +206,7 @@ end
 system drive_cars
   World.stop if Keyboard.pressed?(Key::Escape)
 
-  each Car do |car|
+  every Car do |car|
     throttle = 0.0
     steer = 0.0
 
@@ -295,7 +295,7 @@ system drive_cars
 end
 
 system fade_skids
-  each Entity, Skid do |e, mark|
+  every Entity, Skid do |e, mark|
     mark.life -= 1
     e.despawn if mark.life <= 0
   end
@@ -334,13 +334,13 @@ system show
   end
 
   # Fading tire skid marks.
-  each Skid do |mark|
+  every Skid do |mark|
     alpha = (mark.life * 4).clamp(0, 160)
     Draw.rect(ox + (mark.x - 3.0) * k, oy + (mark.y - 1.0) * k, 6.0 * k, 2.0 * k, Color(20, 20, 24, alpha), angle: mark.angle)
   end
 
   # Cars drawn centered at (car.x, car.y) at scale 2 * zoom.
-  each Car do |car|
+  every Car do |car|
     Draw.image(ox + (car.x - CAR.width) * k, oy + (car.y - CAR.height) * k, CAR, 2 * k, car.tint, angle: car.heading)
   end
 end

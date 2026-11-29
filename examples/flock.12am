@@ -19,7 +19,7 @@ component Point
 end
 
 gpu system swirl
-  each Point do |p|
+  every Point do |p|
     dx = 320.0 - p.x
     dy = 200.0 - p.y
     pull = 0.05 / (dx.abs + dy.abs + 1.0)

@@ -11,7 +11,7 @@ component Shelf
 end
 
 gpu system sell
-  each Shelf do |shelf|
+  every Shelf do |shelf|
     shelf.stock.count -= shelf.sold
   end
 end

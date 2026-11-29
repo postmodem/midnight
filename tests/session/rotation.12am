@@ -15,7 +15,7 @@ resource Track
 end
 
 system step
-  each Car do |c|
+  every Car do |c|
     c.angle += 0.25
     Draw.rect(10, 10, 8, 3, RED, angle: c.angle)
     Draw.image(20, 10, c.pic, 2, WHITE, angle: c.angle)

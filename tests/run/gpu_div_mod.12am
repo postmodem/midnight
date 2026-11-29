@@ -23,7 +23,7 @@ component Reals
 end
 
 gpu system divide
-  each Pair do |pair|
+  every Pair do |pair|
     pair.quotient = pair.a / pair.b
     pair.remainder = pair.a % pair.b
     pair.by_three = pair.a / 3
@@ -31,7 +31,7 @@ gpu system divide
     pair.by_minus_three = pair.a / -3
     pair.mod_minus_three = pair.a % -3
   end
-  each Reals do |reals|
+  every Reals do |reals|
     reals.quotient = reals.a / reals.b
     reals.remainder = reals.a % reals.b
   end
@@ -52,10 +52,10 @@ spawn Reals(5.5, -2.0, 0.0, 0.0)
 spawn Reals(-5.5, -2.0, 0.0, 0.0)
 spawn Reals(7.0, 1.5, 0.0, 0.0)
 World.tick
-each Pair do |pair|
+every Pair do |pair|
   print pair.quotient, " ", pair.remainder, " ", pair.by_three, " ", pair.mod_three, " "
   puts "#{pair.by_minus_three} #{pair.mod_minus_three}"
 end
-each Reals do |reals|
+every Reals do |reals|
   puts "#{reals.quotient.round(3)} #{reals.remainder.round(3)}"
 end

@@ -21,46 +21,46 @@ struct Wind
   push: Float = 0.5
 
   def blow
-    each Velocity do |vel|
+    every Velocity do |vel|
       vel.dx += push
     end
   end
 end
 
 def scale_all(k: Float)
-  each Velocity do |vel|
+  every Velocity do |vel|
     vel.dx *= k
   end
 end
 
 def faster_than(limit: Float) -> Int
   count = 0
-  each Velocity do |vel|
+  every Velocity do |vel|
     count += 1 if vel.dx > limit
   end
   count
 end
 
 def shout_all
-  each Velocity do |vel|
+  every Velocity do |vel|
     puts vel.dx
   end
 end
 
 system rank
-  each Position do |pos|
+  every Position do |pos|
     pos.rank = faster_than(pos.x)
   end
 end
 
 system settle
-  each Position do |pos|
+  every Position do |pos|
     scale_all(0.5) if pos.x > 100.0
   end
 end
 
 system noisy
-  each Position do |pos|
+  every Position do |pos|
     shout_all if pos.x > 100.0
   end
 end

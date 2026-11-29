@@ -1,0 +1,5 @@
+error: `every` is a keyword and can't be used as a name
+ --> tests/fail/syntax_every_as_variable.12am:4:1
+  |
+4 | every = 1
+  | ^^^^^ choose a different name

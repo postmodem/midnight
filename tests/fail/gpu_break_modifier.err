@@ -1,4 +1,4 @@
-error: `break` can't leave the `each` of a GPU system
+error: `break` can't leave the `every` of a GPU system
   --> tests/fail/gpu_break_modifier.12am:10:5
    |
 10 |     break if body.x < 0

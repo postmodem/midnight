@@ -12,7 +12,7 @@ tag Marked
 seed = spawn Health(1)
 made: [Entity] = []
 
-each Entity, Health do |e, h|
+every Entity, Health do |e, h|
   # two adds of the same component: the later one wins
   e.add(Armor(1))
   e.add(Armor(2))
@@ -42,7 +42,7 @@ puts World.count
 
 # changes queued for an entity after its despawn find it dead and do nothing
 victim = spawn Health(3)
-each Entity, Health, without: Armor do |e, h|
+every Entity, Health, without: Armor do |e, h|
   e.despawn
   e.add(Marked)
   e.add(Armor(9))

@@ -9,6 +9,6 @@ component Counter
 end
 
 spawn Counter(n: 0)
-each Counter do |c|
+every Counter do |c|
   run_all
 end

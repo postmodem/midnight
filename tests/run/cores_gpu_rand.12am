@@ -12,7 +12,7 @@ tag Loaded
 tag Lost
 
 gpu system throw
-  each Dice do |dice|
+  every Dice do |dice|
     dice.first = rand(1000)
     dice.second = dice.first + rand(1000) * 1000
     dice.unit = rand
@@ -20,7 +20,7 @@ gpu system throw
 end
 
 def show
-  each Dice do |dice|
+  every Dice do |dice|
     print dice.first, " ", dice.second, " ", (dice.unit * 16777216.0).to_i, "\n"
   end
 end

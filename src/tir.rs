@@ -49,7 +49,7 @@
 //! - every [`Query`] has an [`id`](Query::id), unique in the program;
 //! - every function has a [`Summary`] in [`Program::summaries`]: what it
 //!   does, directly or through the functions it calls;
-//! - every [`StmtKind::Each`] has a [`Run`]: where the loop runs, as
+//! - every [`StmtKind::Every`] has a [`Run`]: where the loop runs, as
 //!   "Several cores" in the reference defines it. For a loop that can be
 //!   split across the cores it carries what a backend needs to split it
 //!   ([`Cores`]); for one that can't, the first thing in its block that
@@ -272,7 +272,7 @@ impl Capabilities {
         visit::program(program, &mut |node| {
             if let visit::Node::Stmt(stmt) = node {
                 match &stmt.kind {
-                    StmtKind::Each {
+                    StmtKind::Every {
                         run: Run::Cores(_), ..
                     } => caps.threads = true,
                     StmtKind::Draw { shape, .. } => {
@@ -590,8 +590,8 @@ pub enum StmtKind {
     /// A query loop. `params` has one local per term, in order: a `Var` of
     /// type `Entity` for [`Term::Entity`], a `View` for a component.
     /// Structural changes made while the loop runs are deferred until the
-    /// outermost `Each` is left.
-    Each {
+    /// outermost `Every` is left.
+    Every {
         query: Query,
         params: Vec<LocalId>,
         body: Block,
@@ -1514,7 +1514,7 @@ pub mod visit {
                 expr_with_depth(list, depth, f);
                 block_with_depth(body, depth + 1, f);
             }
-            StmtKind::Each { body, .. } | StmtKind::On { body, .. } => {
+            StmtKind::Every { body, .. } | StmtKind::On { body, .. } => {
                 block_with_depth(body, depth + 1, f)
             }
             StmtKind::Puts(args) | StmtKind::Print(args) => {

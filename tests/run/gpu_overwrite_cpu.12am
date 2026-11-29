@@ -50,7 +50,7 @@ resource Seen
 end
 
 gpu system step
-  each Position, Force, Screen, Heading do |pos, force, screen, heading|
+  every Position, Force, Screen, Heading do |pos, force, screen, heading|
     force.fx += pos.x
     force.fy += pos.y
     screen.x += 1
@@ -58,7 +58,7 @@ gpu system step
     heading.a += heading.b
     heading.b += 1
   end
-  each Spin, Brake, Peek, Nest do |spin, brake, peek, nest|
+  every Spin, Brake, Peek, Nest do |spin, brake, peek, nest|
     spin.a += spin.b
     spin.b += 1
     brake.v += brake.w
@@ -75,13 +75,13 @@ def look(e: Entity) -> Int
 end
 
 system clear
-  each Force do |force|
+  every Force do |force|
     force = Force(0, 0)
   end
 end
 
 system project
-  each Position, Screen do |pos, screen|
+  every Position, Screen do |pos, screen|
     scale = 2
     screen.x = pos.x * scale
     screen.y = pos.y * scale
@@ -89,25 +89,25 @@ system project
 end
 
 system near_misses
-  each Heading do |heading|
+  every Heading do |heading|
     heading.a = 1
   end
-  each Spin do |spin|
+  every Spin do |spin|
     was = spin.a
     spin = Spin(was % 7, 0)
   end
-  each Brake do |brake|
+  every Brake do |brake|
     brake = Brake(1, 1)
     break if brake.v > 5
   end
   total = 0
-  each Entity, Peek do |e, peek|
+  every Entity, Peek do |e, peek|
     peek = Peek(2, 2)
     total += look(e)
   end
-  each Nest do |nest|
+  every Nest do |nest|
     nest = Nest(3, 3)
-    each Nest do |other|
+    every Nest do |other|
       total += other.v
     end
   end
@@ -122,7 +122,7 @@ end
   World.tick
 end
 
-each Force, Screen, Heading, Spin, Brake, Peek, Nest do |force, screen, heading, spin, brake, peek, nest|
+every Force, Screen, Heading, Spin, Brake, Peek, Nest do |force, screen, heading, spin, brake, peek, nest|
   puts "#{force.fx} #{force.fy} #{screen.x} #{screen.y} #{heading.a} #{heading.b} #{spin.a} #{spin.b} #{brake.v} #{brake.w} #{peek.v} #{peek.w} #{nest.v} #{nest.w}"
 end
 puts Seen.total

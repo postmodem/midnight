@@ -106,7 +106,7 @@ system guide
 end
 
 system flutter
-  each Moth do |moth|
+  every Moth do |moth|
     tx = Lamp.x - moth.x
     ty = Lamp.y - moth.y
     dist = Math.sqrt(tx * tx + ty * ty)
@@ -124,7 +124,7 @@ system flutter
 end
 
 system show
-  each Star do |star|
+  every Star do |star|
     alpha = 105 + wave(Time.tick, star.phase, star.period, 150)
     Draw.image(
       star.fx * Window.width,
@@ -152,7 +152,7 @@ system show
   Draw.circle(Lamp.x, Lamp.y, 30.0 + pulse * 0.5, Color(255, 224, 118, 52))
   Draw.image(Lamp.x - LAMP.width * 2, Lamp.y - LAMP.height * 2, LAMP, 4, WHITE)
 
-  each Moth do |moth|
+  every Moth do |moth|
     wings = MOTH[((Time.tick + moth.phase) / 4) % MOTH.frames]
     wings = wings.flip_x if moth.dx < 0.0
     Draw.image(moth.x - wings.width, moth.y - wings.height, wings, 2, moth.tint)

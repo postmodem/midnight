@@ -13,7 +13,7 @@ component Car
 end
 
 system steer_and_draw
-  each Car do |c|
+  every Car do |c|
     c.heading = Math.atan2(c.vy, c.vx)
     c.x += Math.cos(c.heading) * 0.1
     c.y += Math.sin(c.heading) * 0.1

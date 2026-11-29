@@ -70,7 +70,7 @@ impl Line {
     }
 
     fn terms(&self) -> String {
-        format!("each {}", self.terms.join(", "))
+        format!("every {}", self.terms.join(", "))
     }
 
     fn runs(&self) -> String {
@@ -199,14 +199,14 @@ impl<'p> Printer<'p> {
         let mut found = Vec::new();
         visit::block(&body.block, &mut |node| {
             if let Node::Stmt(stmt) = node
-                && matches!(stmt.kind, StmtKind::Each { .. })
+                && matches!(stmt.kind, StmtKind::Every { .. })
             {
                 found.push(stmt);
             }
         });
         for stmt in found {
-            let StmtKind::Each { query, run, .. } = &stmt.kind else {
-                unreachable!("an `each` statement");
+            let StmtKind::Every { query, run, .. } = &stmt.kind else {
+                unreachable!("an `every` statement");
             };
             let runs = match run {
                 Run::Inside => continue,
@@ -280,7 +280,7 @@ impl<'p> Printer<'p> {
         let name = |target: Target| self.target(target, locals);
         let how = |component: ComponentId, nested: bool| {
             if nested {
-                format!("in the nested `each` {at}")
+                format!("in the nested `every` {at}")
             } else {
                 format!("by `{}` {at}", self.row(reason.span, component))
             }
@@ -292,7 +292,7 @@ impl<'p> Printer<'p> {
                 format!("assigns `{}` {at}", self.row(reason.span, component))
             }
             ReasonKind::AssignsNested(component) => format!(
-                "assigns `{}` through the nested `each` {at}",
+                "assigns `{}` through the nested `every` {at}",
                 self.component(component)
             ),
             ReasonKind::Assigns {

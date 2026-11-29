@@ -9,7 +9,7 @@ component Step
 end
 
 gpu system steps
-  each Step do |step|
+  every Step do |step|
     step.a = 1
     next if step.c == 0
     step.b = 2
@@ -31,6 +31,6 @@ spawn Step(0, 7, 0)
 spawn Step(0, 7, 1)
 spawn Step(0, 7, 2)
 World.tick
-each Step do |step|
+every Step do |step|
   puts step
 end

@@ -6,7 +6,7 @@ component Body
 end
 
 gpu system report
-  each Body do |body|
+  every Body do |body|
     puts body.x
   end
 end

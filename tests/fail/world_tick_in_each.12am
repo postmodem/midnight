@@ -10,22 +10,22 @@ def stop_early
 end
 
 spawn Counter(n: 0)
-each Counter do |c|
+every Counter do |c|
   World.tick
-  each Counter do |d|
+  every Counter do |d|
     World.run if d.n > 2
   end
   World.stop
 end
 
 def step(limit: Int)
-  each Counter do |c|
+  every Counter do |c|
     World.tick if c.n < limit
   end
 end
 
 system grow
-  each Counter do |c|
+  every Counter do |c|
     World.run
     stop_early
   end

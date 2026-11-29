@@ -21,28 +21,28 @@ component D
 end
 
 gpu system work
-  each A do |a|
+  every A do |a|
     a.v += 1.0
   end
-  each B do |b|
+  every B do |b|
     b.v += 1.0
   end
-  each C do |c|
+  every C do |c|
     c.v += 1.0
   end
-  each D do |d|
+  every D do |d|
     d.v += 1.0
   end
-  each A, B do |a, b|
+  every A, B do |a, b|
     a.v += b.v
   end
-  each B, C do |b, c|
+  every B, C do |b, c|
     b.v += c.v
   end
-  each C, D do |c, d|
+  every C, D do |c, d|
     c.v += d.v
   end
-  each D, A do |d, a|
+  every D, A do |d, a|
     d.v += a.v
   end
 end

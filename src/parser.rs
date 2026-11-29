@@ -895,19 +895,45 @@ impl<'a> Parser<'a> {
 
     fn statement(&mut self) -> Parse<Stmt> {
         let start = self.peek().span;
-        let kind = match self.peek().kind {
+        let kind = match &self.peek().kind {
             T::Kw(Kw::While) => self.while_loop("while", false)?,
             T::Kw(Kw::Until) => self.while_loop("until", true)?,
             T::Kw(Kw::Loop) => self.loop_do()?,
-            T::Kw(Kw::Each) => self.each()?,
+            T::Kw(Kw::Every) => self.every()?,
             T::Kw(Kw::On) => self.on()?,
-            T::Kw(kw) if is_declaration(kw) => return Err(self.misplaced_declaration()),
+            T::Kw(kw) if is_declaration(*kw) => return Err(self.misplaced_declaration()),
+            T::Ident(name) if name == "each" && self.is_each_query() => {
+                return Err(
+                    Diagnostic::new("queries are written with `every`, not `each`", start)
+                        .label("write `every …`; `.each` is for lists"),
+                );
+            }
             _ => return self.simple(),
         };
         Ok(Stmt {
             kind,
             span: self.span_from(start),
         })
+    }
+
+    /// Whether `each` at the start of a statement is followed on the same line
+    /// by the start of an ECS query (`Pos`, `with:`, `without:`, or `do`).
+    fn is_each_query(&self) -> bool {
+        let start = self.peek().span;
+        let next = self.peek_at(1);
+        if self
+            .source(Span::new(self.file, start.end, next.span.start))
+            .contains('\n')
+        {
+            return false;
+        }
+        match &next.kind {
+            T::Const(_) | T::Kw(Kw::Do) => true,
+            T::Ident(name) if matches!(name.as_str(), "with" | "without") => {
+                self.peek_at(2).kind == T::Colon
+            }
+            _ => false,
+        }
     }
 
     /// A simple statement with its `if` or `unless` modifier, if any.
@@ -1140,12 +1166,12 @@ impl<'a> Parser<'a> {
         Ok(StmtKind::Loop { body: block.body })
     }
 
-    /// `each query do |params| … end`
-    fn each(&mut self) -> Parse<StmtKind> {
+    /// `every query do |params| … end`
+    fn every(&mut self) -> Parse<StmtKind> {
         self.advance();
         let query = self.query()?;
         let block = self.do_block()?;
-        Ok(StmtKind::Each {
+        Ok(StmtKind::Every {
             query,
             params: block.params,
             body: block.body,
@@ -1609,7 +1635,7 @@ impl<'a> Parser<'a> {
                 | Kw::While
                 | Kw::Until
                 | Kw::Loop
-                | Kw::Each
+                | Kw::Every
                 | Kw::On,
             ) => {
                 return Err(self.unexpected(format!(

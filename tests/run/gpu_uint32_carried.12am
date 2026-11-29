@@ -41,7 +41,7 @@ def pick(grid: Grid, first: Bool) -> Cell
 end
 
 gpu system carry
-  each Body do |body|
+  every Body do |body|
     cell = Board.cell
     grid = Grid(body.n, cell)
     chosen = pick(grid, body.n % 2 == 0)
@@ -55,7 +55,7 @@ gpu system carry
 end
 
 system mask
-  each Body do |body|
+  every Body do |body|
     Board.cell.mask -= 1
     Board.grid.cell.age += 1
   end
@@ -66,7 +66,7 @@ spawn Body(2, false, false)
 spawn Body(3, false, false)
 2.times do
   World.tick
-  each Body do |body|
+  every Body do |body|
     puts body
   end
   puts Board.cell, Board.grid

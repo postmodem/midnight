@@ -10,13 +10,13 @@ def halt
 end
 
 system direct
-  each Health do |health|
+  every Health do |health|
     World.stop if health.hp < 0
   end
 end
 
 system called
-  each Health do |health|
+  every Health do |health|
     halt if health.hp < 0
   end
 end

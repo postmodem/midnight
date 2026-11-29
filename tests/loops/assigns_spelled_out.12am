@@ -15,32 +15,32 @@ resource Stats
 end
 
 system field
-  each Health do |health|
+  every Health do |health|
     Stats.total = Stats.total + health.hp
   end
 end
 
 system variable
   count = 0
-  each Health do |health|
+  every Health do |health|
     count = 1 + count
   end
 end
 
 system minus
-  each Health do |health|
+  every Health do |health|
     Stats.total = Stats.total - 1
   end
 end
 
 system float
-  each Health do |health|
+  every Health do |health|
     Stats.heat = Stats.heat + 1.0
   end
 end
 
 system unrelated
-  each Health do |health|
+  every Health do |health|
     Stats.total = Stats.other + 1
   end
 end

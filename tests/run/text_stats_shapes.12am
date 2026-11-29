@@ -11,7 +11,7 @@ system under
 end
 
 gpu system fly
-  each Dot do |dot|
+  every Dot do |dot|
     dot.x += dot.v
     dot.x -= 96 if dot.x >= 96
     Draw.rect(dot.x, 30, 2, 2, Color(255, 255, 0))

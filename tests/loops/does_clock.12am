@@ -10,13 +10,13 @@ def now -> Float
 end
 
 system direct
-  each Stamp do |stamp|
+  every Stamp do |stamp|
     stamp.at = clock
   end
 end
 
 system called
-  each Stamp do |stamp|
+  every Stamp do |stamp|
     stamp.at = now
   end
 end

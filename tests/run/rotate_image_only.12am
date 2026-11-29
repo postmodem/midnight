@@ -74,7 +74,7 @@ system draw_cpu
 end
 
 strict gpu system draw_gpu
-  each Sprite do |s|
+  every Sprite do |s|
     pic = FLAG
     if s.turned
       pic = FLAG.turn_cw

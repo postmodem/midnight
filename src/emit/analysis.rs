@@ -92,7 +92,7 @@ pub fn vector_ok(body: &Block) -> bool {
         Node::Stmt(stmt) => {
             if matches!(
                 stmt.kind,
-                StmtKind::Each { .. }
+                StmtKind::Every { .. }
                     | StmtKind::CompoundAssign {
                         op: CompoundOp::Method(_),
                         ..

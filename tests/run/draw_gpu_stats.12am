@@ -9,7 +9,7 @@ component Dot
 end
 
 gpu system fly
-  each Dot do |dot|
+  every Dot do |dot|
     dot.x += dot.vx
     dot.x -= 320 if dot.x >= 320
     Draw.rect(dot.x, dot.y, 1, 1, Color(255, 255, 255))

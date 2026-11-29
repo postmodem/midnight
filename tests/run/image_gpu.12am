@@ -17,7 +17,7 @@ component Moth
 end
 
 gpu system fly
-  each Moth do |m|
+  every Moth do |m|
     Draw.image(m.x, m.y, m.pic, 3, WHITE)
     frame = WALK[m.step % WALK.frames]
     frame = frame.flip_x if m.step % 2 == 1
@@ -26,7 +26,7 @@ gpu system fly
     m.step += 1
     Draw.image(m.x, m.y + 16, frame, 4, Color(240, 220, 200))
   end
-  each Moth do |m|
+  every Moth do |m|
     m.x += 2.0
   end
 end

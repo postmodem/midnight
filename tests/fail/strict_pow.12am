@@ -7,7 +7,7 @@ component Body
 end
 
 strict gpu system grow
-  each Body do |body|
+  every Body do |body|
     body.y = body.x ** 2.0 + body.x ** 3.0
   end
 end

@@ -20,7 +20,7 @@ component Velocity
 end
 
 gpu system move
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     pos.x += vel.dx * Time.dt
     pos.y += vel.dy * Time.dt
   end
@@ -231,7 +231,7 @@ fn a_cpu_reader_downloads_once_and_never_uploads() {
     assert_plan(
         "
 system report
-  each Position do |pos|
+  every Position do |pos|
     puts pos.x
   end
 end
@@ -248,13 +248,13 @@ component Position
 end
 
 system report
-  each Position do |pos|
+  every Position do |pos|
     puts pos.x
   end
 end
 
 gpu system move
-  each Position do |pos|
+  every Position do |pos|
     pos.x += 1.0
   end
 end
@@ -276,13 +276,13 @@ component Velocity
 end
 
 system steer
-  each Velocity do |vel|
+  every Velocity do |vel|
     vel.dx *= 0.5
   end
 end
 
 gpu system move
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     pos.x += vel.dx
   end
 end
@@ -297,13 +297,13 @@ fn a_component_the_gpu_only_reads_is_never_downloaded() {
     assert_plan(
         "
 system steer
-  each Velocity do |vel|
+  every Velocity do |vel|
     vel.dx *= 0.5
   end
 end
 
 system log
-  each Velocity do |vel|
+  every Velocity do |vel|
     puts vel.dx
   end
 end
@@ -317,7 +317,7 @@ fn a_cpu_writer_of_a_gpu_written_component_moves_it_both_ways() {
     assert_plan(
         "
 system wrap
-  each Position do |pos|
+  every Position do |pos|
     pos.x = 0.0 if pos.x > 100.0
   end
 end
@@ -334,13 +334,13 @@ fn a_cpu_reader_between_two_gpu_writers_downloads_once() {
     assert_plan(
         "
 system report
-  each Position do |pos|
+  every Position do |pos|
     puts pos.x
   end
 end
 
 gpu system settle
-  each Position do |pos|
+  every Position do |pos|
     pos.y *= 0.5
   end
 end
@@ -354,13 +354,13 @@ fn a_cpu_writer_between_two_gpu_writers_downloads_and_uploads() {
     assert_plan(
         "
 system wrap
-  each Position do |pos|
+  every Position do |pos|
     pos.x = 0.0 if pos.x > 100.0
   end
 end
 
 gpu system settle
-  each Position do |pos|
+  every Position do |pos|
     pos.y *= 0.5
   end
 end
@@ -377,13 +377,13 @@ fn two_readers_share_one_download() {
     assert_plan(
         "
 system report
-  each Position do |pos|
+  every Position do |pos|
     puts pos.x
   end
 end
 
 system audit
-  each Position do |pos|
+  every Position do |pos|
     puts pos.y
   end
 end
@@ -397,13 +397,13 @@ fn gpu_systems_pass_data_without_transfers() {
     assert_plan(
         "
 gpu system settle
-  each Position do |pos|
+  every Position do |pos|
     pos.y *= 0.5
   end
 end
 
 gpu system steer
-  each Velocity, Position do |vel, pos|
+  every Velocity, Position do |vel, pos|
     vel.dx -= pos.x * 0.01
   end
 end
@@ -424,22 +424,22 @@ component Heat
 end
 
 gpu system simulate
-  each Heat, Position do |heat, pos|
+  every Heat, Position do |heat, pos|
     heat.value += pos.x
   end
-  each Position do |pos|
+  every Position do |pos|
     pos.x += 1.0
   end
 end
 
 system cool
-  each Heat do |heat|
+  every Heat do |heat|
     heat.value *= 0.5
   end
 end
 
 system nudge
-  each Position do |pos|
+  every Position do |pos|
     pos.x -= 0.5
   end
 end
@@ -463,7 +463,7 @@ fn calls_count_as_the_calling_systems_accesses() {
         "
 def total_x -> Float
   sum = 0.0
-  each Position do |pos|
+  every Position do |pos|
     sum += pos.x
   end
   sum
@@ -489,7 +489,7 @@ struct Meter
   total: Float
 
   def +(other: Meter) -> Meter
-    each Velocity do |vel|
+    every Velocity do |vel|
       vel.dx = 0.0
     end
     Meter(total + other.total)
@@ -497,7 +497,7 @@ struct Meter
 
   def reading -> Float
     sum = total
-    each Position do |pos|
+    every Position do |pos|
       sum += pos.x
     end
     sum
@@ -522,14 +522,14 @@ fn recursive_functions_are_followed_once() {
     assert_plan(
         "
 def even?(n: Int) -> Bool
-  each Position do |pos|
+  every Position do |pos|
     pos.x = 0.0
   end
   n == 0 || odd?(n - 1)
 end
 
 def odd?(n: Int) -> Bool
-  each Velocity do |vel|
+  every Velocity do |vel|
     puts vel.dx
   end
   n != 0 && even?(n - 1)
@@ -553,7 +553,7 @@ fn an_indexed_read_brings_its_row_back() {
 tag Tracked
 
 system watch
-  each Entity, with: Tracked do |e|
+  every Entity, with: Tracked do |e|
     puts e[Position].x
   end
 end
@@ -569,7 +569,7 @@ fn an_indexed_write_of_the_whole_component_brings_nothing_back() {
 tag Tracked
 
 system pin
-  each Entity, with: Tracked do |e|
+  every Entity, with: Tracked do |e|
     e[Position] = Position(0.0, 0.0)
   end
 end
@@ -585,13 +585,13 @@ fn an_indexed_write_sends_its_row_and_a_part_brings_it_back_first() {
 tag Tracked
 
 system pin
-  each Entity, with: Tracked do |e|
+  every Entity, with: Tracked do |e|
     e[Position].x = 0.0
   end
 end
 
 system swap
-  each Entity, with: Tracked do |e|
+  every Entity, with: Tracked do |e|
     e[Velocity] = Velocity(0.0, 0.0)
   end
 end
@@ -610,7 +610,7 @@ fn counting_and_membership_tests_need_no_column() {
         "
 system census
   puts World.count(Position)
-  each Entity, with: Position do |e|
+  every Entity, with: Position do |e|
     puts e.has?(Velocity)
     puts e.alive?
   end
@@ -672,7 +672,7 @@ component Lifetime
 end
 
 system reap
-  each Entity, Lifetime do |e, life|
+  every Entity, Lifetime do |e, life|
     life.left -= 1
     e.despawn if life.left <= 0
   end
@@ -689,7 +689,7 @@ fn add_and_remove_move_a_row_of_every_component_with_a_gpu_copy() {
 tag Frozen
 
 system freeze
-  each Entity, without: Frozen do |e|
+  every Entity, without: Frozen do |e|
     e.add(Frozen)
   end
 end
@@ -705,7 +705,7 @@ end
 tag Frozen
 
 system thaw
-  each Entity, with: Frozen do |e|
+  every Entity, with: Frozen do |e|
     e.remove(Frozen)
   end
 end
@@ -729,7 +729,7 @@ def thaw(e: Entity)
 end
 
 system churn
-  each Entity, with: Frozen do |e|
+  every Entity, with: Frozen do |e|
     thaw(e)
     e.despawn
   end
@@ -749,7 +749,7 @@ fn a_read_beside_a_structural_change_marks_only_the_upload() {
     assert_plan(
         "
 system reap
-  each Entity, Position do |e, pos|
+  every Entity, Position do |e, pos|
     e.despawn if pos.x > 100.0
   end
 end
@@ -767,7 +767,7 @@ fn a_write_beside_a_structural_change_marks_nothing() {
     assert_plan(
         "
 system reap
-  each Entity, Position do |e, pos|
+  every Entity, Position do |e, pos|
     pos.x += 1.0
     e.despawn if pos.x > 100.0
   end
@@ -786,13 +786,13 @@ fn a_structural_change_after_a_writer_leaves_its_upload_unmarked() {
     assert_plan(
         "
 system wrap
-  each Position do |pos|
+  every Position do |pos|
     pos.x = 0.0 if pos.x > 100.0
   end
 end
 
 system reap
-  each Entity do |e|
+  every Entity do |e|
     e.despawn
   end
 end
@@ -810,13 +810,13 @@ fn a_despawn_before_a_writer_moves_the_row_in_gpu_memory() {
     assert_plan(
         "
 system reap
-  each Entity do |e|
+  every Entity do |e|
     e.despawn
   end
 end
 
 system wrap
-  each Position do |pos|
+  every Position do |pos|
     pos.x = 0.0 if pos.x > 100.0
   end
 end
@@ -834,13 +834,13 @@ fn a_structural_change_after_a_reader_downloads_nothing_more() {
     assert_plan(
         "
 system report
-  each Position do |pos|
+  every Position do |pos|
     puts pos.x
   end
 end
 
 system reap
-  each Entity do |e|
+  every Entity do |e|
     e.despawn
   end
 end
@@ -861,19 +861,19 @@ component Position
 end
 
 gpu system move
-  each Position do |pos|
+  every Position do |pos|
     pos.x += 1.0
   end
 end
 
 system reap
-  each Entity do |e|
+  every Entity do |e|
     e.despawn
   end
 end
 
 system report
-  each Position do |pos|
+  every Position do |pos|
     puts pos.x
   end
 end
@@ -898,15 +898,15 @@ component Attractor
 end
 
 gpu system attract
-  each Velocity, Position do |vel, pos|
-    each Attractor do |a|
+  every Velocity, Position do |vel, pos|
+    every Attractor do |a|
       vel.dx += (a.x - pos.x) * a.pull
     end
   end
 end
 
 system drift
-  each Attractor do |a|
+  every Attractor do |a|
     a.x += 1.0
   end
 end
@@ -922,8 +922,8 @@ fn a_nested_each_over_a_component_the_block_writes_is_no_transfer() {
     assert_plan(
         "
 gpu system separate
-  each Position do |a|
-    each Position do |b|
+  every Position do |a|
+    every Position do |b|
       a.x += (a.x - b.x) * 0.01
     end
   end
@@ -974,7 +974,7 @@ def populate(n: Int)
 end
 
 populate(10)
-each Position do |pos|
+every Position do |pos|
   pos.x = 5.0
 end
 first = spawn Position(1.0, 1.0)
@@ -995,7 +995,7 @@ e = spawn Position(0.0, 0.0), Velocity(1.0, 2.0)
 100.times do
   World.tick
 end
-each Position do |pos|
+every Position do |pos|
   puts pos.x
 end
 e[Position].x = 0.0
@@ -1021,7 +1021,7 @@ puts e[Position].x
         "
 spawn Position(0.0, 0.0), Velocity(1.0, 2.0)
 World.run
-each Position do |pos|
+every Position do |pos|
   puts pos.x
 end
 ",
@@ -1078,7 +1078,7 @@ fn a_loop_in_a_called_function_counts_like_one_at_the_top_level() {
         "
 def total_x -> Float
   sum = 0.0
-  each Position do |pos|
+  every Position do |pos|
     sum += pos.x
   end
   sum
@@ -1100,7 +1100,7 @@ simulate(10)
         "
 def total_x -> Float
   sum = 0.0
-  each Position do |pos|
+  every Position do |pos|
     sum += pos.x
   end
   sum
@@ -1127,7 +1127,7 @@ fn a_loop_that_ticks_through_a_called_function_counts() {
         "
 def total_x -> Float
   sum = 0.0
-  each Position do |pos|
+  every Position do |pos|
     sum += pos.x
   end
   sum
@@ -1149,7 +1149,7 @@ end
         "
 def total_x -> Float
   sum = 0.0
-  each Position do |pos|
+  every Position do |pos|
     sum += pos.x
   end
   sum
@@ -1171,7 +1171,7 @@ fn a_top_level_reader_after_a_system_reader_adds_nothing() {
     assert_plan(
         "
 system report
-  each Position do |pos|
+  every Position do |pos|
     puts pos.x
   end
 end
@@ -1195,13 +1195,13 @@ component Health
 end
 
 system regenerate
-  each Health do |h|
+  every Health do |h|
     h.hp += 1
   end
 end
 
 system reap
-  each Entity, Health do |e, h|
+  every Entity, Health do |e, h|
     puts h.hp
   end
 end
@@ -1214,7 +1214,7 @@ component Health
 end
 
 system regenerate
-  each Entity, Health do |e, h|
+  every Entity, Health do |e, h|
     h.hp += 1
     e.despawn if h.hp > 10
   end

@@ -13,13 +13,13 @@ def haunt
 end
 
 system direct
-  each Health do |health|
+  every Health do |health|
     spawn Ghost if health.hp <= 0
   end
 end
 
 system called
-  each Health do |health|
+  every Health do |health|
     haunt if health.hp <= 0
   end
 end

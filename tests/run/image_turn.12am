@@ -38,7 +38,7 @@ resource Gallery
 end
 
 gpu system turn_gpu
-  each Sprite do |s|
+  every Sprite do |s|
     if s.id == 0
       s.pic = s.pic.turn_cw
       s.w = RECT.turn_cw.width
@@ -119,6 +119,6 @@ spawn Sprite(5, RECT, 0, 0)
 Window.open("Turn", 128, 32)
 World.tick
 
-each Sprite do |s|
+every Sprite do |s|
   puts "gpu #{s.id} #{s.pic} #{s.w}x#{s.h} rt=#{s.pic.width}x#{s.pic.height}"
 end

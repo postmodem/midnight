@@ -12,7 +12,7 @@ component Cursor
 end
 
 gpu system advance
-  each Cursor do |cursor|
+  every Cursor do |cursor|
     cursor.at = Cell(
       cursor.at.column + cursor.jump,
       cursor.at.row)

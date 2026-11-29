@@ -6,7 +6,7 @@ component Body
 end
 
 strict system settle
-  each Body do |body|
+  every Body do |body|
     body.x *= 0.5
   end
 end

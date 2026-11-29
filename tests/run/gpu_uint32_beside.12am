@@ -27,14 +27,14 @@ def weigh(stamp: Stamp) -> Int
 end
 
 gpu system advance
-  each Body, with: Seen do |body|
+  every Body, with: Seen do |body|
     body.n += Counter.step
     body.x += Counter.scale
   end
 end
 
 system count
-  each Body, Seen do |body, seen|
+  every Body, Seen do |body, seen|
     Counter.total += body.n
     seen.stamp = Stamp(Counter.total, weigh(seen.stamp) + 1)
   end
@@ -46,10 +46,10 @@ spawn Body(3.0, 30)
 World.tick
 Counter.step = 5
 World.tick
-each Body, Seen do |body, seen|
+every Body, Seen do |body, seen|
   puts body, seen
 end
-each Body, without: Seen do |body|
+every Body, without: Seen do |body|
   puts body
 end
 puts Counter.total

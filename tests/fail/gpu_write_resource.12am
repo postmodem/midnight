@@ -10,7 +10,7 @@ resource Stats
 end
 
 gpu system sum
-  each Body do |body|
+  every Body do |body|
     Stats.total += body.x
   end
 end

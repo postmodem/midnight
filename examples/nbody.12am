@@ -48,10 +48,10 @@ end
 # taken in. A body adds nothing to its own pull, because `dx` and `dy` are
 # zero. Inside a GPU system the arithmetic is 32 bits wide.
 gpu system gravity
-  each Body do |a|
+  every Body do |a|
     ax = 0.0
     ay = 0.0
-    each Body do |b|
+    every Body do |b|
       dx = b.x - a.x
       dy = b.y - a.y
       d2 = dx * dx + dy * dy + SOFTENING
@@ -93,7 +93,7 @@ end
 # once.
 puts "#{World.count(Body)} bodies, #{TICKS} ticks; x and y of one body in #{SHOWN}"
 index = 0
-each Body do |body|
+every Body do |body|
   puts "#{body.x.round(5)} #{body.y.round(5)}" if index % SHOWN == 0
   index += 1
 end

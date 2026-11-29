@@ -6,7 +6,7 @@ component Body
 end
 
 gpu system spread
-  each Body do |body|
+  every Body do |body|
     body.x /= World.count(Body)
     body.x /= World.count
   end

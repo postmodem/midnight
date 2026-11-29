@@ -26,20 +26,20 @@ resource Sums
 end
 
 gpu system first
-  each Val do |val|
+  every Val do |val|
     val.v = (val.v * 3 + 1) % 1009
   end
-  each Val do |val|
+  every Val do |val|
     sum = 0
-    each Val do |other|
+    every Val do |other|
       sum += other.v
     end
     val.v = (val.v + sum) % 1013
   end
-  each Entity, Acc, Val do |e, acc, val|
+  every Entity, Acc, Val do |e, acc, val|
     total = 0
     count = 0
-    each Entity, Small do |other, small|
+    every Entity, Small do |other, small|
       total += small.b
       count += 1 if other == e
     end
@@ -49,7 +49,7 @@ gpu system first
 end
 
 system churn
-  each Entity, Val do |e, val|
+  every Entity, Val do |e, val|
     roll = rand(40)
     if roll == 0
       e.add(T1)
@@ -70,7 +70,7 @@ system churn
     end
   end
   if Time.tick % 3 == 0
-    each Small do |small|
+    every Small do |small|
       small.b = (small.b + 1) % 100
     end
   end
@@ -84,11 +84,11 @@ end
 system report
   if Time.tick % 4 == 1
     val = 0
-    each Val do |v|
+    every Val do |v|
       val += v.v
     end
     acc = 0
-    each Acc do |a|
+    every Acc do |a|
       acc += a.a + a.n
     end
     Sums.val = val
@@ -104,15 +104,15 @@ end
 120.times do
   World.tick
 end
-each Entity, Val do |e, val|
+every Entity, Val do |e, val|
   print val.v, " "
 end
 puts
-each Acc do |acc|
+every Acc do |acc|
   print acc.a, ":", acc.n, " "
 end
 puts
-each Small do |small|
+every Small do |small|
   print small.b, " "
 end
 puts

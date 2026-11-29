@@ -68,7 +68,7 @@ impl Checked {
         let mut visit = |block: &mut tir::Block| {
             walk::block(block, &mut |node| {
                 if let walk::Node::Stmt(Stmt {
-                    kind: StmtKind::Each { run, .. },
+                    kind: StmtKind::Every { run, .. },
                     ..
                 }) = node
                 {
@@ -192,20 +192,20 @@ def count_marks -> Int
 end
 
 def sweep
-  each P do |p|
-    each Q do |q|
+  every P do |p|
+    every Q do |q|
       p.n = World.count(Q)
     end
   end
 end
 
 system s
-  each Q do |q|
+  every Q do |q|
     q.n = World.count
   end
 end
 
-each P do |p|
+every P do |p|
   p.n = 0
 end
 puts World.count(P)
@@ -216,7 +216,7 @@ puts World.count(P)
     let mut visit = |block: &mut tir::Block| {
         walk::block(block, &mut |node| match node {
             walk::Node::Stmt(Stmt {
-                kind: StmtKind::Each { query, .. },
+                kind: StmtKind::Every { query, .. },
                 ..
             }) => ids.push(("each", query.id.0)),
             walk::Node::Expr(Expr {
@@ -343,7 +343,7 @@ fn a_summary_says_how_query_terms_are_used() {
     let program = checked(
         "\
 def terms
-  each P, Q, Label do |p, q, label|
+  every P, Q, Label do |p, q, label|
     p.n = q.n
   end
 end
@@ -482,7 +482,7 @@ end
 
 def outer -> Int
   n = 0
-  each P do |p|
+  every P do |p|
     n += inner
   end
   n + World.count
@@ -517,7 +517,7 @@ end
 
 def sweeps -> Int
   n = 0
-  each P do |p|
+  every P do |p|
     n += p.n
   end
   n
@@ -541,16 +541,16 @@ component B
 end
 
 gpu system g
-  each B do |a|
-    each B do |b|
+  every B do |a|
+    every B do |b|
       a.x += b.x
     end
   end
 end
 
 system s
-  each P do |p|
-    each Q do |q|
+  every P do |p|
+    every Q do |q|
       p.n += q.n
     end
   end
@@ -565,16 +565,16 @@ fn an_each_in_a_function_and_at_the_top_level_has_a_verdict() {
     let mut program = checked(
         "\
 def f
-  each P do |p|
+  every P do |p|
     p.n = 1
   end
 end
 
-each P do |p|
+every P do |p|
   puts p.n
 end
 3.times do
-  each Q do |q|
+  every Q do |q|
     q.n += 1
   end
 end
@@ -588,27 +588,27 @@ end
 #[test]
 fn rule_1_a_string_or_a_list_keeps_a_loop_on_one_core() {
     assert_eq!(
-        verdict("  each P do |p|\n    p.n = \"ab\".length\n  end"),
+        verdict("  every P do |p|\n    p.n = \"ab\".length\n  end"),
         "UsesString@3"
     );
     assert_eq!(
-        verdict("  each Label do |label|\n    label.size = label.text.length\n  end"),
+        verdict("  every Label do |label|\n    label.size = label.text.length\n  end"),
         "UsesString@3"
     );
     assert_eq!(
-        verdict("  each Label do |label|\n    copy = label\n  end"),
+        verdict("  every Label do |label|\n    copy = label\n  end"),
         "UsesString@3"
     );
     assert_eq!(
-        verdict("  each Entity, P do |e, p|\n    e.add(Label)\n  end"),
+        verdict("  every Entity, P do |e, p|\n    e.add(Label)\n  end"),
         "UsesString@3"
     );
     assert_eq!(
-        verdict("  xs = [1, 2]\n  each P do |p|\n    p.n = xs[0]\n  end"),
+        verdict("  xs = [1, 2]\n  every P do |p|\n    p.n = xs[0]\n  end"),
         "UsesList@4"
     );
     assert_eq!(
-        verdict("  xs: [Int] = []\n  each P do |p|\n    xs.push(p.n)\n  end"),
+        verdict("  xs: [Int] = []\n  every P do |p|\n    xs.push(p.n)\n  end"),
         "UsesList@4"
     );
 }
@@ -616,7 +616,7 @@ fn rule_1_a_string_or_a_list_keeps_a_loop_on_one_core() {
 #[test]
 fn rule_1_a_term_with_a_string_field_is_fine_when_the_block_leaves_it_alone() {
     assert_eq!(
-        verdict("  each Label do |label|\n    label.size += 1\n  end"),
+        verdict("  every Label do |label|\n    label.size += 1\n  end"),
         "cores"
     );
 }
@@ -626,31 +626,31 @@ fn rule_1_a_term_with_a_string_field_is_fine_when_the_block_leaves_it_alone() {
 #[test]
 fn rule_2_assignments_outside_the_loops_own_rows() {
     assert_eq!(
-        verdict("  each P do |p|\n    p.who[Q].n = 1\n  end"),
+        verdict("  every P do |p|\n    p.who[Q].n = 1\n  end"),
         "AssignsRow(ComponentId(1))@3"
     );
     assert_eq!(
-        verdict("  each P do |p|\n    p.who[Q] = Q(1.0, 1)\n  end"),
+        verdict("  every P do |p|\n    p.who[Q] = Q(1.0, 1)\n  end"),
         "AssignsRow(ComponentId(1))@3"
     );
     assert_eq!(
-        verdict("  each P do |p|\n    each Q do |q|\n      q.n = p.n\n    end\n  end"),
+        verdict("  every P do |p|\n    every Q do |q|\n      q.n = p.n\n    end\n  end"),
         "AssignsNested(ComponentId(1))@3"
     );
     assert_eq!(
-        verdict("  each P do |p|\n    Stats.other = p.n\n  end"),
+        verdict("  every P do |p|\n    Stats.other = p.n\n  end"),
         "Assigns { target: Field(ResourceId(0), 1), spelled_out: false }@3"
     );
     assert_eq!(
-        verdict("  each P do |p|\n    Stats.total *= 2\n  end"),
+        verdict("  every P do |p|\n    Stats.total *= 2\n  end"),
         "Assigns { target: Field(ResourceId(0), 0), spelled_out: false }@3"
     );
     assert_eq!(
-        verdict("  each P do |p|\n    Time.dt = 0.5\n  end"),
+        verdict("  every P do |p|\n    Time.dt = 0.5\n  end"),
         "AssignsDt@3"
     );
     assert_eq!(
-        verdict("  best = 0\n  each P do |p|\n    best = p.n\n  end"),
+        verdict("  best = 0\n  every P do |p|\n    best = p.n\n  end"),
         "Assigns { target: Local(LocalId(0)), spelled_out: false }@4"
     );
 }
@@ -659,8 +659,8 @@ fn rule_2_assignments_outside_the_loops_own_rows() {
 fn rule_2_variables_created_in_the_block_can_be_assigned() {
     assert_eq!(
         verdict(
-            "  each Entity, P do |e, p|\n    a = p.n\n    a = a + 1\n    a += 1\n    \
-             3.times do |i|\n      a += i\n    end\n    each Entity, Q do |other, q|\n      \
+            "  every Entity, P do |e, p|\n    a = p.n\n    a = a + 1\n    a += 1\n    \
+             3.times do |i|\n      a += i\n    end\n    every Entity, Q do |other, q|\n      \
              other = e\n      a += q.n\n    end\n    e = p.who\n    p.n = a\n  end"
         ),
         "cores"
@@ -670,29 +670,29 @@ fn rule_2_variables_created_in_the_block_can_be_assigned() {
 #[test]
 fn rule_2_an_int_assigned_itself_plus_something_gets_the_hint() {
     assert_eq!(
-        verdict("  each P do |p|\n    Stats.total = Stats.total + p.n\n  end"),
+        verdict("  every P do |p|\n    Stats.total = Stats.total + p.n\n  end"),
         "Assigns { target: Field(ResourceId(0), 0), spelled_out: true }@3"
     );
     assert_eq!(
-        verdict("  each P do |p|\n    Stats.total = p.n + Stats.total\n  end"),
+        verdict("  every P do |p|\n    Stats.total = p.n + Stats.total\n  end"),
         "Assigns { target: Field(ResourceId(0), 0), spelled_out: true }@3"
     );
     assert_eq!(
-        verdict("  each P do |p|\n    Stats.total = Stats.total - 1\n  end"),
+        verdict("  every P do |p|\n    Stats.total = Stats.total - 1\n  end"),
         "Assigns { target: Field(ResourceId(0), 0), spelled_out: true }@3"
     );
     assert_eq!(
-        verdict("  n = 0\n  each P do |p|\n    n = n + 1\n  end"),
+        verdict("  n = 0\n  every P do |p|\n    n = n + 1\n  end"),
         "Assigns { target: Local(LocalId(0)), spelled_out: true }@4"
     );
     // `1 - total` is not the total minus something, and a `Float` is no
     // whole-number total.
     assert_eq!(
-        verdict("  each P do |p|\n    Stats.total = 1 - Stats.total\n  end"),
+        verdict("  every P do |p|\n    Stats.total = 1 - Stats.total\n  end"),
         "Assigns { target: Field(ResourceId(0), 0), spelled_out: false }@3"
     );
     assert_eq!(
-        verdict("  each P do |p|\n    Stats.drift = Stats.drift + 1.0\n  end"),
+        verdict("  every P do |p|\n    Stats.drift = Stats.drift + 1.0\n  end"),
         "Assigns { target: Field(ResourceId(0), 2), spelled_out: false }@3"
     );
 }
@@ -702,22 +702,22 @@ fn rule_2_an_int_assigned_itself_plus_something_gets_the_hint() {
 #[test]
 fn rule_3_a_component_the_loop_assigns_is_not_read_another_way() {
     assert_eq!(
-        verdict("  each P do |p|\n    p.n = p.who[P].n\n  end"),
+        verdict("  every P do |p|\n    p.n = p.who[P].n\n  end"),
         "ReadsAssigned { component: ComponentId(0), nested: false }@3"
     );
     assert_eq!(
-        verdict("  each P do |p|\n    each P do |other|\n      p.n += other.n\n    end\n  end"),
+        verdict("  every P do |p|\n    every P do |other|\n      p.n += other.n\n    end\n  end"),
         "ReadsAssigned { component: ComponentId(0), nested: true }@3"
     );
     // A nested `each` that never uses its parameter reads nothing.
     assert_eq!(
-        verdict("  each P do |p|\n    each P do |other|\n      p.n += 1\n    end\n  end"),
+        verdict("  every P do |p|\n    every P do |other|\n      p.n += 1\n    end\n  end"),
         "cores"
     );
     // Reading what the loop does not assign is fine, by either way.
     assert_eq!(
         verdict(
-            "  each P, Q do |p, q|\n    q.n = p.who[P].n\n    each P do |other|\n      \
+            "  every P, Q do |p, q|\n    q.n = p.who[P].n\n    every P do |other|\n      \
              q.y += other.x\n    end\n  end"
         ),
         "cores"
@@ -732,13 +732,13 @@ fn rule_4_whole_number_sums_are_collected_in_order() {
         "\
 system s
   count = 0
-  each P do |p|
+  every P do |p|
     Stats.other += 1
     count += p.n
     if p.n > 0
       Stats.total -= p.n
     end
-    each Q do |q|
+    every Q do |q|
       Stats.other += q.n
     end
   end
@@ -755,15 +755,15 @@ end
 #[test]
 fn rule_4_a_float_or_compact_sum_keeps_a_loop_on_one_core() {
     assert_eq!(
-        verdict("  each P do |p|\n    Stats.drift += p.x\n  end"),
+        verdict("  every P do |p|\n    Stats.drift += p.x\n  end"),
         "FloatSum(Field(ResourceId(0), 2))@3"
     );
     assert_eq!(
-        verdict("  sum = 0.0\n  each P do |p|\n    sum -= p.x\n  end"),
+        verdict("  sum = 0.0\n  every P do |p|\n    sum -= p.x\n  end"),
         "FloatSum(Local(LocalId(0)))@4"
     );
     assert_eq!(
-        verdict("  each P do |p|\n    Stats.small += 1\n  end"),
+        verdict("  every P do |p|\n    Stats.small += 1\n  end"),
         "CompactSum(Field(ResourceId(0), 3))@3"
     );
 }
@@ -771,32 +771,32 @@ fn rule_4_a_float_or_compact_sum_keeps_a_loop_on_one_core() {
 #[test]
 fn rule_4_a_total_is_not_read_or_assigned_otherwise() {
     assert_eq!(
-        verdict("  each P do |p|\n    Stats.total += 1\n    p.n = Stats.total\n  end"),
+        verdict("  every P do |p|\n    Stats.total += 1\n    p.n = Stats.total\n  end"),
         "SummedAndRead(Field(ResourceId(0), 0))@4"
     );
     assert_eq!(
-        verdict("  each P do |p|\n    p.n = Stats.total\n    Stats.total += 1\n  end"),
+        verdict("  every P do |p|\n    p.n = Stats.total\n    Stats.total += 1\n  end"),
         "SummedAndRead(Field(ResourceId(0), 0))@3"
     );
     assert_eq!(
-        verdict("  each P do |p|\n    Stats.total += Stats.total\n  end"),
+        verdict("  every P do |p|\n    Stats.total += Stats.total\n  end"),
         "SummedAndRead(Field(ResourceId(0), 0))@3"
     );
     assert_eq!(
-        verdict("  n = 0\n  each P do |p|\n    n += 1\n    p.n = n\n  end"),
+        verdict("  n = 0\n  every P do |p|\n    n += 1\n    p.n = n\n  end"),
         "SummedAndRead(Local(LocalId(0)))@5"
     );
     assert_eq!(
-        verdict("  each P do |p|\n    Stats.total += 1\n    Stats.total = 0\n  end"),
+        verdict("  every P do |p|\n    Stats.total += 1\n    Stats.total = 0\n  end"),
         "SummedAndAssigned(Field(ResourceId(0), 0))@4"
     );
     assert_eq!(
-        verdict("  n = 0\n  each P do |p|\n    n = 5\n    n += 1\n  end"),
+        verdict("  n = 0\n  every P do |p|\n    n = 5\n    n += 1\n  end"),
         "SummedAndAssigned(Local(LocalId(0)))@4"
     );
     // Reading another field of the resource is fine.
     assert_eq!(
-        verdict("  each P do |p|\n    Stats.total += Stats.other\n  end"),
+        verdict("  every P do |p|\n    Stats.total += Stats.other\n  end"),
         "cores"
     );
 }
@@ -818,27 +818,27 @@ def set
 end
 
 system in_function
-  each P do |p|
+  every P do |p|
     add(p.n)
   end
 end
 
 system also_summed
-  each P do |p|
+  every P do |p|
     Stats.total += 1
     add(p.n)
   end
 end
 
 system read_in_function
-  each P do |p|
+  every P do |p|
     Stats.total += 1
     p.n = look
   end
 end
 
 system assigned_in_function
-  each P do |p|
+  every P do |p|
     Stats.total += 1
     set
   end
@@ -862,7 +862,7 @@ end
 fn rule_5_queued_changes_and_events_are_fine() {
     assert_eq!(
         verdict(
-            "  each Entity, P do |e, p|\n    e.despawn if p.n < 0\n    p.who.despawn\n    \
+            "  every Entity, P do |e, p|\n    e.despawn if p.n < 0\n    p.who.despawn\n    \
              e.add(Mark)\n    e.add(Q(1.0, 2))\n    p.who.remove(Mark, Q)\n    \
              emit Hit(p.n)\n  end"
         ),
@@ -873,7 +873,7 @@ fn rule_5_queued_changes_and_events_are_fine() {
 #[test]
 fn rule_5_draws_are_fine() {
     let mut program = checked(
-        "system s\n  each P do |p|\n    Draw.circle(p.x, 1, 2, Color(1, 2, 3))\n    \
+        "system s\n  every P do |p|\n    Draw.circle(p.x, 1, 2, Color(1, 2, 3))\n    \
          Draw.rect(p.x, 0, 1, 1, Color(0, 0, 0)) if p.n > 0\n  end\nend\n\
          Window.open(\"w\", 8, 8)\n",
     );
@@ -884,7 +884,7 @@ fn rule_5_draws_are_fine() {
 fn a_draw_weighs_its_arguments_and_8() {
     let weight = |line: &str| {
         let text = format!(
-            "system s\n  each P do |p|\n    {line}\n  end\nend\nWindow.open(\"w\", 8, 8)\n"
+            "system s\n  every P do |p|\n    {line}\n  end\nend\nWindow.open(\"w\", 8, 8)\n"
         );
         terms(&checked(&text).cores().weight)
     };
@@ -903,7 +903,7 @@ fn a_draw_weighs_its_arguments_and_8() {
 
 #[test]
 fn rule_6_each_deed_keeps_a_loop_on_one_core() {
-    let deed = |line: &str| verdict(&format!("  each P do |p|\n    {line}\n  end"));
+    let deed = |line: &str| verdict(&format!("  every P do |p|\n    {line}\n  end"));
     assert_eq!(deed("spawn Mark"), "Does(Spawn)@3");
     assert_eq!(deed("on Hit do |hit|\n    end"), "Does(On)@3");
     assert_eq!(deed("p.x = rand"), "Does(Rand)@3");
@@ -923,13 +923,13 @@ fn rule_6_each_deed_keeps_a_loop_on_one_core() {
 fn rule_6_a_break_counts_only_when_it_leaves_the_each() {
     assert_eq!(
         verdict(
-            "  each P do |p|\n    3.times do\n      break\n    end\n    while true\n      \
-             break\n    end\n    each Q do |q|\n      break\n    end\n  end"
+            "  every P do |p|\n    3.times do\n      break\n    end\n    while true\n      \
+             break\n    end\n    every Q do |q|\n      break\n    end\n  end"
         ),
         "cores"
     );
     assert_eq!(
-        verdict("  each P do |p|\n    if p.n > 0\n      break\n    end\n  end"),
+        verdict("  every P do |p|\n    if p.n > 0\n      break\n    end\n  end"),
         "Does(Break)@4"
     );
 }
@@ -944,7 +944,7 @@ def cap(n: Int) -> Int
 end
 
 def first -> Int
-  each P do |p|
+  every P do |p|
     3.times do
       return p.n
     end
@@ -953,7 +953,7 @@ def first -> Int
 end
 
 system s
-  each P do |p|
+  every P do |p|
     p.n = cap(p.n)
   end
 end
@@ -978,10 +978,10 @@ def far
   go
 end
 
-each P do |p|
+every P do |p|
   step
 end
-each P do |p|
+every P do |p|
   far
 end
 ",
@@ -1007,14 +1007,14 @@ component B
 end
 
 gpu system first
-  each A do |a|
+  every A do |a|
     a.x += 1.0
   end
 end
 
 gpu system second
-  each A do |a|
-    each B do |b|
+  every A do |a|
+    every B do |b|
       a.x += b.x
     end
   end
@@ -1025,43 +1025,43 @@ def read(e: Entity) -> Float
 end
 
 system row
-  each P do |p|
+  every P do |p|
     p.x = p.who[B].x
   end
 end
 
 system nested
-  each P do |p|
-    each A do |a|
+  every P do |p|
+    every A do |a|
       p.x += a.x
     end
   end
 end
 
 system called
-  each P do |p|
+  every P do |p|
     p.x = read(p.who)
   end
 end
 
 system own
-  each A, B do |a, b|
+  every A, B do |a, b|
     a.x += b.x
   end
 end
 
 system unused
-  each P do |p|
-    each A do |a|
+  every P do |p|
+    every A do |a|
       p.n += 1
     end
   end
 end
 
 system assigned_first
-  each A do |a|
+  every A do |a|
     a.x = a.x + 1.0
-    each A do |other|
+    every A do |other|
       a.x += other.x
     end
   end
@@ -1092,20 +1092,20 @@ end
 #[test]
 fn the_first_thing_in_source_order_is_the_reason() {
     assert_eq!(
-        verdict("  each P do |p|\n    p.x = rand\n    puts p.x\n  end"),
+        verdict("  every P do |p|\n    p.x = rand\n    puts p.x\n  end"),
         "Does(Rand)@3"
     );
     assert_eq!(
-        verdict("  each P do |p|\n    puts p.x\n    p.x = rand\n  end"),
+        verdict("  every P do |p|\n    puts p.x\n    p.x = rand\n  end"),
         "Does(Puts)@3"
     );
     // The statement comes before what it holds.
     assert_eq!(
-        verdict("  each P do |p|\n    puts rand\n  end"),
+        verdict("  every P do |p|\n    puts rand\n  end"),
         "Does(Puts)@3"
     );
     assert_eq!(
-        verdict("  each P do |p|\n    Stats.other = rand(3)\n  end"),
+        verdict("  every P do |p|\n    Stats.other = rand(3)\n  end"),
         "Assigns { target: Field(ResourceId(0), 1), spelled_out: false }@3"
     );
 }
@@ -1124,7 +1124,7 @@ def loud(n: Int) -> Int
 end
 
 system s
-  each P do |p|
+  every P do |p|
     p.n = quiet(p.n)
     p.n = loud(p.n)
     p.x = rand
@@ -1147,21 +1147,21 @@ end
 
 def near(x: Float) -> Int
   n = 0
-  each Q do |q|
+  every Q do |q|
     n += 1 if q.y < x
   end
   n + marks
 end
 
 system other
-  each Q do |q|
+  every Q do |q|
     q.n = 0
   end
 end
 
 system s
-  each P do |p|
-    each Q do |q|
+  every P do |p|
+    every Q do |q|
       p.n += World.count(Label)
     end
     p.n += near(p.x)
@@ -1187,31 +1187,31 @@ fn the_weight_of_a_run_counts_its_operations() {
     // Two field reads, a multiplication, an addition and a field write,
     // twice: reading `Time.dt` weighs nothing.
     assert_eq!(
-        weight("  each P, Q do |p, q|\n    p.x += q.y * Time.dt\n    q.y += p.x * Time.dt\n  end"),
+        weight("  every P, Q do |p, q|\n    p.x += q.y * Time.dt\n    q.y += p.x * Time.dt\n  end"),
         [(10, vec![])]
     );
     // A subtraction with its read and write, a comparison with its read,
     // and the arm: a sum and a despawn.
     assert_eq!(
         weight(
-            "  each Entity, P do |e, p|\n    p.x -= Time.dt\n    if p.x <= 0.0\n      \
+            "  every Entity, P do |e, p|\n    p.x -= Time.dt\n    if p.x <= 0.0\n      \
              Stats.total += 1\n      e.despawn\n    end\n  end"
         ),
         [(15, vec![])]
     );
     assert_eq!(
-        weight("  each P do |p|\n    p.n = p.n / 3 % 2\n  end"),
+        weight("  every P do |p|\n    p.n = p.n / 3 % 2\n  end"),
         [(18, vec![])]
     );
     assert_eq!(
-        weight("  each P do |p|\n    p.x = Math.sqrt(p.x)\n  end"),
+        weight("  every P do |p|\n    p.x = Math.sqrt(p.x)\n  end"),
         [(10, vec![])]
     );
     // `e[C]` is 4 and a field read, `has?` and `alive?` 1 each,
     // `World.count` 4.
     assert_eq!(
         weight(
-            "  each P do |p|\n    if p.who.alive? && p.who.has?(Q)\n      \
+            "  every P do |p|\n    if p.who.alive? && p.who.has?(Q)\n      \
              p.n = p.who[Q].n + World.count\n    end\n  end"
         ),
         [(17, vec![])]
@@ -1220,13 +1220,13 @@ fn the_weight_of_a_run_counts_its_operations() {
 
 #[test]
 fn the_weight_of_a_run_is_never_less_than_one() {
-    assert_eq!(weight("  each P do |p|\n  end"), [(1, vec![])]);
+    assert_eq!(weight("  every P do |p|\n  end"), [(1, vec![])]);
     assert_eq!(
-        weight("  each P do |p|\n    each Q do |q|\n    end\n  end"),
+        weight("  every P do |p|\n    every Q do |q|\n    end\n  end"),
         [(1, vec![])]
     );
     assert_eq!(
-        weight("  each P do |p|\n    each Q do |q|\n      p.n += 1\n    end\n  end"),
+        weight("  every P do |p|\n    every Q do |q|\n      p.n += 1\n    end\n  end"),
         [(1, vec![]), (3, vec![1])]
     );
 }
@@ -1235,7 +1235,7 @@ fn the_weight_of_a_run_is_never_less_than_one() {
 fn a_branch_weighs_its_condition_and_its_heaviest_arm() {
     assert_eq!(
         weight(
-            "  each P do |p|\n    if p.n > 0\n      p.n = 1\n    else\n      \
+            "  every P do |p|\n    if p.n > 0\n      p.n = 1\n    else\n      \
              p.n = p.n * p.n * p.n\n    end\n  end"
         ),
         [(8, vec![])]
@@ -1245,11 +1245,11 @@ fn a_branch_weighs_its_condition_and_its_heaviest_arm() {
 #[test]
 fn a_loop_that_is_not_a_query_weighs_eight_rounds() {
     assert_eq!(
-        weight("  each P do |p|\n    3.times do\n      p.n += 1\n    end\n  end"),
+        weight("  every P do |p|\n    3.times do\n      p.n += 1\n    end\n  end"),
         [(24, vec![])]
     );
     assert_eq!(
-        weight("  each P do |p|\n    while p.n < 10\n      p.n += 1\n    end\n  end"),
+        weight("  every P do |p|\n    while p.n < 10\n      p.n += 1\n    end\n  end"),
         [(40, vec![])]
     );
 }
@@ -1259,7 +1259,7 @@ fn a_nested_each_weighs_its_block_times_its_rows_wherever_it_stands() {
     // In a branch, with a constant beside it.
     assert_eq!(
         weight(
-            "  each P do |p|\n    if p.n > 0\n      each Q do |q|\n        \
+            "  every P do |p|\n    if p.n > 0\n      every Q do |q|\n        \
              p.n += q.n\n      end\n    end\n  end"
         ),
         [(2, vec![]), (4, vec![1])]
@@ -1267,7 +1267,7 @@ fn a_nested_each_weighs_its_block_times_its_rows_wherever_it_stands() {
     // In a counting loop.
     assert_eq!(
         weight(
-            "  each P do |p|\n    2.times do\n      each Q do |q|\n        \
+            "  every P do |p|\n    2.times do\n      every Q do |q|\n        \
              p.n += q.n\n      end\n    end\n  end"
         ),
         [(1, vec![]), (32, vec![1])]
@@ -1275,8 +1275,8 @@ fn a_nested_each_weighs_its_block_times_its_rows_wherever_it_stands() {
     // Inside another nested `each`: the rows of both.
     assert_eq!(
         weight(
-            "  each P do |p|\n    each Q do |q|\n      p.n += q.n\n      \
-             each Label do |label|\n        p.n += label.size\n      end\n    end\n  end"
+            "  every P do |p|\n    every Q do |q|\n      p.n += q.n\n      \
+             every Label do |label|\n        p.n += label.size\n      end\n    end\n  end"
         ),
         [(1, vec![]), (4, vec![1]), (4, vec![1, 2])]
     );
@@ -1288,7 +1288,7 @@ fn a_call_weighs_what_its_function_weighs() {
         "\
 def near(x: Float) -> Int
   n = 0
-  each Q do |q|
+  every Q do |q|
     n += 1 if q.y < x
   end
   n
@@ -1300,7 +1300,7 @@ def deep(n: Int) -> Int
 end
 
 system s
-  each P do |p|
+  every P do |p|
     p.n = near(p.x) + deep(3)
   end
 end
@@ -1326,7 +1326,7 @@ fn factors_stop_at_the_limit() {
             for _ in 0..22 {
                 nested = format!("8.times do\n{nested}end\n");
             }
-            weight(&format!("  each P do |p|\n{nested}  end"))
+            weight(&format!("  every P do |p|\n{nested}  end"))
         })
         .expect("start a thread");
     let weight = deep.join().expect("the nested loops check");

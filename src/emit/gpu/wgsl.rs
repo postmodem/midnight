@@ -32,7 +32,7 @@ pub fn listing(gpu: &Lowered) -> String {
         if block.id > 0 {
             out.push('\n');
         }
-        let _ = writeln!(out, "// system {}, each {}", block.system, block.each);
+        let _ = writeln!(out, "// system {}, every {}", block.system, block.every);
         out.push_str(&module(gpu, block));
     }
     if gpu.check {

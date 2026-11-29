@@ -16,7 +16,7 @@ resource Totals
 end
 
 system count
-  each Unit do |unit|
+  every Unit do |unit|
     Totals.held += 1 if Keyboard.down?(Key::Space)
     Totals.entered += 1 if Keyboard.pressed?(Key::Enter) && unit.id % 2 == 0
     Totals.clicked += 1 if Mouse.released?(MouseButton::Left) && unit.id % 3 == 0

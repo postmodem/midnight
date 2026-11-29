@@ -11,7 +11,7 @@ component Probe
 end
 
 gpu system count
-  each Probe do |p|
+  every Probe do |p|
     p.up = 0
     (p.top - 3).upto(p.top) do |i|
       next if i == p.top - 1
@@ -41,6 +41,6 @@ end
 
 spawn Probe(2147483647, -2147483648, 0, 0, 0, 0)
 World.tick
-each Probe do |p|
+every Probe do |p|
   puts p
 end

@@ -21,7 +21,7 @@ def capped(n: Int) -> Int
 end
 
 gpu system spend
-  each Spend, with: Frozen do |spend|
+  every Spend, with: Frozen do |spend|
     spend.n = capped(spend.n)
   end
 end

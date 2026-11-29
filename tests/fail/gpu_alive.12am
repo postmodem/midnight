@@ -10,7 +10,7 @@ component Chase
 end
 
 gpu system chase
-  each Body, Chase do |body, chase|
+  every Body, Chase do |body, chase|
     next unless chase.target.alive?
     body.x += 1
   end

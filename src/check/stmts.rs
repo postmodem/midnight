@@ -192,11 +192,11 @@ impl Checker<'_> {
                     body,
                 }
             }
-            ast::StmtKind::Each {
+            ast::StmtKind::Every {
                 query,
                 params,
                 body,
-            } => self.each(query, params, body)?,
+            } => self.every(query, params, body)?,
             ast::StmtKind::On {
                 event,
                 params,
@@ -218,7 +218,7 @@ impl Checker<'_> {
             self.err_label(
                 format!("`{keyword}` outside a loop"),
                 span,
-                "it belongs in `while`, `until`, `loop`, `each`, `on` or a `do` block",
+                "it belongs in `while`, `until`, `loop`, `every`, `on` or a `do` block",
             );
             return false;
         };
@@ -529,7 +529,7 @@ impl Checker<'_> {
         self.opens_window = true;
         if self.cx.query_eaches > 0 && !self.cx.gpu {
             self.err_label(
-                "`Window.open` is not allowed inside an `each`",
+                "`Window.open` is not allowed inside an `every`",
                 span,
                 "the loop holds the world's rows; call it from top-level code",
             );
@@ -1332,7 +1332,7 @@ impl Checker<'_> {
 
     /// A query loop. Each component parameter is a view; whether the body
     /// writes through it is recorded on its term.
-    fn each(
+    fn every(
         &mut self,
         query: &ast::Query,
         params: &[ast::Ident],
@@ -1377,7 +1377,7 @@ impl Checker<'_> {
             })
             .collect();
         self.cx.query_eaches += 1;
-        let (locals, mut body, _) = self.loop_body("the `each`", specs, body);
+        let (locals, mut body, _) = self.loop_body("the `every`", specs, body);
         self.cx.query_eaches -= 1;
         if !count_ok {
             return None;
@@ -1397,7 +1397,7 @@ impl Checker<'_> {
                 *touched = named;
             }
         }
-        Some(StmtKind::Each {
+        Some(StmtKind::Every {
             query,
             params: locals,
             body,

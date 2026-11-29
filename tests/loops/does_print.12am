@@ -10,13 +10,13 @@ def show(n: Int)
 end
 
 system direct
-  each Health do |health|
+  every Health do |health|
     print health.hp
   end
 end
 
 system called
-  each Health do |health|
+  every Health do |health|
     show(health.hp)
   end
 end

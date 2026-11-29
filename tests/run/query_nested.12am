@@ -16,8 +16,8 @@ spawn Position(20)
 pairs = 0
 closest = 100
 same_team = 0
-each Entity, Position do |a, pa|
-  each Entity, Position do |b, pb|
+every Entity, Position do |a, pa|
+  every Entity, Position do |b, pb|
     next if a == b
     pairs += 1
     gap = (pa.x - pb.x).abs
@@ -30,22 +30,22 @@ puts closest
 puts same_team
 
 # the inner query writes through its view while the outer one is running
-each Team do |team|
-  each Position do |pos|
+every Team do |team|
+  every Position do |pos|
     pos.x += team.id
   end
 end
 total = 0
-each Position do |pos|
+every Position do |pos|
   total += pos.x
 end
 puts total
 
 # three levels
 triples = 0
-each Team do |t1|
-  each Team do |t2|
-    each Team do |t3|
+every Team do |t1|
+  every Team do |t2|
+    every Team do |t3|
       triples += 1 if t1.id + t2.id + t3.id == 4
     end
   end

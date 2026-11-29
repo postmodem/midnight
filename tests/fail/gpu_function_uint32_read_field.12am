@@ -23,7 +23,7 @@ resource Config
 end
 
 gpu system mark
-  each Body do |body|
+  every Body do |body|
     body.n = Config.cell.older
     body.n += Config.cell.masked
   end

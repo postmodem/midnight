@@ -8,7 +8,7 @@ end
 tag Frozen
 
 gpu system thaw
-  each Entity, Body, with: Frozen do |e, body|
+  every Entity, Body, with: Frozen do |e, body|
     e.remove(Frozen) if body.x > 0
   end
 end

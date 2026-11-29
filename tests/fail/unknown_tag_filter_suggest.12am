@@ -8,6 +8,6 @@ end
 
 tag Player
 
-each Position, with: Playr do |pos|
+every Position, with: Playr do |pos|
   puts pos.x
 end

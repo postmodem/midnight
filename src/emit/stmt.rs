@@ -67,7 +67,7 @@ impl<'a> FnCx<'a, '_> {
                 index,
                 body,
             } => self.list_each(list, *elem, *index, body),
-            StmtKind::Each {
+            StmtKind::Every {
                 query,
                 params,
                 body,
@@ -722,7 +722,7 @@ impl<'a> FnCx<'a, '_> {
                         inside[local.0] = true;
                     }
                 }
-                StmtKind::Each { params, .. } => {
+                StmtKind::Every { params, .. } => {
                     for param in params {
                         inside[param.0] = true;
                     }

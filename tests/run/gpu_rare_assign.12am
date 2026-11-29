@@ -10,13 +10,13 @@ component Velocity
 end
 
 gpu system move
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     pos.x += vel.dx
   end
 end
 
 system fence
-  each Position do |pos|
+  every Position do |pos|
     pos.x = 0 if Time.tick % 3 == 2 && pos.x > 4
   end
 end
@@ -29,6 +29,6 @@ end
   World.tick
 end
 
-each Position do |pos|
+every Position do |pos|
   puts pos.x
 end

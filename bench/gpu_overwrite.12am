@@ -15,14 +15,14 @@ component Force
 end
 
 gpu system push
-  each Position, Force do |pos, force|
+  every Position, Force do |pos, force|
     force.fx = pos.x * 0.5
     force.fy = pos.y * 0.5
   end
 end
 
 system clear
-  each Force do |force|
+  every Force do |force|
     force = Force(0.0, 0.0)
   end
 end

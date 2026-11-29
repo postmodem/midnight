@@ -15,7 +15,7 @@ system under
 end
 
 gpu system glow
-  each Spark do |spark|
+  every Spark do |spark|
     spark.y += 1
     Draw.circle(spark.x, spark.y, 2, Color(255, 128, 0))
   end

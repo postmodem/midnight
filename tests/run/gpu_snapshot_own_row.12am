@@ -8,9 +8,9 @@ component Counter
 end
 
 gpu system observe
-  each Entity, Counter do |me, counter|
+  every Entity, Counter do |me, counter|
     counter.n += 100
-    each Entity, Counter do |other, theirs|
+    every Entity, Counter do |other, theirs|
       if other == me
         counter.through_nested = theirs.n
       end
@@ -23,7 +23,7 @@ spawn Counter(1, 0, 0)
 spawn Counter(2, 0, 0)
 2.times do
   World.tick
-  each Counter do |counter|
+  every Counter do |counter|
     puts counter
   end
 end

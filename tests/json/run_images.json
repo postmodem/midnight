@@ -1,4 +1,4 @@
-{"kind":"midnight","format":2,"version":"VERSION"}
+{"kind":"midnight","format":3,"version":"VERSION"}
 {"kind":"answer","name":"tick","command":"tick","line":1,"tick":1,"ran":1,"ended":false}
 {"kind":"answer","name":"draws","command":"draws","line":2,"tick":1,"frame_tick":1,"width":64,"height":48,"background":[0,0,0,255],"count":3,"from":0,"draws":[{"shape":"image","x":4.0,"y":8.5,"image":{"name":"SQUARE","flip_x":false,"flip_y":false},"scale":2.0,"color":[255,255,255,255]},{"shape":"image","x":16.0,"y":8.0,"image":{"name":"WALK","frame":5,"flip_x":true,"flip_y":true},"scale":3.0,"color":[200,150,100,180]},{"shape":"image","x":0.0,"y":0.0,"image":{},"scale":1.0,"color":[255,255,255,255]}]}
 {"kind":"answer","name":"query","command":"query Sprite","line":3,"tick":1,"count":3,"from":0,"rows":[{"entity":"Entity(0v1)","Sprite":{"pic":{"name":"SQUARE","flip_x":false,"flip_y":false}}},{"entity":"Entity(1v1)","Sprite":{"pic":{"name":"WALK","frame":3,"flip_x":false,"flip_y":true}}},{"entity":"Entity(2v1)","Sprite":{"pic":{}}}]}

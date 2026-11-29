@@ -12,7 +12,7 @@ resource Stats
 end
 
 def heal_wounded
-  each Health do |h|
+  every Health do |h|
     Stats.visited += 1
     next if h.hp >= 50
     h.hp += 100
@@ -22,7 +22,7 @@ end
 
 system total
   sum = 0
-  each Health do |health|
+  every Health do |health|
     next unless health.hp > 100
     sum += health.hp
   end

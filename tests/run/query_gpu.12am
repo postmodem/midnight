@@ -7,7 +7,7 @@ component Position
 end
 
 gpu system move
-  each Position do |p|
+  every Position do |p|
     p.x += 1.5
   end
 end

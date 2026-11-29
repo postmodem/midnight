@@ -35,24 +35,24 @@ component Nest
 end
 
 gpu system push
-  each Position, Force, Lean do |pos, force, lean|
+  every Position, Force, Lean do |pos, force, lean|
     force.fx = pos.x * 2
     force.fy = pos.y + 1
     lean.a = force.fx
     lean.b = lean.a + force.fy
   end
-  each Heading do |heading|
+  every Heading do |heading|
     heading.a = 7
   end
-  each Spin do |spin|
+  every Spin do |spin|
     spin.a = spin.b
     spin.b = 0
   end
-  each Nest do |nest|
+  every Nest do |nest|
     nest.v = 1
     nest.w = 2
     s = 0
-    each Nest do |other|
+    every Nest do |other|
       s += other.v
     end
     nest.v += s
@@ -60,7 +60,7 @@ gpu system push
 end
 
 system nudge
-  each Force, Lean, Heading, Spin, Nest do |force, lean, heading, spin, nest|
+  every Force, Lean, Heading, Spin, Nest do |force, lean, heading, spin, nest|
     force.fx += 1
     lean.b -= 1
     heading.b += force.fy
@@ -77,6 +77,6 @@ end
   World.tick
 end
 
-each Force, Lean, Heading, Spin, Nest do |force, lean, heading, spin, nest|
+every Force, Lean, Heading, Spin, Nest do |force, lean, heading, spin, nest|
   puts "#{force.fx} #{force.fy} #{lean.a} #{lean.b} #{heading.a} #{heading.b} #{spin.a} #{spin.b} #{nest.v} #{nest.w}"
 end

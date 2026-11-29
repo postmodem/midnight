@@ -29,39 +29,39 @@ resource Wind
 end
 
 system constant
-  each Position do |pos|
+  every Position do |pos|
     pos.x = LIMIT if pos.x > LIMIT
   end
 end
 
 system time
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     pos.x += vel.dx * Time.dt + Time.elapsed * 0.0
     vel.dx = 0.0 if Time.tick > 1000
   end
 end
 
 system resource_field
-  each Velocity do |vel|
+  every Velocity do |vel|
     vel.dx += Wind.push
   end
 end
 
 system variable
   boost = Wind.push * 2.0
-  each Velocity do |vel|
+  every Velocity do |vel|
     vel.dx += boost
   end
 end
 
 def scale_all(k: Float)
-  each Velocity do |vel|
+  every Velocity do |vel|
     vel.dx *= k
   end
 end
 
 system follow
-  each Velocity, Leader do |vel, leader|
+  every Velocity, Leader do |vel, leader|
     if leader.who.alive? && leader.who.has?(Position)
       vel.dx = leader.who[Position].x
     end
@@ -69,23 +69,23 @@ system follow
 end
 
 system census
-  each Crowd do |crowd|
+  every Crowd do |crowd|
     crowd.size = World.count(Position) + World.count
   end
 end
 
 system flee
-  each Position, Velocity do |pos, vel|
-    each Position, with: Hunter do |hunter|
+  every Position, Velocity do |pos, vel|
+    every Position, with: Hunter do |hunter|
       vel.dx += (pos.x - hunter.x) * 0.01
     end
   end
 end
 
 system pairs
-  each Crowd do |crowd|
-    each Position do |a|
-      each Velocity do |b|
+  every Crowd do |crowd|
+    every Position do |a|
+      every Velocity do |b|
         crowd.size += 1 if a.x > b.dx
       end
     end

@@ -13,7 +13,7 @@ system show
   Draw.rect(4, 4, 40, 24, Color(40, 120, 200))
   Draw.image(8, 8, Image(), 2, Color(255, 255, 255))
   Draw.image(12, 8, Blank.pic, 3, Color(255, 255, 255))
-  each Holder do |h|
+  every Holder do |h|
     Draw.image(16, 8, h.pic.flip_x, 4, Color(255, 255, 255))
   end
 end

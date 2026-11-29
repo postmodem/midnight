@@ -11,7 +11,7 @@ struct Range
 end
 
 gpu system clamp
-  each Body do |body|
+  every Body do |body|
     range = Range()
     body.n = max(body.n, range.min)
   end

@@ -22,7 +22,7 @@ end
 
 system draw
   squares = ["."] * (WIDTH * HEIGHT)
-  each Cell, with: Alive do |cell|
+  every Cell, with: Alive do |cell|
     squares[cell_index(cell.x, cell.y)] = "O"
   end
 
@@ -40,7 +40,7 @@ end
 # Each live cell adds one to the count of the eight squares around it.
 system count_neighbors
   Board.neighbors = [0] * (WIDTH * HEIGHT)
-  each Cell, with: Alive do |cell|
+  every Cell, with: Alive do |cell|
     -1.upto(1) do |dy|
       -1.upto(1) do |dx|
         next if dx == 0 && dy == 0
@@ -53,7 +53,7 @@ end
 # Apply the rules. The tag filters pick the squares to look at, and `add`
 # and `remove` inside `each` are queued until that loop ends.
 system step
-  each Entity, Cell, with: Alive do |e, cell|
+  every Entity, Cell, with: Alive do |e, cell|
     count = Board.neighbors[cell_index(cell.x, cell.y)]
     e.remove(Alive) unless alive_next?(true, count)
   end
@@ -61,7 +61,7 @@ system step
   # The deaths above have been applied by now, so this loop also visits the
   # squares that just emptied. None of them fills again: a cell dies with
   # the wrong number of neighbors for a birth.
-  each Entity, Cell, without: Alive do |e, cell|
+  every Entity, Cell, without: Alive do |e, cell|
     count = Board.neighbors[cell_index(cell.x, cell.y)]
     e.add(Alive) if alive_next?(false, count)
   end
@@ -69,7 +69,7 @@ end
 
 # Put a live cell on square (x, y).
 def seed(x: Int, y: Int)
-  each Entity, Cell do |e, cell|
+  every Entity, Cell do |e, cell|
     e.add(Alive) if cell.x == x && cell.y == y
   end
 end

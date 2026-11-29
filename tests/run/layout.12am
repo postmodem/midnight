@@ -22,7 +22,7 @@ def summary
   armor = 0
   solid = 0
   birds = 0
-  each Body do |b|
+  every Body do |b|
     mass += b.mass
     heat += b.heat
     height += b.height
@@ -34,7 +34,7 @@ def summary
 end
 
 system warm
-  each Body do |b|
+  every Body do |b|
     b.heat += 0.25
     b.height -= 100
     b.armor += 1 if b.armor < 255

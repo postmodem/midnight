@@ -21,13 +21,13 @@ def count_twice(n: Int)
 end
 
 system direct
-  each Health do |health|
+  every Health do |health|
     count(health.hp)
   end
 end
 
 system through
-  each Health do |health|
+  every Health do |health|
     count_twice(health.hp)
   end
 end

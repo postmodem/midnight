@@ -15,7 +15,7 @@ component Wheel
 end
 
 gpu system turn
-  each Wheel do |wheel|
+  every Wheel do |wheel|
     wheel.angle = twice_wrapped(wheel.angle + 90, wheel.size)
   end
 end

@@ -251,8 +251,8 @@ fn grades_with_the_real_compiler() {
     d.write("tasks/greet/TASK.md", "Print this.\n\n```\nhello\n```\n");
     d.write("tasks/greet/meta", "areas: ecs\n");
     d.write("tasks/greet/expected.out", "hello\n1.0\n");
-    d.write("tasks/greet/systems", "greet each\n");
-    let solution = "puts \"hello\"\n\ncomponent Position\n  x: Float\nend\n\nsystem greet\n  each Position do |p|\n    puts p.x\n  end\nend\n\nspawn Position(1.0)\nWorld.tick\n";
+    d.write("tasks/greet/systems", "greet every\n");
+    let solution = "puts \"hello\"\n\ncomponent Position\n  x: Float\nend\n\nsystem greet\n  every Position do |p|\n    puts p.x\n  end\nend\n\nspawn Position(1.0)\nWorld.tick\n";
     d.write("tasks/greet/solution.12am", solution);
     d.write("tasks/greet/right/same.12am", solution);
     d.write(
@@ -260,7 +260,7 @@ fn grades_with_the_real_compiler() {
         &solution.replace("hello", "hi"),
     );
     let no_loop = solution.replace(
-        "  each Position do |p|\n    puts p.x\n  end\n",
+        "  every Position do |p|\n    puts p.x\n  end\n",
         "  puts 1.0\n",
     );
     d.write("tasks/greet/wrong/no_loop.12am", &no_loop);
@@ -284,6 +284,6 @@ fn grades_with_the_real_compiler() {
     .expect("a grade");
     assert_eq!(
         g.get("notes").get("systems").as_str(),
-        Some("missing: greet each")
+        Some("missing: greet every")
     );
 }

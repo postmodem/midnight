@@ -11,6 +11,6 @@ enum Team
   Blue
 end
 
-each Position, with: Team do |pos|
+every Position, with: Team do |pos|
   puts pos.x
 end

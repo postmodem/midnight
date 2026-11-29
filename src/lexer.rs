@@ -97,13 +97,13 @@ pub enum Kw {
     Component,
     Def,
     Do,
-    Each,
     Else,
     Elsif,
     Emit,
     End,
     Enum,
     Event,
+    Every,
     False,
     Gpu,
     If,
@@ -137,13 +137,13 @@ impl Kw {
             "component" => Kw::Component,
             "def" => Kw::Def,
             "do" => Kw::Do,
-            "each" => Kw::Each,
             "else" => Kw::Else,
             "elsif" => Kw::Elsif,
             "emit" => Kw::Emit,
             "end" => Kw::End,
             "enum" => Kw::Enum,
             "event" => Kw::Event,
+            "every" => Kw::Every,
             "false" => Kw::False,
             "gpu" => Kw::Gpu,
             "if" => Kw::If,
@@ -818,7 +818,7 @@ mod tests {
 
     #[test]
     fn every_keyword_is_reserved() {
-        let words = "break case component def do each else elsif emit end enum event false gpu \
+        let words = "break case component def do else elsif emit end enum event every false gpu \
                      if loop next on print puts require resource return self spawn strict struct \
                      system tag then true unless until when while";
         let tokens = kinds(words);
@@ -826,6 +826,7 @@ mod tests {
         for token in &tokens[..35] {
             assert!(matches!(token, Kw(_)), "{token:?}");
         }
+        assert_eq!(kinds("each"), [ident("each"), Eof]);
     }
 
     #[test]
@@ -872,11 +873,11 @@ mod tests {
     #[test]
     fn keywords_after_a_dot_are_names() {
         assert_eq!(
-            kinds("xs.each e.spawn x.end"),
+            kinds("xs.every e.spawn x.end"),
             [
                 ident("xs"),
                 Dot,
-                ident("each"),
+                ident("every"),
                 ident("e"),
                 Dot,
                 ident("spawn"),

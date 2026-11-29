@@ -12,19 +12,19 @@ def pick(n: Int) -> Int
 end
 
 system jitter
-  each Velocity do |vel|
+  every Velocity do |vel|
     vel.dx += rand - 0.5
   end
 end
 
 system dice
-  each Velocity do |vel|
+  every Velocity do |vel|
     vel.steps = rand(6)
   end
 end
 
 system called
-  each Velocity do |vel|
+  every Velocity do |vel|
     vel.steps = pick(6)
   end
 end

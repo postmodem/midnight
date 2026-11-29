@@ -7,7 +7,7 @@ component Position
 end
 
 system move
-  each Postion do |pos|
+  every Postion do |pos|
     pos.x += 1.0
   end
 end

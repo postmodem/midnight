@@ -33,7 +33,7 @@ end
 
 system count_up
   Tally.ticks += 1 if Tally.ticks < LIMIT
-  each Mover do |m|
+  every Mover do |m|
     m.x += STEP
   end
 end

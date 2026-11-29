@@ -13,7 +13,7 @@ alive_inside = 0
 has_inside = 0
 hp_inside = 0
 count_inside = 0
-each Entity, Health do |e, health|
+every Entity, Health do |e, health|
   seen += 1
   next if health.hp > 0
   e.despawn
@@ -40,9 +40,9 @@ spawn Health(1)
 spawn Health(2)
 outer = 0
 inner = 0
-each Entity, Health do |e, health|
+every Entity, Health do |e, health|
   outer += 1
-  each Entity, Health do |victim, vh|
+  every Entity, Health do |victim, vh|
     victim.despawn
     inner += 1
   end

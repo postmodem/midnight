@@ -21,14 +21,14 @@ component Mark
 end
 
 gpu system cool
-  each Heat do |heat|
+  every Heat do |heat|
     heat.value *= 0.5
   end
 end
 
 gpu system shine
-  each Heat do |heat|
-    each Glow do |glow|
+  every Heat do |heat|
+    every Glow do |glow|
       heat.value += glow.level
     end
   end
@@ -40,48 +40,48 @@ end
 
 def brightest -> Float
   best = 0.0
-  each Glow do |glow|
+  every Glow do |glow|
     best = glow.level if glow.level > best
   end
   best
 end
 
 system follow
-  each Mark do |mark|
+  every Mark do |mark|
     mark.n = mark.from[Heat].value.floor
   end
 end
 
 system average
-  each Mark do |mark|
-    each Glow do |glow|
+  every Mark do |mark|
+    every Glow do |glow|
       mark.n += glow.level.floor
     end
   end
 end
 
 system follow_called
-  each Mark do |mark|
+  every Mark do |mark|
     mark.n = heat_of(mark.from).floor
   end
 end
 
 system glow_called
-  each Mark do |mark|
+  every Mark do |mark|
     mark.n = brightest.floor
   end
 end
 
 system warm
-  each Heat, Mark do |heat, mark|
+  every Heat, Mark do |heat, mark|
     heat.value += 1.0
     mark.n += 1
   end
 end
 
 system count
-  each Mark do |mark|
-    each Heat do |heat|
+  every Mark do |mark|
+    every Heat do |heat|
       mark.n += 1
     end
   end

@@ -23,11 +23,11 @@ end
 
 system branches
   if Rules.harsh
-    each Health do |health|
+    every Health do |health|
       health.hp -= 1
     end
   else
-    each Armor do |armor|
+    every Armor do |armor|
       armor.points += 1
     end
   end
@@ -35,37 +35,37 @@ end
 
 system blasts
   on Blast do |blast|
-    each Health do |health|
+    every Health do |health|
       health.hp -= blast.damage
     end
   end
 end
 
 system pairs
-  each Health do |health|
-    each Armor do |armor|
+  every Health do |health|
+    every Armor do |armor|
       health.hp += armor.points
     end
   end
 end
 
 def heal_all(by: Int)
-  each Health do |health|
+  every Health do |health|
     health.hp += by
   end
 end
 
 total = 0
 3.times do |round|
-  each Health do |health|
+  every Health do |health|
     total += health.hp + round
   end
 end
 
-each Armor do |armor|
+every Armor do |armor|
   armor.points = total
 end
 
-each Entity, Health do |e, health|
+every Entity, Health do |e, health|
   puts "#{e} #{health.hp}"
 end

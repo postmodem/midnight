@@ -6,7 +6,7 @@ component Body
 end
 
 gpu system slow
-  each Body do |body|
+  every Body do |body|
     Time.dt = 0.5 if body.x > 100
   end
 end

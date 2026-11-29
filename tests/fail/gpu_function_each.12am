@@ -7,7 +7,7 @@ end
 
 def heaviest -> Float
   best = 0.0
-  each Body do |body|
+  every Body do |body|
     best = max(best, body.x)
     body.x = 0
   end
@@ -15,7 +15,7 @@ def heaviest -> Float
 end
 
 gpu system normalize
-  each Body do |body|
+  every Body do |body|
     body.x /= heaviest
   end
 end

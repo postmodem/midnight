@@ -38,10 +38,10 @@ d.add(Boss)
 puts World.count(Entity, with: Boss)
 puts World.count(Name, with: Player)
 
-each Name, with: Player, without: Boss do |n|
+every Name, with: Player, without: Boss do |n|
   puts n.text
 end
-each Entity, Name, with: Frozen do |who, n2|
+every Entity, Name, with: Frozen do |who, n2|
   puts "#{n2.text} #{who == b}"
 end
 puts World.count

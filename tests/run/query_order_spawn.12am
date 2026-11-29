@@ -11,11 +11,11 @@ spawn Name("c")
 spawn Name("d")
 spawn Name("e")
 
-each Name do |name|
+every Name do |name|
   print name.text
 end
 puts
-each Name do |name|
+every Name do |name|
   print name.text.upcase
 end
 puts

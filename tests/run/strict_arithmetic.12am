@@ -20,7 +20,7 @@ component Row
 end
 
 strict gpu system arithmetic
-  each Row do |r|
+  every Row do |r|
     r.fused = r.a * r.b + r.c
     r.squares = r.a * r.a + r.b * r.b
     r.factored = r.a * r.b + r.b * r.c
@@ -41,6 +41,6 @@ spawn Row(zero / zero, 2.0, 3.0)
 spawn Row(-0.0, -0.0, -0.0)
 spawn Row(-3.5, 0.1, 16777217.0)
 World.tick
-each Row do |r|
+every Row do |r|
   puts "#{r.fused} #{r.squares} #{r.factored} #{r.cancel} #{r.zero} #{r.plus} #{r.negated} #{r.magnitude} #{r.square}"
 end

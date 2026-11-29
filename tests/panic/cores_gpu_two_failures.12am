@@ -13,7 +13,7 @@ tag Spare
 tag Worn
 
 gpu system adjust
-  each Gauge do |gauge|
+  every Gauge do |gauge|
     ratio = 100 / gauge.scale
     gauge.reading = ratio + gauge.boost
   end

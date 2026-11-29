@@ -14,7 +14,7 @@ resource Stats
 end
 
 gpu system hunt
-  each Health, Chase do |health, chase|
+  every Health, Chase do |health, chase|
     hp = chase.target[Health].hp
     puts hp
     Stats.total += hp

@@ -11,16 +11,16 @@ component Count
 end
 
 gpu system count
-  each Item, Count do |item, count|
+  every Item, Count do |item, count|
     n = 0
-    each Item do |other|
+    every Item do |other|
       break if other.rank == item.rank
       n += 1
     end
     count.before = n
   end
-  each Count do |count|
-    each Item do |other|
+  every Count do |count|
+    every Item do |other|
       next if other.rank % 2 == 0
       count.odd += 1
     end
@@ -32,6 +32,6 @@ spawn Item(4), Count(0, 0)
 spawn Item(9), Count(0, 0)
 spawn Item(1), Count(0, 0)
 World.tick
-each Count do |count|
+every Count do |count|
   puts count
 end

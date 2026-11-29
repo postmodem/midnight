@@ -11,7 +11,7 @@ component Cell
 end
 
 gpu system step
-  each Entity, Cell do |me, c|
+  every Entity, Cell do |me, c|
     c.w = c.v * 3 + c.w + Time.tick
     c.r = rand(1000)
     c.who = me
@@ -28,7 +28,7 @@ wrong = 0
 unowned = 0
 rolls = 0
 first_wrong = -1
-each Entity, Cell do |e, c|
+every Entity, Cell do |e, c|
   if c.w != c.v * 9 + 3
     wrong += 1
     first_wrong = c.v if first_wrong < 0

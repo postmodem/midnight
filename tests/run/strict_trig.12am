@@ -20,13 +20,13 @@ def steer(y: Float, x: Float) -> Float
 end
 
 gpu system plain_pass
-  each Row do |r|
+  every Row do |r|
     r.shared = steer(r.y, r.x)
   end
 end
 
 strict gpu system strict_pass
-  each Row do |r|
+  every Row do |r|
     r.s = Math.sin(r.x)
     r.c = Math.cos(r.x)
     r.t = Math.tan(r.x)
@@ -71,7 +71,7 @@ end
 World.tick
 
 all_match = true
-each Row do |r|
+every Row do |r|
   if r.shared != 1.0
     all_match = false
   end

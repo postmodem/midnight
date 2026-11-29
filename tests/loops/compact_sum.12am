@@ -12,13 +12,13 @@ resource Stats
 end
 
 system small
-  each Health do |health|
+  every Health do |health|
     Stats.small += health.hp
   end
 end
 
 system wide
-  each Health do |health|
+  every Health do |health|
     Stats.wide -= 1
   end
 end

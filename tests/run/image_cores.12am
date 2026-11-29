@@ -17,8 +17,8 @@ tag Blue
 
 system show
   Draw.rect(0, 0, 128, 64, Color(16, 24, 36))
-  each Dot do |dot|
-    each Probe do |probe|
+  every Dot do |dot|
+    every Probe do |probe|
       if probe.id == dot.id % 200 && dot.id % 59 == 3
         pic = WALK[dot.id % WALK.frames]
         pic = pic.flip_x if dot.id % 2 == 1

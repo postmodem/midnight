@@ -13,9 +13,9 @@ tag Red
 tag Blue
 
 gpu system count_near
-  each Body do |body|
+  every Body do |body|
     near = 0
-    each Body do |other|
+    every Body do |other|
       d = other.x - body.x
       near += 1 if d * d < 4.0
     end
@@ -24,9 +24,9 @@ gpu system count_near
 end
 
 strict gpu system drift
-  each Body do |body|
+  every Body do |body|
     pull = 0.0
-    each Body do |other|
+    every Body do |other|
       d = other.x - body.x
       pull += d / (1.0 + d * d)
     end
@@ -53,13 +53,13 @@ end
   World.tick
   near = 0
   spread = 0.0
-  each Body do |body|
+  every Body do |body|
     near += body.near
     spread += body.x * body.x
   end
   puts "near #{near} spread #{spread}"
 end
-each Body, with: Red do |body|
+every Body, with: Red do |body|
   puts "red #{body.near} #{body.x} #{body.v}"
 end
 puts World.count(Body, without: Red)

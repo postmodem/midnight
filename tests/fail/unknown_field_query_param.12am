@@ -7,6 +7,6 @@ component Position
 end
 
 spawn Position(1, 2)
-each Position do |pos|
+every Position do |pos|
   puts pos.depth
 end

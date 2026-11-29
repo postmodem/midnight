@@ -1,0 +1,4 @@
+# expect: `every` is a reserved keyword and cannot be used as a variable name
+# at: line 4, `every`
+
+every = 1

@@ -10,13 +10,13 @@ def wobble(x: Float) -> Float
 end
 
 gpu system loose
-  each Body do |body|
+  every Body do |body|
     body.x = wobble(body.x)
   end
 end
 
 strict gpu system exact
-  each Body do |body|
+  every Body do |body|
     body.x = wobble(body.x)
   end
 end

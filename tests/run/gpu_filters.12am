@@ -17,13 +17,13 @@ tag Active
 tag Hidden
 
 gpu system collect
-  each Out, with: Active, without: Hidden do |out|
-    each Value, without: [Hidden, Label] do |value|
+  every Out, with: Active, without: Hidden do |out|
+    every Value, without: [Hidden, Label] do |value|
       out.sum += value.v
     end
   end
-  each Out, with: [Active, Hidden] do |out|
-    each Value, with: Hidden do |value|
+  every Out, with: [Active, Hidden] do |out|
+    every Value, with: Hidden do |value|
       out.sum += value.v * 100
     end
   end
@@ -35,6 +35,6 @@ spawn Value(4), Out(0)
 spawn Value(8), Out(0), Hidden
 spawn Value(16), Out(0), Label("named")
 World.tick
-each Out do |out|
+every Out do |out|
   puts out.sum
 end

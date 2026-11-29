@@ -12,7 +12,7 @@ def measure(pic: Image) -> Int
 end
 
 gpu system update
-  each Sprite do |s|
+  every Sprite do |s|
     s.w = s.pic.width
     s.h = s.pic.height + measure(s.pic)
   end

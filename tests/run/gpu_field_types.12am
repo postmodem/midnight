@@ -27,7 +27,7 @@ component Packed
 end
 
 gpu system churn
-  each Entity, Packed do |me, p|
+  every Entity, Packed do |me, p|
     p.f = p.f * 2.0 + 0.5
     p.i8 = -p.i8
     p.i16 -= 1000
@@ -55,7 +55,7 @@ spawn Packed(1.25, 127, 32767, 700000000, 253, 15000, false, Mode::Idle, Entity.
 spawn Packed(-1.25, -5, -30768, -1, 0, 0, true, Mode::Done, Entity.none, Pair(-126, 16382))
 2.times do
   World.tick
-  each Packed do |p|
+  every Packed do |p|
     puts p
   end
 end

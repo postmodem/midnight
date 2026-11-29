@@ -1,5 +1,5 @@
-error: `Mass` can't be a term of an `each` in a GPU system
-  --> tests/fail/gpu_term_nested_each.12am:14:16
+error: `Mass` can't be a term of an `every` in a GPU system
+  --> tests/fail/gpu_term_nested_each.12am:14:17
    |
-14 |     each Body, Mass do |b, mass|
-   |                ^^^^ its field `kg` is a `Float`, 64 bits wide; the GPU holds numbers of at most 32 bits, so declare it `Float32`
+14 |     every Body, Mass do |b, mass|
+   |                 ^^^^ its field `kg` is a `Float`, 64 bits wide; the GPU holds numbers of at most 32 bits, so declare it `Float32`

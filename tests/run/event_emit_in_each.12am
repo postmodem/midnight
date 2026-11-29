@@ -15,7 +15,7 @@ spawn Source(4)
 rounds = 0
 total = 0
 most = 0
-each Source do |src|
+every Source do |src|
   emit Pulse(src.n)
   got = 0
   on Pulse do |pulse|

@@ -17,7 +17,7 @@ def odd?(n: Int) -> Bool
 end
 
 gpu system flip
-  each Body do |body|
+  every Body do |body|
     body.x = -body.x if even?(body.n)
   end
 end

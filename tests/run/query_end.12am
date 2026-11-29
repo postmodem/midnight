@@ -7,7 +7,7 @@ component Count
 end
 
 system step
-  each Entity, Count do |e, c|
+  every Entity, Count do |e, c|
     c.n += 1
     e.despawn
     exit(0) if c.n == 2

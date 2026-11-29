@@ -1,0 +1,8 @@
+# expect: statement-form `each with:` query directs the author to `every`
+# at: line 6, `each`
+
+tag Alive
+
+each with: Alive do |e|
+  puts e
+end

@@ -15,23 +15,23 @@ end
 
 def coin_total -> Int
   sum = 0
-  each Coin do |coin|
+  every Coin do |coin|
     sum += coin.value
   end
   sum
 end
 
 def double_coins
-  each Coin do |coin|
+  every Coin do |coin|
     coin.value *= 2
   end
 end
 
 system collect
-  each Purse do |purse|
+  every Purse do |purse|
     purse.gold += coin_total
   end
-  each Coin do |coin|
+  every Coin do |coin|
     Bank.total += coin.value
   end
 end
@@ -46,7 +46,7 @@ double_coins
 puts coin_total
 
 seen = 0
-each Coin do |c|
+every Coin do |c|
   seen += 1
 end
 puts seen

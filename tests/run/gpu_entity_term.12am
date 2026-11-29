@@ -16,10 +16,10 @@ component Lonely
 end
 
 gpu system find_nearest
-  each Entity, Spot, Nearest do |me, spot, nearest|
+  every Entity, Spot, Nearest do |me, spot, nearest|
     best = Entity.none
     best_distance = 1000.0
-    each Entity, Spot do |other, theirs|
+    every Entity, Spot do |other, theirs|
       next if other == me
       distance = (theirs.x - spot.x).abs
       if distance < best_distance
@@ -33,9 +33,9 @@ gpu system find_nearest
 end
 
 gpu system find_company
-  each Entity, Lonely do |me, lonely|
+  every Entity, Lonely do |me, lonely|
     found = Entity.none
-    each Entity, Lonely do |other, theirs|
+    every Entity, Lonely do |other, theirs|
       if other != me
         found = other
         lonely.others += 1
@@ -52,7 +52,7 @@ spawn Spot(7.5), Nearest(Entity.none, 0.0)
 alone = spawn Lonely(Entity.none, 0)
 alone[Lonely].who = alone
 World.tick
-each Entity, Nearest do |e, nearest|
+every Entity, Nearest do |e, nearest|
   puts "#{e}: #{nearest.who} at #{nearest.distance}"
 end
 puts alone[Lonely]

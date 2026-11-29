@@ -1,0 +1,6 @@
+# expect: statement-form `each do` query directs the author to `every`
+# at: line 4, `each`
+
+each do |e|
+  puts e
+end

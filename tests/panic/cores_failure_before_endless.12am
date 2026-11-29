@@ -13,7 +13,7 @@ end
 tag Far
 
 system advance
-  each Step do |step|
+  every Step do |step|
     while step.spin
       step.n += 1
     end

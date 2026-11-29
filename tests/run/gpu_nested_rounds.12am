@@ -10,11 +10,11 @@ component Item
 end
 
 gpu system look
-  each Item do |me|
+  every Item do |me|
     seen = 0
     order = 0
     odd = 0
-    each Item do |other|
+    every Item do |other|
       next if other.id == me.id
       seen += 1
       order = (order * 3 + other.id) % 1000003
@@ -33,6 +33,6 @@ end
   spawn Item(i, 0, 0, 0)
 end
 World.tick
-each Item do |item|
+every Item do |item|
   puts item
 end

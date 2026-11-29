@@ -309,7 +309,7 @@ fn unknown_constant() {
 
 #[test]
 fn unknown_component_as_in_the_reference() {
-    let text = with("each Postion, Velocity do |pos, vel|\nend");
+    let text = with("every Postion, Velocity do |pos, vel|\nend");
     assert_error(
         &text,
         "unknown component `Postion`",
@@ -943,7 +943,7 @@ fn block_parameters_must_not_reuse_names() {
         ("`i` is defined here".to_string(), "i".to_string())
     );
     one(
-        "pos = 1\neach Position do |pos|\nend",
+        "pos = 1\nevery Position do |pos|\nend",
         "block parameter `pos` reuses a name that is already in scope",
         "pos",
         "",
@@ -979,7 +979,7 @@ fn variables_belong_to_their_block() {
         ("until true\n  v = 1\nend", "the `until`"),
         ("loop do\n  v = 1\n  break\nend", "the `loop`"),
         ("[1].each do |x|\n  v = x\nend", "the `do` block"),
-        ("each Position do |pos|\n  v = 1\nend", "the `each`"),
+        ("every Position do |pos|\n  v = 1\nend", "the `every`"),
         ("on Hit do |hit|\n  v = 1\nend", "the `on`"),
     ] {
         one(
@@ -1023,7 +1023,7 @@ fn block_parameters_end_with_their_block() {
         LABEL,
     );
     one(
-        "each Entity do |i|\nend\nputs i",
+        "every Entity do |i|\nend\nputs i",
         "unknown variable or function `i`",
         "i",
         LABEL,
@@ -1038,7 +1038,7 @@ fn block_parameters_end_with_their_block() {
 #[test]
 fn a_tag_is_not_a_query_term() {
     one(
-        "each Position, Frozen do |pos, f|\nend",
+        "every Position, Frozen do |pos, f|\nend",
         "tag `Frozen` can't be a query term",
         "Frozen",
         "a tag has no data to bind; filter with `with: Frozen`",
@@ -1049,37 +1049,37 @@ fn a_tag_is_not_a_query_term() {
 fn a_query_names_components() {
     const LABEL: &str = "a query names components, tags and `Entity`";
     one(
-        "each Vec2 do |v|\nend",
+        "every Vec2 do |v|\nend",
         "`Vec2` is a struct, not a component",
         "Vec2",
         LABEL,
     );
     one(
-        "each Position, with: Team do |pos|\nend",
+        "every Position, with: Team do |pos|\nend",
         "`Team` is an enum, not a component",
         "Team",
         LABEL,
     );
     one(
-        "each Position, without: Score do |pos|\nend",
+        "every Position, without: Score do |pos|\nend",
         "`Score` is a resource, not a component",
         "Score",
         LABEL,
     );
     one(
-        "each Hit do |hit|\nend",
+        "every Hit do |hit|\nend",
         "`Hit` is an event, not a component",
         "Hit",
         LABEL,
     );
     one(
-        "each Int do |n|\nend",
+        "every Int do |n|\nend",
         "`Int` is not a component",
         "Int",
         LABEL,
     );
     one(
-        "each Position, with: Entity do |pos|\nend",
+        "every Position, with: Entity do |pos|\nend",
         "`Entity` can't be a filter",
         "Entity",
         "every entity is an `Entity`; filters name components and tags",
@@ -1096,25 +1096,25 @@ fn a_query_names_components() {
 fn a_query_names_each_type_once() {
     const LABEL: &str = "each type may be named once across terms, `with:` and `without:`";
     one(
-        "each Position, Position do |a, b|\nend",
+        "every Position, Position do |a, b|\nend",
         "`Position` appears twice in this query",
         "Position",
         LABEL,
     );
     one(
-        "each Position, with: Position do |pos|\nend",
+        "every Position, with: Position do |pos|\nend",
         "`Position` appears twice in this query",
         "Position",
         LABEL,
     );
     one(
-        "each Position, with: Player, without: [Frozen, Player] do |pos|\nend",
+        "every Position, with: Player, without: [Frozen, Player] do |pos|\nend",
         "`Player` appears twice in this query",
         "Player",
         LABEL,
     );
     one(
-        "each Entity, Entity do |a, b|\nend",
+        "every Entity, Entity do |a, b|\nend",
         "`Entity` appears twice in this query",
         "Entity",
         LABEL,
@@ -1125,19 +1125,19 @@ fn a_query_names_each_type_once() {
 fn block_parameters_match_the_terms() {
     const LABEL: &str = "the block takes one parameter per term, in order";
     one(
-        "each Position, Velocity do |pos|\nend",
+        "every Position, Velocity do |pos|\nend",
         "this query has 2 terms, but its block takes 1 parameter",
         "pos",
         LABEL,
     );
     one(
-        "each Position do |pos, vel|\nend",
+        "every Position do |pos, vel|\nend",
         "this query has 1 term, but its block takes 2 parameters",
         "pos, vel",
         LABEL,
     );
     one(
-        "each Entity, Position do\nend",
+        "every Entity, Position do\nend",
         "this query has 2 terms, but its block takes no parameters",
         "Entity, Position",
         LABEL,
@@ -1886,11 +1886,11 @@ fn a_constant_uses_only_constants_above_it() {
 
 #[test]
 fn break_and_next_belong_in_loops() {
-    const LABEL: &str = "it belongs in `while`, `until`, `loop`, `each`, `on` or a `do` block";
+    const LABEL: &str = "it belongs in `while`, `until`, `loop`, `every`, `on` or a `do` block";
     one("break", "`break` outside a loop", "break", LABEL);
     one("def f\n  next\nend", "`next` outside a loop", "next", LABEL);
     ok(&with(
-        "loop do\n  break\nend\n3.times do\n  next\nend\neach Position do |p|\n  break\nend\non Hit do |h|\n  next\nend\nwhile true\n  break if true\nend",
+        "loop do\n  break\nend\n3.times do\n  next\nend\nevery Position do |p|\n  break\nend\non Hit do |h|\n  next\nend\nwhile true\n  break if true\nend",
     ));
 }
 
@@ -2080,7 +2080,7 @@ fn a_failed_expression_does_not_cascade() {
         "did you mean `Vec2`?",
     );
     one(
-        "each Postion, Velocity do |pos, vel|\n  pos.x += vel.dx\nend",
+        "every Postion, Velocity do |pos, vel|\n  pos.x += vel.dx\nend",
         "unknown component `Postion`",
         "Postion",
         "did you mean `Position`?",

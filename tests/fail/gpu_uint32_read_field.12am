@@ -15,7 +15,7 @@ resource Config
 end
 
 gpu system age
-  each Body do |body|
+  every Body do |body|
     body.n += Config.cell.age
     body.n += Config.cell.mask
   end

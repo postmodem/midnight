@@ -17,7 +17,7 @@ component Spot
 end
 
 gpu system show
-  each Spot do |s|
+  every Spot do |s|
     c = Color((s.kind * 60 + 40).clamp(0, 255), (200 - s.kind * 40).clamp(0, 255), 120)
     case s.kind
     when 0

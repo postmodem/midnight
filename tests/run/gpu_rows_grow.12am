@@ -15,7 +15,7 @@ component Velocity
 end
 
 gpu system move
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     pos.x += vel.dx
     pos.y += vel.dy
   end
@@ -33,7 +33,7 @@ end
 end
 
 sum = 0
-each Position, Velocity do |pos, vel|
+every Position, Velocity do |pos, vel|
   sum = (sum * 31 + pos.x * 1000 + pos.y + vel.dx * 7 + vel.dy) % 1000003
 end
 puts "#{World.count(Position)} entities, checksum #{sum}"

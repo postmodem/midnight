@@ -6,7 +6,7 @@ component Body
 end
 
 gpu system label
-  each Body do |body|
+  every Body do |body|
     body.x = 0 if "a" == "b"
   end
 end

@@ -20,9 +20,9 @@ def mark(id: Int)
 end
 
 system show
-  each Dot do |dot|
+  every Dot do |dot|
     Draw.circle(dot.id, Time.tick, 1, Color(200, 0, 0)) if dot.id % 25 == 0
-    each Probe do |probe|
+    every Probe do |probe|
       if probe.id == dot.id % 200 && dot.id % 70 == 3
         Draw.line(dot.id, probe.id, 0, 0, 1, Color(0, 200, 0))
       end

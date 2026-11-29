@@ -6,9 +6,9 @@ component Cell
 end
 
 gpu system sum_all
-  each Cell do |cell|
+  every Cell do |cell|
     total = 0
-    each Cell do |other|
+    every Cell do |other|
       total += other.value
     end
     cell.value = total
@@ -20,7 +20,7 @@ spawn Cell(2)
 spawn Cell(3)
 2.times do
   World.tick
-  each Cell do |cell|
+  every Cell do |cell|
     puts cell.value
   end
 end

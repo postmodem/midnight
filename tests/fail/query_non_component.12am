@@ -6,6 +6,6 @@ struct Vec2
   y: Float
 end
 
-each Vec2 do |v|
+every Vec2 do |v|
   puts v.x
 end

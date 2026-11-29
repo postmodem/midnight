@@ -17,7 +17,7 @@ component Row
 end
 
 strict gpu system convert
-  each Row do |r|
+  every Row do |r|
     r.as_float = r.n.to_f
     r.truncated = r.x.to_i
     r.floored = r.x.floor
@@ -36,6 +36,6 @@ ints.each_with_index do |n, i|
   spawn Row(n, floats[i])
 end
 World.tick
-each Row do |r|
+every Row do |r|
   puts "#{r.n} #{r.as_float} | #{r.x} #{r.truncated} #{r.floored} #{r.raised} #{r.rounded} #{r.remainder} #{r.digits} #{r.tens}"
 end

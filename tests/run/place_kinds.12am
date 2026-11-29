@@ -27,19 +27,19 @@ resource Score
 end
 
 def shift_all
-  each Position do |pos|
+  every Position do |pos|
     pos.x += 1
   end
 end
 
 def reset_all
-  each Position do |pos|
+  every Position do |pos|
     pos = Position(7, 8)
   end
 end
 
 def extend_routes
-  each Route do |route|
+  every Route do |route|
     route.stops.push(5)
     route.stops[0] = 4
     route.path.points.push(Vec2(1, 1))

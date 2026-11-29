@@ -8,7 +8,7 @@ component Spot
 end
 
 gpu system follow
-  each Spot do |spot|
+  every Spot do |spot|
     spot.x = Mouse.x
     spot.y = Mouse.y + Mouse.wheel_y
     spot.shown = 0
@@ -17,7 +17,7 @@ gpu system follow
 end
 
 system report
-  each Spot do |spot|
+  every Spot do |spot|
     puts "tick #{Time.tick}: #{spot.x}, #{spot.y}, shown #{spot.shown}"
   end
 end

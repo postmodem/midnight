@@ -12,14 +12,14 @@ component Health
 end
 
 def nearest(limit: Float) -> Float
-  each Position do |pos|
+  every Position do |pos|
     return pos.x if pos.x < limit
   end
   0.0
 end
 
 def in_loop
-  each Health do |health|
+  every Health do |health|
     3.times do
       return if health.hp > 100
       health.hp += 1
@@ -28,8 +28,8 @@ def in_loop
 end
 
 def in_nested
-  each Health do |health|
-    each Position do |pos|
+  every Health do |health|
+    every Position do |pos|
       return if pos.x > 100.0
       health.hp += 1
     end
@@ -42,7 +42,7 @@ def cap(n: Int) -> Int
 end
 
 system capped
-  each Health do |health|
+  every Health do |health|
     health.hp = cap(health.hp)
   end
 end

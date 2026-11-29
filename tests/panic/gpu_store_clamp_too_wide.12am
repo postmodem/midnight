@@ -7,7 +7,7 @@ component Level
 end
 
 gpu system set
-  each Level do |l|
+  every Level do |l|
     l.level = l.wanted.clamp(-128, 128)
   end
 end

@@ -17,10 +17,10 @@ end
 SOFTENING = 0.01
 
 gpu system gravity
-  each Body do |a|
+  every Body do |a|
     ax = 0.0
     ay = 0.0
-    each Body do |b|
+    every Body do |b|
       dx = b.x - a.x
       dy = b.y - a.y
       d2 = dx * dx + dy * dy + SOFTENING
@@ -117,7 +117,7 @@ def bump(n: Int) -> Int
 end
 
 gpu system simulate
-  each Entity, Mover, with: Wide64, without: Frozen do |e, m|
+  every Entity, Mover, with: Wide64, without: Frozen do |e, m|
     next unless m.alive && Field.active
     next if e == Field.leader || m.target == Entity.none
 
@@ -164,7 +164,7 @@ gpu system simulate
     end
 
     near = 0
-    each Entity, Mover do |other, o|
+    every Entity, Mover do |other, o|
       next if other == e
       gap = (o.pos + -m.pos).length
       break if gap.nan?
@@ -181,7 +181,7 @@ gpu system simulate
     m.alive = !(m.energy == 0) && m.vel != Vec2()
   end
 
-  each Mover do |m|
+  every Mover do |m|
     m.step = 0
   end
 end
@@ -236,13 +236,13 @@ def double(x: Float) -> Float
   x * 2
 end
 gpu system grow
-  each Body do |body|
+  every Body do |body|
     body.x = double(body.x)
   end
 end
 system audit
   big = 4294967296
-  each Entity, Wide do |e, wide|
+  every Entity, Wide do |e, wide|
     wide.name = report(double(wide.x)) + depth(3).to_s
     e.despawn if wide.x > big
     return if World.count(Wide) == 0
@@ -265,12 +265,12 @@ def half(x: Float) -> Float
   x / 2
 end
 gpu system narrow
-  each Body do |body|
+  every Body do |body|
     body.x = half(body.x)
   end
 end
 system wide
-  each Wide do |wide|
+  every Wide do |wide|
     wide.x = half(wide.x)
   end
 end
@@ -286,7 +286,7 @@ component Body
   x: Float32
 end
 gpu system grow
-  each Body do |body|
+  every Body do |body|
     puts speed
   end
 end
@@ -308,7 +308,7 @@ resource Log
   seen: [Float] = []
 end
 gpu system record
-  each Body do |body|
+  every Body do |body|
     Log.seen.push(body.x)
   end
 end
@@ -330,7 +330,7 @@ struct Range
   top: Int = 4294967296
 end
 gpu system clamp
-  each Body do |body|
+  every Body do |body|
     a = Range()
     b = Range()
     body.n = min(body.n, a.top + b.top)
@@ -357,7 +357,7 @@ def start(n: Int) -> Int
   down(n)
 end
 gpu system count
-  each Body do |body|
+  every Body do |body|
     body.n = down(body.n)
     body.n = start(body.n)
   end
@@ -394,7 +394,7 @@ def outer(x: Float) -> Float
   inner(x)
 end
 gpu system grow
-  each Body do |body|
+  every Body do |body|
     body.x = outer(body.x)
   end
 end
@@ -438,7 +438,7 @@ def norm(x: Float) -> Float
   Math.sqrt(x ** 2.0 + x ** 2)
 end
 strict gpu system settle
-  each Body do |body|
+  every Body do |body|
     body.x = norm(body.x) / body.x
     body.n = body.n ** 3
   end
@@ -453,7 +453,7 @@ component Body
   x: Float32
 end
 strict gpu system wobble
-  each Body do |body|
+  every Body do |body|
     body.x = Math.sin(body.x) + Math.cos(body.x) + Math.tan(body.x)
     body.x = Math.atan2(body.x, 1.0) + Math.exp(body.x) + Math.log(body.x)
     body.x = body.x ** 3.0 + body.x ** 0.5 + 2.0 ** body.x
@@ -506,12 +506,12 @@ def wobble(x: Float) -> Float
   Math.exp(x)
 end
 gpu system loose
-  each Body do |body|
+  every Body do |body|
     body.x = wobble(body.x)
   end
 end
 strict gpu system exact
-  each Body do |body|
+  every Body do |body|
     body.x = wobble(body.x)
   end
 end
@@ -542,12 +542,12 @@ def show(x: Float) -> Float
   x
 end
 gpu system loose
-  each Body do |body|
+  every Body do |body|
     body.x = show(body.x)
   end
 end
 strict gpu system exact
-  each Body do |body|
+  every Body do |body|
     body.x = show(body.x)
   end
 end
@@ -568,7 +568,7 @@ component Body
   x: Float
 end
 strict system settle
-  each Body do |body|
+  every Body do |body|
     body.x = Math.sin(body.x)
   end
 end
@@ -611,12 +611,12 @@ def twice(n: Int) -> Int
   n * 2
 end
 gpu system advance
-  each Body, with: Seen do |body|
+  every Body, with: Seen do |body|
     body.n += twice(Counter.step)
   end
 end
 system count
-  each Body, Seen do |body, seen|
+  every Body, Seen do |body, seen|
     Counter.total += twice(body.n)
     seen.stamp = Stamp(Counter.total, weigh(seen.stamp))
   end
@@ -656,7 +656,7 @@ def newer(a: Cell, b: Cell) -> Cell
   a.age < b.age ? a : b
 end
 gpu system mark
-  each Body do |body|
+  every Body do |body|
     cell = Board.cell
     cell.age = body.n
     grid = Grid(body.n, cell)
@@ -706,7 +706,7 @@ def same(cell: Cell) -> Cell
   cell
 end
 gpu system mark
-  each Body do |body|
+  every Body do |body|
     body.n = Board.mask
     body.n += Board.grid.cell.mask
     body.n += HOME.mask
@@ -777,7 +777,7 @@ resource Board
   cell: Cell = Cell()
 end
 gpu system mark
-  each Body do |body|
+  every Body do |body|
     body.n = Board.cell.masked
   end
 end
@@ -814,7 +814,7 @@ struct Named
   id: UInt32 = 0
 end
 gpu system mark
-  each Body do |body|
+  every Body do |body|
     tagged = Tagged()
     named = Named()
   end
@@ -851,9 +851,9 @@ component Cell
   seen: Stamp
 end
 gpu system mark
-  each Cell do |cell|
+  every Cell do |cell|
     cell.seen = cell.made
-    each Cell do |other|
+    every Cell do |other|
       cell.n += other.n if other.made == cell.made
       LINE
     end
@@ -904,7 +904,7 @@ LOW = -EDGE - 1
 BELOW = LOW - 1
 LIMITS = Limits(BIG)
 gpu system clamp
-  each Body do |body|
+  every Body do |body|
     body.n = max(min(body.n, EDGE), LOW) + LIMITS.high
     LINE
   end
@@ -938,7 +938,7 @@ component Cell
   n: Int32
 end
 gpu system step
-  each Cell do |cell|
+  every Cell do |cell|
     picked = if cell.n == 0 then next else cell end
     cell = picked
   end
@@ -955,7 +955,7 @@ component P
   x: Float32
 end
 gpu system step
-  each P do |p|
+  every P do |p|
     p.x = Math.sin(p.x)
   end
 end
@@ -983,7 +983,7 @@ def helper(x: Float) -> Float
   Math.tan(x)
 end
 gpu system step
-  each P do |p|
+  every P do |p|
     p.x = helper(p.x)
   end
 end
@@ -997,7 +997,7 @@ component P
   x: Float
 end
 system step
-  each P do |p|
+  every P do |p|
     p.x = Math.atan2(p.x, 1.0)
   end
 end

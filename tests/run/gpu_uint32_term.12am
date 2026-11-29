@@ -23,20 +23,20 @@ component Mark
 end
 
 gpu system step
-  each Unit do |unit|
+  every Unit do |unit|
     unit.x += 0.5
     unit.hits += 1
     kept = unit.made
     unit.seen = kept
     kin = 0
-    each Unit do |other|
+    every Unit do |other|
       kin += 1 if other.made == unit.made
       kin += other.made.weight
     end
     unit.kin = kin
   end
-  each Unit do |unit|
-    each Mark do |mark|
+  every Unit do |unit|
+    every Mark do |mark|
       unit.kin += mark.stamp.weight
       unit.kin += 100 if mark.stamp == unit.made
     end
@@ -44,11 +44,11 @@ gpu system step
 end
 
 system renumber
-  each Unit do |unit|
+  every Unit do |unit|
     unit.id -= 1
     unit.made.serial -= 1 if unit.hits > 100
   end
-  each Mark do |mark|
+  every Mark do |mark|
     mark.stamp.serial -= 1
   end
 end
@@ -59,10 +59,10 @@ spawn Unit(3000000000, 7, 3.0, Stamp(4294967295, 3), Stamp(), 0), Mark(Stamp(429
 spawn Mark(Stamp(2147483648, 5))
 2.times do
   World.tick
-  each Unit do |unit|
+  every Unit do |unit|
     puts unit
   end
-  each Mark do |mark|
+  every Mark do |mark|
     puts mark
   end
 end

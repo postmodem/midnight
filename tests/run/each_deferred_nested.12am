@@ -12,13 +12,13 @@ end
 tag Marked
 
 def clear_minions
-  each Entity, Minion do |m, minion|
+  every Entity, Minion do |m, minion|
     m.despawn
   end
 end
 
 def mark_all
-  each Entity, Minion do |e, minion|
+  every Entity, Minion do |e, minion|
     e.add(Marked)
   end
 end
@@ -32,11 +32,11 @@ mark_all
 puts World.count(Minion, with: Marked)
 
 inner_runs = 0
-each Spawner do |s|
+every Spawner do |s|
   clear_minions
   # the inner each has finished, but this one is still running
   puts World.count(Minion)
-  each Minion do |mm|
+  every Minion do |mm|
     inner_runs += 1
   end
   spawn Minion(9)
@@ -44,6 +44,6 @@ each Spawner do |s|
 end
 puts inner_runs
 puts World.count(Minion)
-each Minion do |left|
+every Minion do |left|
   puts left.hp
 end

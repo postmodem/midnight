@@ -7,14 +7,14 @@ end
 tag Fresh
 
 system decay
-  each Health do |health|
+  every Health do |health|
     health.hp -= 1
   end
 end
 
 system reap
   inside = 0
-  each Entity, Health do |e, health|
+  every Entity, Health do |e, health|
     e.despawn if health.hp <= 0
     inside = World.count(Health)
   end

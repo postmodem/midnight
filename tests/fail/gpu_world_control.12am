@@ -6,7 +6,7 @@ component Body
 end
 
 gpu system control
-  each Body do |body|
+  every Body do |body|
     World.stop if body.x > 100
     World.tick if body.x > 200
     World.run if body.x > 300

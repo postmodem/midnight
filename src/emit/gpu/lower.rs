@@ -54,10 +54,10 @@ pub struct Block<'a> {
     pub system: &'a str,
     /// The system is strict.
     pub strict: bool,
-    /// The `each` statement.
+    /// The `every` statement.
     pub span: Span,
-    /// Which `each` of the system, from 1.
-    pub each: u32,
+    /// Which `every` of the system, from 1.
+    pub every: u32,
     /// Unique in the program, from 0.
     pub id: u32,
     pub outer_query: &'a Query,
@@ -207,7 +207,7 @@ struct Draft<'a> {
     system: &'a str,
     strict: bool,
     span: Span,
-    each: u32,
+    every: u32,
     outer_query: &'a Query,
     inner_query: Option<&'a Query>,
     outer: Vec<Column>,
@@ -470,16 +470,16 @@ impl<'a> Lower<'a> {
         }
     }
 
-    /// Lowers one `each` of a GPU system.
-    fn draft(&mut self, system: &'a System, each: u32, stmt: &'a TStmt) -> Draft<'a> {
-        let StmtKind::Each {
+    /// Lowers one `every` of a GPU system.
+    fn draft(&mut self, system: &'a System, every: u32, stmt: &'a TStmt) -> Draft<'a> {
+        let StmtKind::Every {
             query,
             params,
             body,
             ..
         } = &stmt.kind
         else {
-            unreachable!("the checker lets the body of a GPU system hold only `each` blocks");
+            unreachable!("the checker lets the body of a GPU system hold only `every` blocks");
         };
         self.strict = system.strict;
         let mut cx = BodyCx::new(self, &system.body);
@@ -502,7 +502,7 @@ impl<'a> Lower<'a> {
             system: &system.name,
             strict: system.strict,
             span: stmt.span,
-            each,
+            every,
             outer_query: query,
             inner_query: block.inner_query,
             outer,
@@ -567,7 +567,7 @@ impl<'a> Lower<'a> {
             system: draft.system,
             strict: draft.strict,
             span: draft.span,
-            each: draft.each,
+            every: draft.every,
             id,
             outer_query: draft.outer_query,
             inner_query: draft.inner_query,
@@ -975,7 +975,7 @@ impl<'l, 'a> BodyCx<'l, 'a> {
                     body,
                 });
             }
-            StmtKind::Each {
+            StmtKind::Every {
                 query,
                 params,
                 body,

@@ -11,22 +11,22 @@ component Mark
 end
 
 gpu system place
-  each Spot do |spot|
+  every Spot do |spot|
     spot.w = Window.pixel_width - spot.x
   end
 end
 
 system measure
-  each Mark do |mark|
+  every Mark do |mark|
     mark.h = Window.height * 2
   end
 end
 
 def show()
-  each Spot do |spot|
+  every Spot do |spot|
     puts "tick #{Time.tick}: spot at #{spot.x}: #{spot.w}"
   end
-  each Mark do |mark|
+  every Mark do |mark|
     puts "tick #{Time.tick}: mark #{mark.h}"
   end
 end

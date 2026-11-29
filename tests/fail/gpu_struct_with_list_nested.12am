@@ -15,7 +15,7 @@ struct Route
 end
 
 gpu system follow
-  each Body do |body|
+  every Body do |body|
     route = Route()
     body.x += route.length
   end

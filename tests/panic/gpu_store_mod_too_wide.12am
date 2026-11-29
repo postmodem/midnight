@@ -7,7 +7,7 @@ component Slot
 end
 
 gpu system set
-  each Slot do |s|
+  every Slot do |s|
     s.slot = s.n % 257
   end
 end

@@ -52,7 +52,7 @@ end
 # Gravity changes each velocity, and each velocity changes a position.
 # `+=` works on a Vec2 because the struct defines `+`.
 system move
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     vel.vec += GRAVITY * Time.dt
     pos.vec += vel.vec * Time.dt
   end
@@ -68,7 +68,7 @@ end
 # Put particles that crossed a wall back inside, heading the other way and a
 # little slower.
 system bounce
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     if pos.vec.x < 0.0 || pos.vec.x > Box.width
       pos.vec.x = reflect(pos.vec.x, Box.width)
       vel.vec.x *= -DAMPING
@@ -87,7 +87,7 @@ def render -> [String]
   # One string per character cell, row after row. A list element can be
   # replaced; a character inside a string can't.
   cells = [" "] * (WIDTH * HEIGHT)
-  each Position, Glyph do |pos, glyph|
+  every Position, Glyph do |pos, glyph|
     col = pos.vec.x.floor.clamp(0, WIDTH - 1)
     row = pos.vec.y.floor.clamp(0, HEIGHT - 1)
     cells[row * WIDTH + col] = glyph.char

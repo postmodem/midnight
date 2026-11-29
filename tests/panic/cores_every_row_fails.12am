@@ -19,7 +19,7 @@ end
   spawn Cell(8 + i), Second
 end
 
-each Entity, Cell do |e, cell|
+every Entity, Cell do |e, cell|
   cell.n = e[Extra].n
 end
 puts "not reached"

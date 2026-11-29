@@ -10,7 +10,7 @@ component Share
 end
 
 gpu system split
-  each Share do |share|
+  every Share do |share|
     share.each_gets = share.total / QUARTER
     share.each_gets += share.total / SPAN
   end

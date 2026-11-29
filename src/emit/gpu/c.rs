@@ -229,7 +229,7 @@ pub fn section(gpu: &Lowered, cx: &mut Cx) -> String {
             "    .system = {},",
             names::c_string(block.system.as_bytes())
         );
-        let _ = writeln!(out, "    .each = {},", block.each);
+        let _ = writeln!(out, "    .every = {},", block.every);
         let _ = writeln!(out, "    .id = {},", block.id);
         let _ = writeln!(out, "    .outer = &{outer_query},");
         let _ = writeln!(out, "    .outer_columns = {outer},");

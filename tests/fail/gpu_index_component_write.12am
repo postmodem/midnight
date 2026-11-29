@@ -10,7 +10,7 @@ component Chase
 end
 
 gpu system push
-  each Body, Chase do |body, chase|
+  every Body, Chase do |body, chase|
     chase.target[Body].x += body.x
   end
 end

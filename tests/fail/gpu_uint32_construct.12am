@@ -11,7 +11,7 @@ struct Cell
 end
 
 gpu system mark
-  each Body do |body|
+  every Body do |body|
     cell = Cell(body.n, 1)
     body.n = cell.age
   end

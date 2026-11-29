@@ -29,14 +29,14 @@ struct Zone
   # Reads fields of the receiver by name and through `self`.
   def inside -> Int
     found = 0
-    each Position do |pos|
+    every Position do |pos|
       found += 1 if pos.x >= lo && pos.x < self.hi
     end
     found
   end
 
   def lift(by: Float, times: Int)
-    each Position do |pos|
+    every Position do |pos|
       pos.y += by * times + STEP if pos.x >= lo && pos.x < hi
     end
   end
@@ -44,7 +44,7 @@ end
 
 system shoves
   on Shove do |shove|
-    each Position do |pos|
+    every Position do |pos|
       pos.x += shove.by + Wind.push if pos.x > shove.from
     end
   end
@@ -53,7 +53,7 @@ end
 def widen(zone: Zone, margin: Float) -> Int
   wide = Zone(zone.lo - margin, zone.hi + margin)
   inside = 0
-  each Position do |pos|
+  every Position do |pos|
     inside += 1 if pos.x >= wide.lo && pos.x < wide.hi
   end
   inside
@@ -68,7 +68,7 @@ end
 # leaves the string alone.
 def below(named: Named) -> Int
   found = 0
-  each Position do |pos|
+  every Position do |pos|
     found += 1 if pos.x < named.limit
   end
   found
@@ -77,7 +77,7 @@ end
 def show
   total_x = 0.0
   total_y = 0.0
-  each Position do |pos|
+  every Position do |pos|
     total_x += pos.x
     total_y += pos.y
   end
@@ -112,7 +112,7 @@ scale = 0.125
 3.times do |round|
   offset = scale * round
   2.times do |turn|
-    each Position do |pos|
+    every Position do |pos|
       pos.y += offset + turn if pos.x < 50.0 * (round + 1)
     end
   end

@@ -15,6 +15,6 @@ d.r = 200
 puts d
 spawn Paint
 spawn Paint(color: Color(0, 0, 0, 0))
-each Paint do |paint|
+every Paint do |paint|
   puts paint.color
 end

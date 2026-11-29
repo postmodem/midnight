@@ -11,11 +11,11 @@ component Bonus
 end
 
 gpu system rank
-  each Entity, Score do |me, score|
+  every Entity, Score do |me, score|
     score.points += 1
     top = me
     most = score.points
-    each Entity, Score do |other, theirs|
+    every Entity, Score do |other, theirs|
       if theirs.points >= most
         most = theirs.points + 1
         top = other
@@ -26,7 +26,7 @@ gpu system rank
 end
 
 system reward
-  each Score, Bonus do |score, bonus|
+  every Score, Bonus do |score, bonus|
     score.best[Score].points += bonus.amount
   end
 end

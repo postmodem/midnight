@@ -10,13 +10,13 @@ def give_up
 end
 
 system direct
-  each Health do |health|
+  every Health do |health|
     exit(2) if health.hp < 0
   end
 end
 
 system called
-  each Health do |health|
+  every Health do |health|
     give_up if health.hp < 0
   end
 end

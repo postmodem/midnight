@@ -6,7 +6,7 @@ component Offset
 end
 
 gpu system apply
-  each Offset do |offset|
+  every Offset do |offset|
     offset.step = offset.wanted
   end
 end

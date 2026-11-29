@@ -1315,7 +1315,7 @@ typedef struct MnGpuRun {
 
 typedef struct MnGpuBlock {
     const char *system; /* the system's name, for messages */
-    uint32_t each;      /* which `each` of the system, from 1 */
+    uint32_t every;     /* which `every` of the system, from 1 */
     uint32_t id;        /* unique in the program */
     MnQuery *outer;
     const MnGpuColumn *outer_columns; /* no component twice */

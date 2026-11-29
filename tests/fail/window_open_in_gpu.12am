@@ -10,7 +10,7 @@ component Spot
 end
 
 gpu system place
-  each Spot do |spot|
+  every Spot do |spot|
     Window.open("y", 10, 10)
     start
   end

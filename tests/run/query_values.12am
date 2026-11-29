@@ -53,14 +53,14 @@ resource Flags
 end
 
 system grow
-  each Dot do |dot|
+  every Dot do |dot|
     dot.id += 1000
   end
   Score.points += 10
 end
 
 system shed
-  each Entity, Dot do |e, dot|
+  every Entity, Dot do |e, dot|
     e.despawn if dot.id % 7 == 1
   end
 end

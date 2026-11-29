@@ -22,7 +22,7 @@ component Velocity
 end
 
 gpu system move
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     pos.x += vel.dx * Time.dt
     pos.y += vel.dy * Time.dt
   end
@@ -51,7 +51,7 @@ seconds = clock - start
 
 # Add up every x, which copies the positions back from GPU memory once.
 checksum = 0.0
-each Position do |pos|
+every Position do |pos|
   checksum += pos.x
 end
 

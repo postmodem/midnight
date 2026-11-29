@@ -8,7 +8,7 @@ end
 tag Frozen
 
 gpu system move
-  each Entity, Body do |e, body|
+  every Entity, Body do |e, body|
     next if e.has?(Frozen)
     body.x += 1
   end

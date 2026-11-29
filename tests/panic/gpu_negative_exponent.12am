@@ -7,7 +7,7 @@ component Growth
 end
 
 gpu system grow
-  each Growth do |growth|
+  every Growth do |growth|
     growth.value = growth.base ** growth.exponent
   end
 end

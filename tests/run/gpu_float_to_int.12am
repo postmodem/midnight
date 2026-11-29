@@ -12,7 +12,7 @@ component Number
 end
 
 gpu system convert
-  each Number do |number|
+  every Number do |number|
     number.truncated = number.x.to_i
     number.floored = number.x.floor
     number.raised = number.x.ceil
@@ -26,6 +26,6 @@ zero = 0.0
   spawn Number(x, 0, 0, 0, 0, false)
 end
 World.tick
-each Number do |number|
+every Number do |number|
   puts "#{number.truncated} #{number.floored} #{number.raised} #{number.rounded} #{number.nan}"
 end

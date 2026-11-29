@@ -25,21 +25,21 @@ component Heading
 end
 
 gpu system push
-  each Position, Force do |pos, force|
+  every Position, Force do |pos, force|
     force.fx = pos.x * 2.0
     force.fy = pos.y + 1.0
   end
-  each Lean do |lean|
+  every Lean do |lean|
     lean.a = 1.0
     lean.b = lean.a + 1.0
   end
-  each Heading do |heading|
+  every Heading do |heading|
     heading.a = 7.0
   end
 end
 
 system nudge
-  each Force, Lean, Heading do |force, lean, heading|
+  every Force, Lean, Heading do |force, lean, heading|
     force.fx += 1.0
     lean.b -= 1.0
     heading.b += force.fy

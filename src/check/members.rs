@@ -665,7 +665,7 @@ impl Checker<'_> {
             && !self.cx.gpu
         {
             self.err_label(
-                format!("`{method}` is not allowed inside an `each`"),
+                format!("`{method}` is not allowed inside an `every`"),
                 span,
                 "the loop holds the world's rows; call it after the `end`",
             );
@@ -1938,7 +1938,7 @@ impl Checker<'_> {
     /// The arguments of `World.count(…)` as a query: positional names are
     /// terms, and `with:` and `without:` take a name or a list of names.
     fn count_query(&mut self, args: &[ast::Arg], span: Span) -> Option<tir::Query> {
-        const LABEL: &str = "`World.count` takes the same terms and filters as `each`";
+        const LABEL: &str = "`World.count` takes the same terms and filters as `every`";
         let mut query = ast::Query {
             terms: Vec::new(),
             with: Vec::new(),

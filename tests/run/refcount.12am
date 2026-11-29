@@ -180,7 +180,7 @@ def deferred
   host = spawn Label("host", ["h"]), Host
   victim = spawn Label("victim", ["v1", "v2"])
   made: [Entity] = []
-  each Entity, Label, with: Host do |e, label|
+  every Entity, Label, with: Host do |e, label|
     kept = spawn(Label(label.text + " child", label.history + ["born"]))
     kept.add(Inventory([Note("gift", ["new"])]))
     made.push(kept)
@@ -207,7 +207,7 @@ end
 
 # leaving each early with a queued command and a live string
 def leave_early -> String
-  each Entity, Label do |e, label|
+  every Entity, Label do |e, label|
     e.add(Inventory([Note("early", ["exit"])]))
     name = label.text + "?"
     return name
@@ -217,7 +217,7 @@ end
 
 # events: read in the first tick, discarded unread afterwards
 system speak
-  each Label do |label|
+  every Label do |label|
     emit Said(label.text, label.history)
   end
 end

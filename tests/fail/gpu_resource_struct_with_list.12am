@@ -15,7 +15,7 @@ resource Config
 end
 
 gpu system follow
-  each Body do |body|
+  every Body do |body|
     body.x += Config.path.speed
   end
 end

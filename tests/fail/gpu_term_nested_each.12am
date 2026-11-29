@@ -10,8 +10,8 @@ component Mass
 end
 
 gpu system pull
-  each Body do |a|
-    each Body, Mass do |b, mass|
+  every Body do |a|
+    every Body, Mass do |b, mass|
       a.x += b.x * 0.001
     end
   end

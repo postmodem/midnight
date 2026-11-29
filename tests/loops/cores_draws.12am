@@ -8,19 +8,19 @@ component Dot
 end
 
 system show
-  each Dot do |dot|
+  every Dot do |dot|
     Draw.circle(dot.x, dot.y, 2, Color(255, 255, 255))
   end
 end
 
 system branch
-  each Dot do |dot|
+  every Dot do |dot|
     Draw.rect(dot.x, dot.y, 1, 1, Color(255, 0, 0)) if dot.x > dot.y
   end
 end
 
 system trail
-  each Dot do |dot|
+  every Dot do |dot|
     3.times do |i|
       Draw.line(dot.x, dot.y, dot.x - i, dot.y, 1, Color(0, 255, 0))
     end
@@ -28,8 +28,8 @@ system trail
 end
 
 system pairs
-  each Dot do |dot|
-    each Dot do |other|
+  every Dot do |dot|
+    every Dot do |other|
       Draw.line(dot.x, dot.y, other.x, other.y, 0.5, Color(0, 0, 255))
     end
   end
@@ -40,7 +40,7 @@ def spark(x: Float, y: Float)
 end
 
 system called
-  each Dot do |dot|
+  every Dot do |dot|
     spark(dot.x, dot.y)
   end
 end

@@ -15,14 +15,14 @@ component Velocity
 end
 
 gpu system move
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     pos.x += vel.dx * Time.dt
     pos.y += vel.dy * Time.dt
   end
 end
 
 system fence
-  each Position do |pos|
+  every Position do |pos|
     pos.x = 0.0 if pos.x > 1.0e30
   end
 end

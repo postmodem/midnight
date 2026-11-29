@@ -12,7 +12,7 @@ resource Config
 end
 
 gpu system scale
-  each Body do |body|
+  every Body do |body|
     body.x *= Config.scale
     body.n += Config.mask
   end

@@ -31,7 +31,7 @@ spawn_seconds = clock - start
 # so that the phases below jump around in memory instead of walking it in
 # order. None of this is timed.
 handles: [Entity] = []
-each Entity do |e|
+every Entity do |e|
   handles.push(e)
 end
 

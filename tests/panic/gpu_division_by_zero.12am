@@ -9,7 +9,7 @@ component Share
 end
 
 gpu system split
-  each Share do |share|
+  every Share do |share|
     share.each_gets = share.total / share.parts
   end
 end

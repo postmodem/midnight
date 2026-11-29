@@ -10,12 +10,12 @@ component Wall
 end
 
 gpu system collide
-  each Body do |a|
-    each Body do |b|
+  every Body do |a|
+    every Body do |b|
       a.x += b.x
     end
     a.x /= 2
-    each Wall do |wall|
+    every Wall do |wall|
       a.x = min(a.x, wall.x)
     end
   end

@@ -7,7 +7,7 @@ component Dot
 end
 
 gpu system paint
-  each Dot do |d|
+  every Dot do |d|
     if d.i % 3 != 0
       Draw.circle(d.i.to_f, 1.0, 1.0, Color(1, 2, 3))
     end

@@ -8,6 +8,6 @@ end
 
 tag Frozen
 
-each Position, withou: Frozen do |pos|
+every Position, withou: Frozen do |pos|
   puts pos.x
 end

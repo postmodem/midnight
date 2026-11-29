@@ -7,7 +7,7 @@ component Health
 end
 
 gpu system heal
-  each Health do |health|
+  every Health do |health|
     health.hp = min(health.hp + 1, health.max)
   end
 end

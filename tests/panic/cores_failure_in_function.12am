@@ -19,7 +19,7 @@ tag Rear
 # guard has a shield but one.
 def strongest_below(power: Int) -> Int
   best = 0
-  each Entity, with: Guard do |e|
+  every Entity, with: Guard do |e|
     strength = e[Shield].strength
     best = strength if strength < power && strength > best
   end
@@ -36,15 +36,15 @@ end
   spawn Unit(50 + i, 0), Rear
 end
 puts World.count(Unit)
-each Unit do |unit|
+every Unit do |unit|
   unit.strongest = strongest_below(unit.power)
 end
-each Unit do |unit|
+every Unit do |unit|
   print unit.strongest, " "
 end
 puts
 spawn Guard
-each Unit do |unit|
+every Unit do |unit|
   unit.strongest = strongest_below(unit.power + 1)
 end
 puts "not reached"

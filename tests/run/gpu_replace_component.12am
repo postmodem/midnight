@@ -16,7 +16,7 @@ def stamped(reading: Reading) -> Reading
 end
 
 gpu system renew
-  each Reading do |reading|
+  every Reading do |reading|
     if reading.value == 0
       reading = Reading((Math::PI * reading.scale).round, reading.scale)
     elsif reading.value == 1
@@ -32,7 +32,7 @@ spawn Reading(1, 100, 7)
 spawn Reading(2, 100, 7)
 2.times do
   World.tick
-  each Reading do |reading|
+  every Reading do |reading|
     puts reading
   end
 end

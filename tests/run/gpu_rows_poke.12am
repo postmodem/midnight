@@ -18,7 +18,7 @@ component Velocity
 end
 
 gpu system move
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     pos.x += vel.dx
     pos.y += vel.dy
   end
@@ -59,7 +59,7 @@ sum = 0
 end
 
 check = 0
-each Position, Velocity do |pos, vel|
+every Position, Velocity do |pos, vel|
   check = (check * 31 + pos.x * 1000 + pos.y + vel.dx * 7 + vel.dy) % 1000003
 end
 puts "checksum #{check}"

@@ -23,7 +23,7 @@ def settle(e: Entity, x: Float) -> Float
 end
 
 gpu system settle_all
-  each Entity, Body do |e, body|
+  every Entity, Body do |e, body|
     body.x = settle(e, body.x)
   end
 end

@@ -17,7 +17,7 @@ end
 LABEL = Label("body", 3)
 
 gpu system label
-  each Body do |body|
+  every Body do |body|
     body.x += LABEL.width
   end
 end

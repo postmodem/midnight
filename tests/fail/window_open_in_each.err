@@ -1,4 +1,4 @@
-error: `Window.open` is not allowed inside an `each`
+error: `Window.open` is not allowed inside an `every`
  --> tests/fail/window_open_in_each.12am:9:3
   |
 9 |   Window.open("x", seen.n, 10)

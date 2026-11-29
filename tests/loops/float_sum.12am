@@ -17,32 +17,32 @@ def drift_by(x: Float)
 end
 
 system plus
-  each Velocity do |vel|
+  every Velocity do |vel|
     Stats.drift += vel.dx
   end
 end
 
 system minus
-  each Velocity do |vel|
+  every Velocity do |vel|
     Stats.drift -= vel.dx
   end
 end
 
 system narrow
-  each Velocity do |vel|
+  every Velocity do |vel|
     Stats.narrow += vel.dx
   end
 end
 
 system variable
   total = 0.0
-  each Velocity do |vel|
+  every Velocity do |vel|
     total += vel.dx
   end
 end
 
 system called
-  each Velocity do |vel|
+  every Velocity do |vel|
     drift_by(vel.dx)
   end
 end

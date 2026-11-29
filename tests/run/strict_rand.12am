@@ -6,7 +6,7 @@ component Drop
 end
 
 strict gpu system scatter
-  each Drop do |d|
+  every Drop do |d|
     d.x = rand * 10.0 - 5.0
     d.n = rand(6) + 1
   end
@@ -17,6 +17,6 @@ srand(42)
   spawn Drop()
 end
 World.tick
-each Drop do |d|
+every Drop do |d|
   puts "#{d.x} #{d.n}"
 end

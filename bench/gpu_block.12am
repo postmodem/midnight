@@ -8,7 +8,7 @@ component A
 end
 
 gpu system work
-  each A do |a|
+  every A do |a|
     a.v += 1.0
   end
 end

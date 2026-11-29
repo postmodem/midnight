@@ -20,7 +20,7 @@ component Position
 end
 
 def report
-  each Position, Health do |pos, health|
+  every Position, Health do |pos, health|
     puts "#{pos} #{health} full=#{health.full?}"
   end
 end
@@ -30,7 +30,7 @@ report
 e[Health].hp = 100
 e[Position] = e[Position].shifted(1.5, 2)
 report
-each Position do |spot|
+every Position do |spot|
   spot = spot.shifted(1, 1)
 end
 puts e[Position]

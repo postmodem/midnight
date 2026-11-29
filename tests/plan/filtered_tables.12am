@@ -15,25 +15,25 @@ tag Hot
 tag Frozen
 
 gpu system bump
-  each P, with: Hot do |p|
+  every P, with: Hot do |p|
     p.x += 1
   end
 end
 
 system report_cold
-  each P, without: Hot do |p|
+  every P, without: Hot do |p|
     puts p.x
   end
 end
 
 system report_frozen
-  each P, with: Frozen do |p|
+  every P, with: Frozen do |p|
     puts p.x
   end
 end
 
 system heat
-  each Entity, with: Frozen do |e|
+  every Entity, with: Frozen do |e|
     e.add(Hot) if Time.tick == 2
   end
 end

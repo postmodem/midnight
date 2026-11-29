@@ -11,14 +11,14 @@ component Armor
 end
 
 system first
-  each Health do |health|
+  every Health do |health|
     break if health.hp > 100
     health.hp += 1
   end
 end
 
 system first_in_branch
-  each Health do |health|
+  every Health do |health|
     if health.hp > 100
       health.hp = 100
       break
@@ -27,7 +27,7 @@ system first_in_branch
 end
 
 system inner
-  each Health do |health|
+  every Health do |health|
     5.times do |i|
       break if health.hp > 100
       health.hp += i
@@ -36,8 +36,8 @@ system inner
 end
 
 system nested
-  each Health do |health|
-    each Armor do |armor|
+  every Health do |health|
+    every Armor do |armor|
       break if armor.points > 5
       health.hp += armor.points
     end

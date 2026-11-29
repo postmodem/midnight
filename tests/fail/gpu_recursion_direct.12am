@@ -11,7 +11,7 @@ def factorial(n: Int) -> Int
 end
 
 gpu system grow
-  each Body do |body|
+  every Body do |body|
     body.x += factorial(5)
   end
 end

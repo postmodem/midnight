@@ -12,7 +12,7 @@ component Moth
 end
 
 system show
-  each Moth do |m|
+  every Moth do |m|
     Draw.image(m.x, m.y, RUN[m.step % 4], 2, WHITE)
   end
 end

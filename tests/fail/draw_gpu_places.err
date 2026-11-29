@@ -15,7 +15,7 @@ error: a draw can't stand in a loop inside a GPU block
 19 |       Draw.line(spot.x, i, 0, 0, 1, Color(1, 1, 1))
    |       ^^^^^^^^^ draw from the block itself: each run makes a draw once at most
 
-error: a draw can't stand in the nested `each` of a GPU block
+error: a draw can't stand in the nested `every` of a GPU block
   --> tests/fail/draw_gpu_places.12am:22:7
    |
 22 |       Draw.rect(other.x, 0, 1, 1, Color(1, 1, 1))

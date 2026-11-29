@@ -78,7 +78,7 @@ component Packed
 end
 
 gpu system touch
-  each Packed do |p|
+  every Packed do |p|
     copy = p
     p = copy
   end
@@ -185,13 +185,13 @@ component Plain
 end
 
 gpu system heal
-  each Health, Armor do |health, armor|
+  every Health, Armor do |health, armor|
     health.hp = armor.rating
   end
 end
 
 system count
-  each Plain do |plain|
+  every Plain do |plain|
     plain.n += 1
   end
 end
@@ -276,13 +276,13 @@ def drift -> Float
 end
 
 gpu system first
-  each Point do |point|
+  every Point do |point|
     point.x += ROOT + drift + LIMIT
   end
 end
 
 gpu system second
-  each Entity, Point do |me, point|
+  every Entity, Point do |me, point|
     point.x += Wind.speed
     point.n += Wind.gusts if Wind.blowing && Wind.dir == Dir::South && me != Wind.leader
   end
@@ -394,7 +394,7 @@ component Cell
 end
 
 gpu system first
-  each Cell do |cell|
+  every Cell do |cell|
     cell.m = cell.n
     cell.n = cell.n % cell.m + 7 / cell.n
     cell.n = late(cell.n, 3) / 4
@@ -469,17 +469,17 @@ resource Seen
 end
 
 gpu system drift
-  each Body do |body|
+  every Body do |body|
     body.x += 1.0
   end
 end
 
 system report
-  each Body, Other do |body, other|
+  every Body, Other do |body, other|
     other.n += 1 if body.x > 0.0
     Seen.total += 1.0
   end
-  each Body do |body|
+  every Body do |body|
     body.x = 0.0
     Seen.total += 1.0
   end
@@ -500,8 +500,8 @@ fn an_independent_loop_lists_what_gpu_blocks_name() {
         "gpu_loop",
         "component Body\n  x: Float32\n  y: Float32\nend\n\n\
          component Other\n  n: Int\nend\n\n\
-         gpu system drift\n  each Body do |body|\n    body.x += 1.0\n  end\nend\n\n\
-         system settle\n  each Body, Other do |body, other|\n    body.y = 1.0 if other.n > 0\n  end\nend\n\n\
+         gpu system drift\n  every Body do |body|\n    body.x += 1.0\n  end\nend\n\n\
+         system settle\n  every Body, Other do |body, other|\n    body.y = 1.0 if other.n > 0\n  end\nend\n\n\
          spawn Body(1.0, 2.0), Other(0)\nWorld.tick\n",
     );
     let function = function_text(
@@ -558,9 +558,9 @@ fn a_block_has_a_weight_and_runs_the_rows_it_is_given() {
     let c = emit_c(
         "gpu_weight",
         "component Body\n  x: Float32\n  vx: Float32\nend\n\n\
-         gpu system pull\n  each Body do |a|\n    ax = 0.0\n    each Body do |b|\n      \
+         gpu system pull\n  every Body do |a|\n    ax = 0.0\n    every Body do |b|\n      \
          d = b.x - a.x\n      ax += d / (d * d + 1.0)\n    end\n    a.vx += ax * Time.dt\n  end\n  \
-         each Body do |a|\n    a.x += a.vx\n  end\nend\n\n\
+         every Body do |a|\n    a.x += a.vx\n  end\nend\n\n\
          spawn Body(1.0, 2.0)\nWorld.tick\n",
     );
     // Two loads, `+`, `*` and a store around the nested `each`; in it a
@@ -667,7 +667,7 @@ fn an_entity_component_says_what_it_does_with_the_row() {
     let c = emit_c(
         "gpu_rows",
         "component Body\n  x: Float32\n  y: Float32\nend\n\n\
-         gpu system drift\n  each Body do |body|\n    body.x += 1.0\n  end\nend\n\n\
+         gpu system drift\n  every Body do |body|\n    body.x += 1.0\n  end\nend\n\n\
          e = spawn Body(1.0, 2.0)\nWorld.tick\n\
          puts e[Body].x\ne[Body].y = 3.0\ne[Body].x += 1.0\ne[Body] = Body(4.0, 5.0)\n",
     );
@@ -691,10 +691,10 @@ fn a_gpu_system_submits_before_an_ordinary_system() {
     let c = emit_c(
         "gpu_submit",
         "component Body\n  x: Float32\nend\n\n\
-         gpu system a\n  each Body do |body|\n    body.x += 1.0\n  end\nend\n\n\
-         gpu system b\n  each Body do |body|\n    body.x += 2.0\n  end\n  each Body do |body|\n    body.x *= 2.0\n  end\nend\n\n\
-         system c\n  each Body do |body|\n    puts body.x\n  end\nend\n\n\
-         gpu system d\n  each Body do |body|\n    body.x -= 1.0\n  end\nend\n\n\
+         gpu system a\n  every Body do |body|\n    body.x += 1.0\n  end\nend\n\n\
+         gpu system b\n  every Body do |body|\n    body.x += 2.0\n  end\n  every Body do |body|\n    body.x *= 2.0\n  end\nend\n\n\
+         system c\n  every Body do |body|\n    puts body.x\n  end\nend\n\n\
+         gpu system d\n  every Body do |body|\n    body.x -= 1.0\n  end\nend\n\n\
          spawn Body(1.0)\nWorld.tick\n",
     );
     let a = function_text(&c, "static void S_a(void)");
@@ -723,10 +723,10 @@ fn a_loop_left_early_reports_what_it_wrote() {
     let c = emit_c(
         "gpu_early",
         "component Body\n  x: Float32\nend\n\n\
-         gpu system drift\n  each Body do |body|\n    body.x += 1.0\n  end\nend\n\n\
-         def first_big -> Float\n  each Body do |body|\n    body.x = 1.0\n    return body.x if body.x > 9.0\n  end\n  0.0\nend\n\n\
-         system cap\n  each Body do |body|\n    body.x = 2.0\n    break if body.x > 5.0\n  end\nend\n\n\
-         system nest\n  each Body do |body|\n    each Body do |other|\n      body.x += other.x\n    end\n  end\nend\n\n\
+         gpu system drift\n  every Body do |body|\n    body.x += 1.0\n  end\nend\n\n\
+         def first_big -> Float\n  every Body do |body|\n    body.x = 1.0\n    return body.x if body.x > 9.0\n  end\n  0.0\nend\n\n\
+         system cap\n  every Body do |body|\n    body.x = 2.0\n    break if body.x > 5.0\n  end\nend\n\n\
+         system nest\n  every Body do |body|\n    every Body do |other|\n      body.x += other.x\n    end\n  end\nend\n\n\
          puts first_big\n",
     );
     assert_seq(
@@ -771,7 +771,7 @@ fn a_loop_left_early_reports_what_it_wrote() {
 fn a_program_without_gpu_systems_is_unchanged() {
     let c = emit_c(
         "gpu_none",
-        "component Body\n  x: UInt8\nend\n\nsystem move\n  each Body do |body|\n    body.x += 1\n  end\nend\n\n\
+        "component Body\n  x: UInt8\nend\n\nsystem move\n  every Body do |body|\n    body.x += 1\n  end\nend\n\n\
          e = spawn Body(1)\nputs e[Body].x\n",
     );
     for absent in [
@@ -795,7 +795,7 @@ component Cell
 end
 
 gpu system guard
-  each Cell do |cell|
+  every Cell do |cell|
     cell.out = cell.n == 0 ? 0 : 60 / cell.n
     cell.out += 1 if cell.n != 0 && 60 / cell.n > 1
     cell.out += cell.n > 5 ? 2 : 3
@@ -880,13 +880,13 @@ component Cell
 end
 
 gpu system split
-  each Cell do |cell|
+  every Cell do |cell|
     cell.q = cell.n / H + cell.n % ODD + cell.n / (W / 8)
   end
 end
 
 gpu system by_none
-  each Cell do |cell|
+  every Cell do |cell|
     cell.q = cell.n / NONE
   end
 end
@@ -950,7 +950,7 @@ component Cell
 end
 
 gpu system step
-  each Cell do |cell|
+  every Cell do |cell|
     cell.x += 1.0
     cell.seen = cell.made
   end
@@ -1023,7 +1023,7 @@ component Cell
 end
 
 gpu system clamp
-  each Cell do |cell|
+  every Cell do |cell|
     cell.n = min(cell.n, Budget.limit + Budget.small + LIMITS.high + EDGE)
   end
 end
@@ -1059,9 +1059,9 @@ component Item
 end
 
 gpu system count
-  each Item do |me|
+  every Item do |me|
     seen = 0
-    each Item do |other|
+    every Item do |other|
       next if other.id == me.id
       seen += 1
     end
@@ -1070,8 +1070,8 @@ gpu system count
 end
 
 gpu system first
-  each Item do |me|
-    each Item do |other|
+  every Item do |me|
+    every Item do |other|
       me.seen = other.id
       break
     end
@@ -1108,79 +1108,79 @@ component C
 end
 
 gpu system fit_clamp
-  each C do |c|
+  every C do |c|
     c.i8 = (c.n * 3).clamp(-128, 127)
   end
 end
 
 gpu system check_clamp
-  each C do |c|
+  every C do |c|
     c.i8 = c.n.clamp(-128, 128)
   end
 end
 
 gpu system fit_mod
-  each C do |c|
+  every C do |c|
     c.u8 = c.n % 256
   end
 end
 
 gpu system check_mod
-  each C do |c|
+  every C do |c|
     c.u8 = c.n % 257
   end
 end
 
 gpu system fit_mod_negative_divisor
-  each C do |c|
+  every C do |c|
     c.i8 = c.n % -128
   end
 end
 
 gpu system check_mod_negative_divisor
-  each C do |c|
+  every C do |c|
     c.u8 = c.n % -2
   end
 end
 
 gpu system fit_div
-  each C do |c|
+  every C do |c|
     c.i8 = c.i16 / 300
   end
 end
 
 gpu system check_div
-  each C do |c|
+  every C do |c|
     c.i8 = c.i16 / 200
   end
 end
 
 gpu system fit_arithmetic
-  each C do |c|
+  every C do |c|
     c.i16 = c.i8 * 256 + c.u8
   end
 end
 
 gpu system check_arithmetic
-  each C do |c|
+  every C do |c|
     c.i16 = c.i8 * 256 + c.u8 + 1
   end
 end
 
 gpu system fit_compound
-  each C do |c|
+  every C do |c|
     c.u8 %= 7
   end
 end
 
 gpu system check_compound
-  each C do |c|
+  every C do |c|
     c.i8 %= 200
   end
 end
 
 gpu system fit_min_max_abs
-  each C do |c|
+  every C do |c|
     c.u8 = max(min(c.n, 255), 0)
     c.u16 = c.i16.abs
     c.i8 = -(c.n % LIMIT)
@@ -1188,38 +1188,38 @@ gpu system fit_min_max_abs
 end
 
 gpu system check_min
-  each C do |c|
+  every C do |c|
     c.u8 = min(c.n, 255)
   end
 end
 
 gpu system check_abs
-  each C do |c|
+  every C do |c|
     c.i16 = c.i16.abs
   end
 end
 
 gpu system fit_rand_and_if
-  each C do |c|
+  every C do |c|
     c.u8 = rand(256)
     c.i8 = c.n > 0 ? 127 : -128
   end
 end
 
 gpu system check_rand
-  each C do |c|
+  every C do |c|
     c.u8 = rand(257)
   end
 end
 
 gpu system check_if
-  each C do |c|
+  every C do |c|
     c.i8 = c.n > 0 ? 127 : c.u8
   end
 end
 
 gpu system check_local
-  each C do |c|
+  every C do |c|
     k = c.n % 10
     c.i8 = k
   end
@@ -1257,7 +1257,7 @@ def scale(v: Float) -> Float
 end
 
 strict gpu system exact
-  each Body do |b|
+  every Body do |b|
     b.y = b.x * b.y + 1.0 * 2.0
     b.below = b.x < b.y
     b.y = scale(b.y) / b.x
@@ -1265,7 +1265,7 @@ strict gpu system exact
 end
 
 gpu system loose
-  each Body do |b|
+  every Body do |b|
     b.x = scale(b.x) / b.y + 1.0 * 2.0
   end
 end
@@ -1351,7 +1351,7 @@ component Body
   x: Float32
 end
 strict gpu system exact
-  each Body do |b|
+  every Body do |b|
     b.x = Math.sqrt(b.x) / b.x
   end
 end
@@ -1452,7 +1452,7 @@ component Vel
   dy: Float32
 end
 gpu system reset
-  each Pos, Vel do |p, v|
+  every Pos, Vel do |p, v|
     p = Pos(v.dx, v.dy)
   end
 end
@@ -1473,7 +1473,7 @@ component Case
   r: Float32
 end
 gpu system eval
-  each Case do |c|
+  every Case do |c|
     c.r = c.a ** c.b
   end
 end
@@ -1485,7 +1485,7 @@ spawn Case(neg_zero, 3.0, 0.0)
 spawn Case(neg_zero, -3.0, 0.0)
 spawn Case(neg_zero, 2.0, 0.0)
 World.tick
-each Case do |c|
+every Case do |c|
   if c.r != c.r
     puts \"NaN\"
   elsif c.r == 0.0 && (1.0 / c.r) < 0.0
@@ -1511,7 +1511,7 @@ component Body
   x: Float32
 end
 strict gpu system exact
-  each Body do |b|
+  every Body do |b|
     b.y = Math.sin(b.x) + Math.cos(b.x) + Math.tan(b.x) + Math.atan2(b.y, b.x)
   end
 end

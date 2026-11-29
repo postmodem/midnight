@@ -13,7 +13,7 @@ component Velocity
 end
 
 gpu system move
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     pos.x += vel.dx * Time.dt
     pos.y += vel.dy * Time.dt
   end
@@ -29,7 +29,7 @@ Time.dt = 0.5
 end
 
 sum = 0.0
-each Position do |pos|
+every Position do |pos|
   sum += pos.x + pos.y
 end
 puts sum

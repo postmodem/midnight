@@ -9,7 +9,7 @@ component Body
 end
 
 gpu system clamp
-  each Body do |body|
+  every Body do |body|
     body.n = max(body.n, LOWEST)
     body.n = max(body.n, BELOW)
   end

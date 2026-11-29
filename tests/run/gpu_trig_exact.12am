@@ -18,7 +18,7 @@ def trig_combo(y: Float, x: Float) -> Float
 end
 
 gpu system eval
-  each Sample do |p|
+  every Sample do |p|
     p.s = Math.sin(p.x)
     p.c = Math.cos(p.x)
     p.t = Math.tan(p.x)
@@ -72,7 +72,7 @@ end
 
 World.tick
 
-each Sample do |p|
+every Sample do |p|
   s_txt = p.s.nan? ? "NaN" : (p.s == 0.0 && 1.0 / p.s < 0.0 ? "-0.0" : p.s.to_s)
   c_txt = p.c.nan? ? "NaN" : p.c.to_s
   t_txt = p.t.nan? ? "NaN" : (p.t == 0.0 && 1.0 / p.t < 0.0 ? "-0.0" : p.t.to_s)

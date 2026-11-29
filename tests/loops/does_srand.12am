@@ -10,19 +10,19 @@ def reseed(n: Int)
 end
 
 system seeded
-  each Health do |health|
+  every Health do |health|
     srand(health.hp)
   end
 end
 
 system from_clock
-  each Health do |health|
+  every Health do |health|
     srand if health.hp < 0
   end
 end
 
 system called
-  each Health do |health|
+  every Health do |health|
     reseed(health.hp)
   end
 end

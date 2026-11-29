@@ -6,7 +6,7 @@ component Health
 end
 
 gpu system heal
-  each Health do |health|
+  every Health do |health|
     health.hp += health.gain
   end
 end

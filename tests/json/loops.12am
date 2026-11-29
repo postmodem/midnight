@@ -19,7 +19,7 @@ struct Vec2
 
   def total -> Float
     t = 0.0
-    each Health do |h|
+    every Health do |h|
       t += 1.0
     end
     t
@@ -27,25 +27,25 @@ struct Vec2
 end
 
 def heal
-  each Health, with: Visible do |h|
+  every Health, with: Visible do |h|
     h.hp += 1
   end
 end
 
 gpu system move
-  each Position, without: [Frozen, Visible] do |pos|
+  every Position, without: [Frozen, Visible] do |pos|
     pos.x += 1.0
   end
 end
 
 strict gpu system settle
-  each Position do |pos|
+  every Position do |pos|
     pos.y = pos.y * 0.5
   end
 end
 
 system report
-  each Entity, Health do |e, h|
+  every Entity, Health do |e, h|
     puts "#{e} #{h.hp}"
   end
 end
@@ -53,7 +53,7 @@ end
 spawn Position(0.0, 0.0), Health(3)
 heal
 puts Vec2(1.0, 2.0).total
-each Entity, Position, with: Visible, without: Frozen do |e, p|
+every Entity, Position, with: Visible, without: Frozen do |e, p|
   p.x = rand
 end
 World.tick

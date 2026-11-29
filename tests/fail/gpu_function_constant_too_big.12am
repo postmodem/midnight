@@ -12,7 +12,7 @@ def capped(n: Int) -> Int
 end
 
 gpu system cap
-  each Body do |body|
+  every Body do |body|
     body.n = capped(body.n)
   end
 end

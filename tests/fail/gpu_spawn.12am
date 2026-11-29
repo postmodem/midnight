@@ -6,7 +6,7 @@ component Body
 end
 
 gpu system split
-  each Body do |body|
+  every Body do |body|
     if body.x > 100
       spawn Body(0)
     end

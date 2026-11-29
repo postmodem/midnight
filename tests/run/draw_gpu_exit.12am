@@ -6,7 +6,7 @@ component Dot
 end
 
 gpu system show
-  each Dot do |d|
+  every Dot do |d|
     Draw.circle(d.x + Time.tick * 50, 10, 3, Color(255, 255, 255))
   end
 end

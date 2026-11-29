@@ -20,7 +20,7 @@ def newer(cell: Cell) -> Cell
 end
 
 gpu system mark
-  each Body do |body|
+  every Body do |body|
     body.n = newer(Config.cell).age
     body.n += newer(Config.cell).mask
   end

@@ -8,6 +8,6 @@ end
 
 tag Player
 
-each with: Player do
+every with: Player do
   puts "player"
 end

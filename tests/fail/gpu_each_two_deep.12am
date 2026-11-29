@@ -6,9 +6,9 @@ component Body
 end
 
 gpu system triples
-  each Body do |a|
-    each Body do |b|
-      each Body do |c|
+  every Body do |a|
+    every Body do |b|
+      every Body do |c|
         a.x += b.x * c.x
       end
     end

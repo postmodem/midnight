@@ -37,7 +37,7 @@ end
 # A random fighter from a team, or `Entity.none` if the team is empty.
 def anyone_from(team: Team) -> Entity
   members: [Entity] = []
-  each Entity, Fighter do |e, fighter|
+  every Entity, Fighter do |e, fighter|
     members.push(e) if fighter.team == team
   end
   return Entity.none if members.empty?
@@ -46,7 +46,7 @@ end
 
 def standing(team: Team) -> Int
   count = 0
-  each Fighter do |fighter|
+  every Fighter do |fighter|
     count += 1 if fighter.team == team
   end
   count
@@ -54,7 +54,7 @@ end
 
 def total_hp(team: Team) -> Int
   total = 0
-  each Fighter, Health do |fighter, health|
+  every Fighter, Health do |fighter, health|
     total += health.hp if fighter.team == team
   end
   total
@@ -73,7 +73,7 @@ end
 # the start of the round gets to swing. `anyone_from` runs a query of its
 # own inside this one.
 system attack
-  each Entity, Fighter do |e, fighter|
+  every Entity, Fighter do |e, fighter|
     target = anyone_from(rival(fighter.team))
     next unless target.alive?
     emit Hit(e, target, fighter.power + rand(4))
@@ -107,7 +107,7 @@ end
 # Remove the fallen. Inside `each` a despawn is queued: the entity keeps its
 # components for the rest of the block and is gone when the loop ends.
 system reap
-  each Entity, Fighter, with: Down do |e, fighter|
+  every Entity, Fighter, with: Down do |e, fighter|
     e.despawn
     puts "  #{fighter.name} leaves the field for #{fighter.team}"
   end
@@ -147,7 +147,7 @@ blues.each do |name|
 end
 
 puts "The teams"
-each Fighter, Health do |fighter, health|
+every Fighter, Health do |fighter, health|
   who = "#{fighter.name} (#{fighter.team})"
   puts "  #{who}: power #{fighter.power}, #{health.hp} hp"
 end
@@ -155,6 +155,6 @@ end
 World.run
 
 puts "Left standing after #{Time.tick} rounds: #{World.count(Fighter)}"
-each Fighter, Health do |fighter, health|
+every Fighter, Health do |fighter, health|
   puts "  #{fighter.name} (#{fighter.team}) with #{health.hp} hp"
 end

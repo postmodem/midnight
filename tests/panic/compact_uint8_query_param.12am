@@ -10,6 +10,6 @@ resource Damage
 end
 
 spawn Health
-each Health do |health|
+every Health do |health|
   health.hp -= Damage.amount
 end

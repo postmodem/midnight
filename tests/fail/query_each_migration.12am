@@ -1,0 +1,10 @@
+# expect: statement-form `each` query directs the author to `every`
+# at: line 8, `each`
+
+component Pos
+  x: Int
+end
+
+each Pos do |p|
+  puts p.x
+end

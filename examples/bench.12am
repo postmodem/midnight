@@ -20,7 +20,7 @@ end
 
 # The loop being measured: a pass over the Position and Velocity arrays.
 system move
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     pos.x += vel.dx * Time.dt
     pos.y += vel.dy * Time.dt
   end
@@ -44,7 +44,7 @@ seconds = clock - start
 # Add up every x so that the result of the work is used and can be compared
 # with the baseline's.
 checksum = 0.0
-each Position do |pos|
+every Position do |pos|
   checksum += pos.x
 end
 

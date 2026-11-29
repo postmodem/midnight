@@ -19,7 +19,7 @@ tag Late
 tag Paired
 
 system pair_up
-  each Entity, Unit do |e, unit|
+  every Entity, Unit do |e, unit|
     kind = unit.id % 4
     if kind == 0
       e.despawn
@@ -38,11 +38,11 @@ end
 
 def show
   order = 0
-  each Unit do |unit|
+  every Unit do |unit|
     order = (order * 31 + unit.id) % 1000000007
   end
   marks = 0
-  each Mark do |mark|
+  every Mark do |mark|
     marks = (marks * 31 + mark.by) % 1000000007
   end
   print World.count, " ", World.count(Mark), " ", World.count(Unit, with: Paired), " "
@@ -75,6 +75,6 @@ show
   again = spawn Unit(5, fresh)
   puts "#{fresh} #{again}"
 end
-each Entity, Unit, Mark, with: Late do |e, unit, mark|
+every Entity, Unit, Mark, with: Late do |e, unit, mark|
   puts "#{e} #{unit.id} #{mark.by}" if unit.id % 97 == 5
 end

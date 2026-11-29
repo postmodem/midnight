@@ -5,6 +5,6 @@ resource Score
   points: Int = 0
 end
 
-each Score do |score|
+every Score do |score|
   puts 1
 end

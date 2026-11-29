@@ -15,7 +15,7 @@ resource Config
 end
 
 gpu system mark
-  each Body do |body|
+  every Body do |body|
     cell = Config.cell
     cell.age = body.n
     cell.mask = body.n

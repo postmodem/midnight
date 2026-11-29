@@ -393,7 +393,7 @@ impl Dump<'_> {
                 self.expr(list),
                 self.block(body)
             ),
-            StmtKind::Each {
+            StmtKind::Every {
                 query,
                 params,
                 body,
@@ -401,7 +401,7 @@ impl Dump<'_> {
             } => {
                 let params: Vec<&str> = params.iter().map(|id| self.local(*id)).collect();
                 format!(
-                    "each ({}) |{}| {}",
+                    "every ({}) |{}| {}",
                     self.query(query),
                     params.join(", "),
                     self.block(body)

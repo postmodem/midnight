@@ -8,6 +8,6 @@ end
 
 pos = Position(1, 2)
 spawn pos
-each Position do |pos|
+every Position do |pos|
   puts pos.x
 end

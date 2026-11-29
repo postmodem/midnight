@@ -16,21 +16,21 @@ def reset
 end
 
 system after
-  each Health do |health|
+  every Health do |health|
     Stats.total += health.hp
     Stats.total = 0 if health.hp < 0
   end
 end
 
 system before
-  each Health do |health|
+  every Health do |health|
     Stats.total = 0 if health.hp < 0
     Stats.total += health.hp
   end
 end
 
 system called
-  each Health do |health|
+  every Health do |health|
     Stats.total += health.hp
     reset if health.hp < 0
   end
@@ -38,7 +38,7 @@ end
 
 system variable
   count = 0
-  each Health do |health|
+  every Health do |health|
     count += 1
     count = 0 if health.hp < 0
   end

@@ -28,7 +28,7 @@ component Wide
 end
 
 gpu system split
-  each Cell do |cell|
+  every Cell do |cell|
     cell.by_rows = cell.n / ROWS
     cell.mod_odd = cell.n % ODD
     cell.down = cell.n / DOWN + cell.n % DOWN
@@ -38,7 +38,7 @@ gpu system split
 end
 
 system split_wide
-  each Wide do |wide|
+  every Wide do |wide|
     wide.by_rows = wide.n / ROWS
     wide.mod_odd = wide.n % ODD
     wide.down = wide.n / DOWN + wide.n % DOWN
@@ -53,9 +53,9 @@ end
 end
 World.tick
 puts ROWS, ODD, DOWN, HUGE
-each Cell do |cell|
+every Cell do |cell|
   puts cell
 end
-each Wide do |wide|
+every Wide do |wide|
   puts wide
 end

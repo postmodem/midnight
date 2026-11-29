@@ -83,7 +83,7 @@ system drop
 end
 
 system fall
-  each Entity, Star do |e, star|
+  every Entity, Star do |e, star|
     star.y += 3
     if star.y >= GROUND
       if star.x >= Basket.x && star.x <= Basket.x + WIDTH
@@ -100,7 +100,7 @@ system show
   k = zoom
   field_rect(0, 0, FIELD_W, FIELD_H, Color(16, 16, 32))
   field_rect(0, GROUND + 6, FIELD_W, FIELD_H - GROUND - 6, Color(40, 40, 60))
-  each Star do |star|
+  every Star do |star|
     Draw.circle(left + star.x * k, top + star.y * k, 5 * k, Color(255, 220, 80))
   end
   field_rect(Basket.x, GROUND, WIDTH, 6, Color(120, 200, 255))

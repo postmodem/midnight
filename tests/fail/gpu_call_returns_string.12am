@@ -10,7 +10,7 @@ def describe(x: Float) -> String
 end
 
 gpu system label
-  each Body do |body|
+  every Body do |body|
     text = describe(body.x)
   end
 end

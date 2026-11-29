@@ -1,0 +1,46 @@
+# `each` is a normal identifier (variable, parameter, function, system) alongside
+# `.each` for lists and `every` for ECS queries.
+
+component Pos
+  x: Int
+end
+
+def each(n: Int) -> Int
+  n * 2
+end
+
+system step
+  every Pos do |p|
+    p.x += each(3)
+  end
+end
+
+spawn Pos(1)
+spawn Pos(10)
+World.tick
+
+xs = [10, 20, 30]
+sum = 0
+xs.each do |x|
+  sum += x
+end
+puts sum
+
+each_val = 5
+puts each(each_val)
+
+every Pos do |p|
+  puts p.x
+end
+
+# `each` as a local variable name shadowing the function inside a function.
+def local_each -> Int
+  each = [1, 2, 3]
+  total = 0
+  each.each do |n|
+    total += n
+  end
+  total
+end
+
+puts local_each

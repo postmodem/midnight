@@ -11,7 +11,7 @@ struct Label
 end
 
 gpu system label
-  each Body do |body|
+  every Body do |body|
     label = Label("body", 1)
     body.x += label.size
   end

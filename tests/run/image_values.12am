@@ -31,7 +31,7 @@ def swap_pic(a: Image, b: Image, pick_first: Bool) -> Image
 end
 
 system step
-  each Sprite do |s|
+  every Sprite do |s|
     s.pic = s.pic.flip_x
   end
   Art.hero = WALK[6].flip_y

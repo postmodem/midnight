@@ -15,7 +15,7 @@ tag Spare
 tag Worn
 
 system adjust
-  each Gauge do |gauge|
+  every Gauge do |gauge|
     gauge.reading = gauge.value
     gauge.value = 1000 / gauge.scale
   end

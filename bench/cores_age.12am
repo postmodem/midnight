@@ -18,7 +18,7 @@ resource Stats
 end
 
 system age
-  each Entity, Life do |e, life|
+  every Entity, Life do |e, life|
     life.left -= Time.dt
     if life.left <= 0.0
       Stats.expired += 1
@@ -45,7 +45,7 @@ end
 seconds = clock - start
 
 left = 0.0
-each Life do |life|
+every Life do |life|
   left += life.left
 end
 

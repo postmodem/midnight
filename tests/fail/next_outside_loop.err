@@ -2,4 +2,4 @@ error: `next` outside a loop
  --> tests/fail/next_outside_loop.12am:5:1
   |
 5 | next if x > 0
-  | ^^^^ it belongs in `while`, `until`, `loop`, `each`, `on` or a `do` block
+  | ^^^^ it belongs in `while`, `until`, `loop`, `every`, `on` or a `do` block

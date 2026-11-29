@@ -66,7 +66,7 @@ impl Plan {
                 let Node::Stmt(stmt) = node else {
                     return;
                 };
-                let StmtKind::Each { query, .. } = &stmt.kind else {
+                let StmtKind::Every { query, .. } = &stmt.kind else {
                     return;
                 };
                 for term in &query.terms {
@@ -387,7 +387,7 @@ mod tests {
                 }],
                 block: Block {
                     stmts: vec![Stmt {
-                        kind: StmtKind::Each {
+                        kind: StmtKind::Every {
                             query: Query {
                                 id: QueryId(0),
                                 terms: vec![Term::Component {
@@ -617,7 +617,7 @@ mod tests {
                 }],
                 block: Block {
                     stmts: vec![Stmt {
-                        kind: StmtKind::Each {
+                        kind: StmtKind::Every {
                             query: Query {
                                 id: QueryId(0),
                                 terms: vec![Term::Component {
@@ -730,7 +730,7 @@ mod tests {
                 }],
                 block: Block {
                     stmts: vec![Stmt {
-                        kind: StmtKind::Each {
+                        kind: StmtKind::Every {
                             query: Query {
                                 id: QueryId(0),
                                 terms: vec![Term::Component {
@@ -947,7 +947,7 @@ mod tests {
                 }],
                 block: Block {
                     stmts: vec![Stmt {
-                        kind: StmtKind::Each {
+                        kind: StmtKind::Every {
                             query: Query {
                                 id: QueryId(0),
                                 terms: vec![Term::Component {
@@ -1053,7 +1053,7 @@ mod tests {
                 }],
                 block: Block {
                     stmts: vec![Stmt {
-                        kind: StmtKind::Each {
+                        kind: StmtKind::Every {
                             query: Query {
                                 id: QueryId(0),
                                 terms: vec![Term::Component {

@@ -8,17 +8,17 @@ component Acc
 end
 
 gpu system three_steps
-  each Acc do |acc|
+  every Acc do |acc|
     acc.v += 1
   end
-  each Acc do |acc|
+  every Acc do |acc|
     total = 0
-    each Acc do |other|
+    every Acc do |other|
       total += other.v
     end
     acc.sum = total
   end
-  each Acc do |acc|
+  every Acc do |acc|
     acc.twice = acc.sum * 2
   end
 end
@@ -27,6 +27,6 @@ spawn Acc(1, 0, 0)
 spawn Acc(2, 0, 0)
 spawn Acc(3, 0, 0)
 World.tick
-each Acc do |acc|
+every Acc do |acc|
   puts acc
 end

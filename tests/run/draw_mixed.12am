@@ -13,7 +13,7 @@ system under
 end
 
 gpu system bodies
-  each Body do |body|
+  every Body do |body|
     Draw.circle(body.x, body.y, body.size, Color(0, 200, 0))
     Draw.triangle(body.x, body.y, body.x + body.size, body.y + body.size, body.x - body.size, body.y + body.size, Color(0, 0, 200, 160))
   end

@@ -6,7 +6,7 @@ component Body
 end
 
 gpu system reap
-  each Entity, Body do |e, body|
+  every Entity, Body do |e, body|
     e.despawn if body.x < 0
   end
 end

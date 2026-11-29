@@ -1,0 +1,5 @@
+error: queries are written with `every`, not `each`
+ --> tests/fail/query_each_migration.12am:8:1
+  |
+8 | each Pos do |p|
+  | ^^^^ write `every …`; `.each` is for lists

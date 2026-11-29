@@ -237,12 +237,12 @@ fn stmt(s: &Stmt) -> String {
             format!("{word} {} {}", expr(cond), block(body))
         }
         StmtKind::Loop { body } => format!("loop {}", block(body)),
-        StmtKind::Each {
+        StmtKind::Every {
             query,
             params,
             body,
         } => {
-            let mut out = format!("each {}", names(&query.terms));
+            let mut out = format!("every {}", names(&query.terms));
             if !query.with.is_empty() {
                 out.push_str(&format!(" with [{}]", names(&query.with)));
             }
@@ -723,32 +723,41 @@ fn while_until_and_loop() {
 }
 
 #[test]
-fn each_and_on() {
+fn every_and_on() {
     assert_dumps(&[
         (
-            "each Position, Velocity do |pos, vel|\n  pos.x += vel.dx\nend",
-            "each Position, Velocity |pos, vel| { pos.x += vel.dx }",
+            "every Position, Velocity do |pos, vel|\n  pos.x += vel.dx\nend",
+            "every Position, Velocity |pos, vel| { pos.x += vel.dx }",
         ),
         (
-            "each Entity, Health, with: Player, without: [Dead, Frozen] do |e, health|\n  puts e\nend",
-            "each Entity, Health with [Player] without [Dead, Frozen] |e, health| { puts e }",
+            "every Entity, Health, with: Player, without: [Dead, Frozen] do |e, health|\n  puts e\nend",
+            "every Entity, Health with [Player] without [Dead, Frozen] |e, health| { puts e }",
         ),
         (
-            "each A, with: B, with: [C],\n  without: D do |a|\nend",
-            "each A with [B, C] without [D] |a| {}",
+            "every A, with: B, with: [C],\n  without: D do |a|\nend",
+            "every A with [B, C] without [D] |a| {}",
         ),
         (
-            "each Entity do |e| e.despawn end",
-            "each Entity |e| { e.despawn }",
+            "every Entity do |e| e.despawn end",
+            "every Entity |e| { e.despawn }",
         ),
-        ("each A do\nend", "each A || {}"),
+        ("every A do\nend", "every A || {}"),
         (
             "on Hit do |hit|\n  hit.target[Health].hp -= hit.damage\nend",
             "on Hit |hit| { hit.target[Health].hp -= hit.damage }",
         ),
         (
-            "each A do |a|\n  each B do |b|\n    next\n  end\nend",
-            "each A |a| { each B |b| { next } }",
+            "every A do |a|\n  every B do |b|\n    next\n  end\nend",
+            "every A |a| { every B |b| { next } }",
+        ),
+        ("each = 1", "each = 1"),
+        ("each: Int = 1", "each: Int = 1"),
+        ("each + 1", "(each + 1)"),
+        ("each(1)", "each(1)"),
+        ("each if ok", "if ok { each }"),
+        (
+            "each.each do |x|\n  puts x\nend",
+            "each.each do |x| { puts x }",
         ),
     ]);
 }
@@ -939,8 +948,8 @@ fn functions_and_systems() {
         ("def ready?\n  true\nend", "def ready?() { true }"),
         ("def save!(n: Int)\nend", "def save!(n: Int) {}"),
         (
-            "system move\n  each Position do |pos|\n    pos.x += 1\n  end\nend",
-            "system move { each Position |pos| { pos.x += 1 } }",
+            "system move\n  every Position do |pos|\n    pos.x += 1\n  end\nend",
+            "system move { every Position |pos| { pos.x += 1 } }",
         ),
         ("system idle\nend", "system idle {}"),
         ("gpu system idle\nend", "gpu system idle {}"),
@@ -1092,11 +1101,11 @@ fn block_and_query_spans() {
     assert_eq!(marked(text, block.params[0].span), "i");
     assert_eq!(marked(text, block.body.span), "puts i");
 
-    let text = "each A, B, with: C, without: [D, E] do |a, b|\nend";
+    let text = "every A, B, with: C, without: [D, E] do |a, b|\nend";
     let stmt = first_stmt(text);
     assert_eq!(marked(text, stmt.span), text);
-    let StmtKind::Each { query, params, .. } = stmt.kind else {
-        panic!("not an each");
+    let StmtKind::Every { query, params, .. } = stmt.kind else {
+        panic!("not an every");
     };
     assert_eq!(marked(text, query.span), "A, B, with: C, without: [D, E]");
     assert_eq!(marked(text, query.terms[1].span), "B");
@@ -1176,9 +1185,9 @@ fn the_first_program_in_the_reference() {
             "component Position { x: Float; y: Float }",
             "component Velocity { dx: Float; dy: Float }",
             "tag Frozen",
-            "system move { each Position, Velocity without [Frozen] |pos, vel| \
+            "system move { every Position, Velocity without [Frozen] |pos, vel| \
              { pos.x += (vel.dx * Time.dt); pos.y += (vel.dy * Time.dt) } }",
-            "system report { each Entity, Position |e, pos| \
+            "system report { every Entity, Position |e, pos| \
              { puts \"#{e} is at (#{pos.x}, #{pos.y})\" } }",
             "spawn(Position(0, 0), Velocity(1, 2))",
             "spawn(Position(5, 5), Velocity(-1, 0), Frozen)",
@@ -1346,7 +1355,7 @@ fn a_block_that_is_never_closed_points_at_its_opener() {
         ("until x\n", "until"),
         ("case x\nwhen 1\n  puts 1\n", "case"),
         ("loop do\n  break\n", "do"),
-        ("each A do |a|\n  puts a\n", "do"),
+        ("every A do |a|\n  puts a\n", "do"),
         ("on Hit do |hit|\n", "do"),
         ("3.times do\n  puts 1\n", "do"),
         ("def f\n  1\n", "def"),
@@ -1385,7 +1394,7 @@ fn a_block_that_is_never_closed_points_at_its_opener() {
 #[test]
 fn a_misaligned_end_finds_the_block_that_is_never_closed() {
     // The `if` has no `end`; the two that follow close it and the `do`.
-    let text = "system s\n  each A do |a|\n    if a.x\n      foo\n  end\nend\n";
+    let text = "system s\n  every A do |a|\n    if a.x\n      foo\n  end\nend\n";
     assert_error(
         text,
         "this `if` is never closed",
@@ -1394,7 +1403,7 @@ fn a_misaligned_end_finds_the_block_that_is_never_closed() {
     );
 
     // The same, noticed at the next declaration instead of the end of file.
-    let text = "system s\n  each A do |a|\n    if a.x\n      foo\n  end\nend\n\nsystem t\nend\n";
+    let text = "system s\n  every A do |a|\n    if a.x\n      foo\n  end\nend\n\nsystem t\nend\n";
     assert_error(
         text,
         "this `if` is never closed",
@@ -1402,7 +1411,7 @@ fn a_misaligned_end_finds_the_block_that_is_never_closed() {
         "expected a matching `end`",
     );
 
-    let text = "system s\n  each A do |a|\n    if a.x\n      foo\n    end\nend\n";
+    let text = "system s\n  every A do |a|\n    if a.x\n      foo\n    end\nend\n";
     assert_error(
         text,
         "this `do` is never closed",
@@ -1780,7 +1789,9 @@ fn keywords_as_names() {
         ("tag = \"boss\"", "tag"),
         ("end = 5", "end"),
         ("loop += 1", "loop"),
-        ("each: Int = 1", "each"),
+        ("every = 1", "every"),
+        ("every: Int = 1", "every"),
+        ("def every\nend", "every"),
         ("def f\n  on = true\nend", "on"),
         ("def f(event: Int)\nend", "event"),
         ("def end\nend", "end"),
@@ -1788,7 +1799,7 @@ fn keywords_as_names() {
         ("struct A\n  tag: Int\nend", "tag"),
         ("struct A\n  end: Int\nend", "end"),
         ("3.times do |on|\nend", "on"),
-        ("system each\nend", "each"),
+        ("system every\nend", "every"),
     ] {
         let error = error(text);
         assert_eq!(
@@ -1908,35 +1919,54 @@ fn spawn_and_command_errors() {
 #[test]
 fn query_errors() {
     assert_error(
-        "each with: A do |a|\nend",
+        "every with: A do |a|\nend",
         "a query needs at least one term",
         "with: A",
         "name a component or `Entity` before the filters",
     );
     assert_error(
-        "each A, with: B, C do |a|\nend",
+        "every A, with: B, C do |a|\nend",
         "query terms come before the filters",
         "C",
         "move this before `with:` and `without:`",
     );
     assert_error(
-        "each A, wit: B do |a|\nend",
+        "every A, wit: B do |a|\nend",
         "unknown query filter `wit`",
         "wit",
         "expected `with:` or `without:`",
     );
     assert_error(
-        "each a do |x|\nend",
+        "every a do |x|\nend",
         "unexpected `a`",
         "a",
         "expected a component or `Entity`, which begins with an uppercase letter",
     );
-    assert_error("each A |a|\nend", "unexpected `|`", "|", "expected `do`");
+    assert_error("every A |a|\nend", "unexpected `|`", "|", "expected `do`");
     assert_error(
-        "each A, with: [B do |a|\nend",
+        "every A, with: [B do |a|\nend",
         "unexpected `do`",
         "do",
         "expected `,` or `]`",
+    );
+    for text in [
+        "each Position, Velocity do |p, v|\nend",
+        "each with: Alive do |e|\nend",
+        "each without: Frozen do |e|\nend",
+        "each do |e|\nend",
+    ] {
+        assert_error(
+            text,
+            "queries are written with `every`, not `each`",
+            "each",
+            "write `every …`; `.each` is for lists",
+        );
+    }
+    assert_error(
+        "x = every Pos do |p|\nend",
+        "unexpected `every`",
+        "every",
+        "expected an expression, and `every` is a statement",
     );
     assert_error(
         "on hit do |h|\nend",

@@ -23,10 +23,10 @@ end
 6.times do |i|
   spawn Level(i)
 end
-each Level do |level|
+every Level do |level|
   level.n += 1
 end
-each Level do |level|
+every Level do |level|
   level.n = step(level.n)
 end
 puts Seen.ticks

@@ -32,16 +32,16 @@ tag Hot
 tag Cold
 
 gpu system move
-  each Pos, Vel do |pos, vel|
+  every Pos, Vel do |pos, vel|
     pos.x += vel.dx
     pos.y += vel.dy
   end
 end
 
 gpu system spread
-  each Vel do |vel|
+  every Vel do |vel|
     s = 0
-    each Vel do |o|
+    every Vel do |o|
       s += o.dx
     end
     vel.dy = (vel.dy + s) % 17 - 8
@@ -49,12 +49,12 @@ gpu system spread
 end
 
 gpu system gather
-  each Entity, Pos, Acc do |me, pos, acc|
+  every Entity, Pos, Acc do |me, pos, acc|
     count = 0
     total = 0
     best = Entity.none
     best_d = 2147483647
-    each Entity, Pos, Small do |other, theirs, small|
+    every Entity, Pos, Small do |other, theirs, small|
       d = (theirs.x - pos.x).abs + (theirs.y - pos.y).abs
       if d < 50
         count += 1
@@ -73,13 +73,13 @@ gpu system gather
 end
 
 system steer
-  each Vel, Acc do |vel, acc|
+  every Vel, Acc do |vel, acc|
     vel.dx = (vel.dx + acc.near) % 5 - 2
   end
 end
 
 system reap
-  each Entity, Acc do |e, acc|
+  every Entity, Acc do |e, acc|
     e.despawn if acc.roll < 30
   end
 end
@@ -91,16 +91,16 @@ end
 24.times do |t|
   World.tick
   pos_sum = 0
-  each Pos do |pos|
+  every Pos do |pos|
     pos_sum = (pos_sum * 31 + pos.x * 1000 + pos.y) % 1000003
   end
   vel_sum = 0
-  each Vel do |vel|
+  every Vel do |vel|
     vel_sum = (vel_sum * 31 + vel.dx * 1000 + vel.dy) % 1000003
   end
   acc_sum = 0
   who = 0
-  each Entity, Acc do |e, acc|
+  every Entity, Acc do |e, acc|
     acc_sum = (acc_sum * 31 + acc.near * 1000000 + acc.sum * 1000 + acc.roll) % 1000003
     if acc.who.alive? && acc.who.has?(Pos)
       near = acc.who[Pos]
@@ -121,17 +121,17 @@ end
       end
     end
   elsif phase == 1
-    each Entity, Pos do |e, pos|
+    every Entity, Pos do |e, pos|
       e.despawn if (pos.x + pos.y + t) % 5 == 0
     end
   elsif phase == 2
-    each Entity, Pos do |e, pos|
+    every Entity, Pos do |e, pos|
       e.add(Hot) if pos.x % 3 == 0
       e.add(Cold) if pos.y % 4 == 0
       e.add(Small(9, -9, 99)) if pos.x % 7 == 3
     end
   else
-    each Entity, Pos do |e, pos|
+    every Entity, Pos do |e, pos|
       e.remove(Hot)
       e.remove(Small) if pos.y % 6 == 1
       e.remove(Acc) if pos.x % 11 == 2

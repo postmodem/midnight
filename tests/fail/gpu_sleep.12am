@@ -6,7 +6,7 @@ component Body
 end
 
 gpu system drift
-  each Body do |body|
+  every Body do |body|
     sleep(0.1)
     body.x += 1
   end

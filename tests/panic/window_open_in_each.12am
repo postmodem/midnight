@@ -10,6 +10,6 @@ def start(n: Int)
 end
 
 spawn Level(10)
-each Level do |level|
+every Level do |level|
   start(level.n)
 end

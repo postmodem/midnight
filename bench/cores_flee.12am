@@ -23,8 +23,8 @@ tag Prey
 tag Hunter
 
 system flee
-  each Position, Velocity, with: Prey do |pos, vel|
-    each Position, with: Hunter do |hunter|
+  every Position, Velocity, with: Prey do |pos, vel|
+    every Position, with: Hunter do |hunter|
       vel.dx += (pos.x - hunter.x) * 0.01
       vel.dy += (pos.y - hunter.y) * 0.01
     end
@@ -47,7 +47,7 @@ end
 seconds = clock - start
 
 checksum = 0.0
-each Velocity do |vel|
+every Velocity do |vel|
   checksum += vel.dx + vel.dy * 2
 end
 

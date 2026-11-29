@@ -7,7 +7,7 @@ component Cell
 end
 
 gpu system age
-  each Cell do |cell|
+  every Cell do |cell|
     cell.age += 1
     cell.age += cell.mask
   end

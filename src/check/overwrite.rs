@@ -40,7 +40,7 @@ fn components_used(node: &Node<'_>, out: &mut Vec<usize>) {
         out.push(component.0);
     }
     if let Node::Stmt(Stmt {
-        kind: StmtKind::Each { query, .. },
+        kind: StmtKind::Every { query, .. },
         ..
     }) = node
     {
@@ -243,7 +243,7 @@ fn nested_uses(body: &Block, component: usize) -> bool {
     let mut found = false;
     visit::block(body, &mut |node| {
         if let Node::Stmt(Stmt {
-            kind: StmtKind::Each { .. },
+            kind: StmtKind::Every { .. },
             ..
         }) = &node
         {
@@ -302,7 +302,7 @@ pub(super) fn mark(program: &mut Program) {
             visit::block(block, &mut |node| {
                 if let Node::Stmt(Stmt {
                     kind:
-                        StmtKind::Each {
+                        StmtKind::Every {
                             query,
                             params,
                             body,
@@ -325,7 +325,7 @@ pub(super) fn mark(program: &mut Program) {
                 continue;
             }
             for stmt in &system.body.block.stmts {
-                if let StmtKind::Each {
+                if let StmtKind::Every {
                     query,
                     params,
                     body,
@@ -343,7 +343,7 @@ pub(super) fn mark(program: &mut Program) {
     let mut apply = |block: &mut Block| {
         super::walk::block(block, &mut |node| {
             if let super::walk::Node::Stmt(Stmt {
-                kind: StmtKind::Each { query, .. },
+                kind: StmtKind::Every { query, .. },
                 span,
             }) = node
                 && let Some(flags) = found.remove(span)

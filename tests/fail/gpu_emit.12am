@@ -10,7 +10,7 @@ event Escaped
 end
 
 gpu system watch
-  each Entity, Body do |e, body|
+  every Entity, Body do |e, body|
     emit Escaped(e) if body.x > 100
   end
 end

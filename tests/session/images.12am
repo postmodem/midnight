@@ -11,7 +11,7 @@ component Moth
 end
 
 system show
-  each Moth do |m|
+  every Moth do |m|
     pic = WALK[(m.frame + Time.tick) % WALK.frames]
     pic = pic.flip_x if Time.tick % 2 == 1
     m.pic = pic

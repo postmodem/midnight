@@ -11,21 +11,21 @@ component Velocity
 end
 
 def stop_all
-  each Velocity do |vel|
+  every Velocity do |vel|
     vel.dx = 0.0
   end
 end
 
 system push
-  each Position do |pos|
-    each Velocity do |vel|
+  every Position do |pos|
+    every Velocity do |vel|
       vel.dx += pos.x
     end
   end
 end
 
 system called
-  each Position do |pos|
+  every Position do |pos|
     stop_all if pos.x > 100.0
   end
 end

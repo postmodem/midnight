@@ -282,7 +282,7 @@ static const char *ticks_said(char *out, size_t size) {
 
 /* Carries out `query TERMS [from N]`, `text` the command as written. */
 static void drive_query(const char *text) {
-    static const char *const unreadable = "`query` takes the terms of an `each`";
+    static const char *const unreadable = "`query` takes the terms of an `every`";
     const MnProgram *program = mn_world.program;
     uint32_t most = program->component_count + 1;
     uint32_t *with = mn_drive_hold(mn_calloc(most, sizeof(uint32_t)));

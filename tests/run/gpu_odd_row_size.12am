@@ -33,12 +33,12 @@ end
 tag Marked
 
 gpu system read_odd
-  each Tiny, Shorts, Kind, Sum do |tiny, shorts, kind, sum|
+  every Tiny, Shorts, Kind, Sum do |tiny, shorts, kind, sum|
     sum.own = tiny.a + tiny.b + shorts.p + shorts.q + shorts.r
     sum.own += 100000 if tiny.lit
     sum.own += 200000 if kind.shape == Shape::Square
     total = 0
-    each Tiny, Shorts, Kind do |t, s, k|
+    every Tiny, Shorts, Kind do |t, s, k|
       total += t.a * 2 + t.b + s.p - s.r + s.q
       total += 1000000 if t.lit
       total += 10000000 if k.shape == Shape::Square
@@ -54,6 +54,6 @@ spawn Tiny(0, 127, false), Shorts(7, 0, -7), Kind(Shape::Round), Sum(0, 0)
 spawn Tiny(16, -16, true), Shorts(256, 257, 258), Kind(Shape::Round), Sum(0, 0), Marked
 spawn Tiny(128, -2, false), Shorts(-1, 32768, -1), Kind(Shape::Square), Sum(0, 0), Marked
 World.tick
-each Sum do |sum|
+every Sum do |sum|
   puts sum
 end

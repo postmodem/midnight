@@ -11,7 +11,7 @@ component P
 end
 
 gpu system set
-  each P do |p|
+  every P do |p|
     p.x = -2147483648
     big: Float = 3000000000
     p.f = big
@@ -21,7 +21,7 @@ end
 
 spawn P(1, 0.0, 0.0)
 World.tick
-each P do |p|
+every P do |p|
   puts p.x
   puts p.f
   puts p.g

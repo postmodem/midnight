@@ -13,7 +13,7 @@ tag Odd
 
 def walk -> [Int]
   seen: [Int] = []
-  each Id do |id|
+  every Id do |id|
     seen.push(id.n)
   end
   seen

@@ -39,14 +39,14 @@ def odd?(n: Int) -> Bool
 end
 
 system skip
-  each Health do |health|
+  every Health do |health|
     next if health.hp > 50
     health.hp += 1
   end
 end
 
 system branch
-  each Health do |health|
+  every Health do |health|
     case health.mood
     when Mood::Calm then health.hp += 1
     when Mood::Angry then health.hp -= 1
@@ -56,7 +56,7 @@ system branch
 end
 
 system loops
-  each Health do |health|
+  every Health do |health|
     while health.hp < 10
       health.hp += 3
     end
@@ -68,13 +68,13 @@ system loops
 end
 
 system calls
-  each Health do |health|
+  every Health do |health|
     health.hp = clamp_hp(health.hp)
   end
 end
 
 system recursion
-  each Health do |health|
+  every Health do |health|
     health.hp = factorial(health.hp % 5)
     health.hp += 1 if even?(health.hp % 7)
   end

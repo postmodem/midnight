@@ -272,12 +272,12 @@ void mn_gpu_run(MnGpuBlock *block) {
             MnBuilder b = {0};
             mn_j_begin(&b, "gpu_cpu_block");
             mn_j_str(&b, "system", block->system);
-            mn_j_int(&b, "each", block->each);
+            mn_j_int(&b, "every", block->every);
             mn_j_str(&b, "reason", reason);
             mn_j_say(&b);
         } else {
-            mn_say_text("midnight: gpu: %s (each %u) runs on the CPU: %s\n",
-                        block->system, (unsigned)block->each, reason);
+            mn_say_text("midnight: gpu: %s (every %u) runs on the CPU: %s\n",
+                        block->system, (unsigned)block->every, reason);
         }
     }
 

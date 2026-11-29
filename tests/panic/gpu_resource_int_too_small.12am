@@ -17,7 +17,7 @@ component Cell
 end
 
 gpu system place
-  each Cell do |cell|
+  every Cell do |cell|
     cell.n += Board.grid.width
   end
 end

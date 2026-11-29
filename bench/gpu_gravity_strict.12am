@@ -28,10 +28,10 @@ component Body
 end
 
 strict gpu system gravity
-  each Body do |a|
+  every Body do |a|
     ax = 0.0
     ay = 0.0
-    each Body do |b|
+    every Body do |b|
       dx = b.x - a.x
       dy = b.y - a.y
       d2 = dx * dx + dy * dy + SOFTENING
@@ -58,7 +58,7 @@ CHECK_TICKS.times do
   World.tick
 end
 checksum = 0.0
-each Body do |body|
+every Body do |body|
   checksum += body.x + body.y * 2 + (body.vx.abs + body.vy.abs) * 1000
 end
 

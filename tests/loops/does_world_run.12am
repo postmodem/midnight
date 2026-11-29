@@ -14,6 +14,6 @@ def maybe_go(n: Int)
   go if n > 2
 end
 
-each Health do |health|
+every Health do |health|
   maybe_go(health.hp)
 end

@@ -14,7 +14,7 @@ component Trail
 end
 
 gpu system move
-  each Entity, Position, with: Named, without: Trail do |e, pos|
+  every Entity, Position, with: Named, without: Trail do |e, pos|
     pos.x += 1
   end
 end

@@ -13,9 +13,9 @@ end
 tag Second
 
 gpu system adjust
-  each Gauge do |gauge|
+  every Gauge do |gauge|
     total = 0
-    each Gauge do |other|
+    every Gauge do |other|
       total += 1000 / other.scale
     end
     gauge.reading = total % 200 + gauge.boost
@@ -34,7 +34,7 @@ spawn Gauge(2, 0, 0), Second
 6.times do |t|
   World.tick
   sum = 0
-  each Gauge do |gauge|
+  every Gauge do |gauge|
     sum += gauge.reading
   end
   puts "tick #{t}: #{sum}"

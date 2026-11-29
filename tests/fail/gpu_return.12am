@@ -6,7 +6,7 @@ component Body
 end
 
 gpu system settle
-  each Body do |body|
+  every Body do |body|
     return if body.x < 0
     body.x -= 1
   end

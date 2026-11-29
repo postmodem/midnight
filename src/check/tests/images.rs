@@ -872,7 +872,7 @@ component Moth
   pic: Image = Image()
 end
 gpu system show
-  each Moth do |m|
+  every Moth do |m|
     w = WALK[Time.tick % WALK.frames].width
     f = WALK[Time.tick % WALK.frames].flip_x
     m.pic = f
@@ -880,7 +880,7 @@ gpu system show
   end
 end
 system parallel_show
-  each Moth do |m|
+  every Moth do |m|
     f = WALK[Time.tick % WALK.frames].flip_y
     Draw.image(m.x, m.y, f, 2, WHITE)
   end
@@ -890,7 +890,7 @@ Window.open(\"M\", 64, 64)
     assert!(program.capabilities.gpu);
     assert!(program.capabilities.images);
     // `parallel_show` runs on Cores (not OneCore).
-    let StmtKind::Each { run, .. } = &program.systems[1].body.block.stmts[0].kind else {
+    let StmtKind::Every { run, .. } = &program.systems[1].body.block.stmts[0].kind else {
         panic!("expected each");
     };
     assert!(matches!(run, Run::Cores(_)));
@@ -922,7 +922,7 @@ def measure(p: Image) -> Int
   p.height
 end
 gpu system bad
-  each Moth do |m|
+  every Moth do |m|
     a = m.pic.width
     b = measure(m.pic)
   end
@@ -972,22 +972,22 @@ component Moth
   pic: Image = Image()
 end
 system s_known
-  each Moth do |m|
+  every Moth do |m|
     w = WALK.first.width
   end
 end
 system s_runtime
-  each Moth do |m|
+  every Moth do |m|
     w = m.pic.width
   end
 end
 system s_flip
-  each Moth do |m|
+  every Moth do |m|
     f = WALK.first.flip_x
   end
 end
 system s_draw
-  each Moth do |m|
+  every Moth do |m|
     Draw.image(0, 0, WALK.first, 1, WHITE)
   end
 end
@@ -995,7 +995,7 @@ Window.open(\"W\", 64, 64)
 ");
 
     let weight_of = |sys_idx: usize| -> u64 {
-        let StmtKind::Each {
+        let StmtKind::Every {
             run: Run::Cores(cores),
             ..
         } = &program.systems[sys_idx].body.block.stmts[0].kind

@@ -17,20 +17,20 @@ component Velocity
 end
 
 gpu system move
-  each Position, Velocity, Mass do |pos, vel, m|
+  every Position, Velocity, Mass do |pos, vel, m|
     pos.x += vel.dx * Time.dt * m.kg
     pos.y += vel.dy * Time.dt
   end
 end
 
 strict gpu system settle
-  each Position do |pos|
+  every Position do |pos|
     pos.x = pos.x * 0.5
   end
 end
 
 system report
-  each Position do |pos|
+  every Position do |pos|
     pos.x += 1.0
   end
 end
@@ -46,7 +46,7 @@ end
 Time.dt = 0.5
 10.times do
   World.tick
-  each Mass do |m|
+  every Mass do |m|
     m.kg = m.kg + 1.0
   end
 end

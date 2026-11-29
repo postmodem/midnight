@@ -19,7 +19,7 @@ fn order_note(dir: &Temp, wanted: &[&str], others_after: bool) -> Option<String>
 #[test]
 fn the_marker() {
     let d = Temp::new();
-    let t = task(&d, "adjust\nreport each\nothers after\n");
+    let t = task(&d, "adjust\nreport every\nothers after\n");
     assert_eq!(
         t.systems().expect("systems"),
         [("adjust".to_string(), false), ("report".to_string(), true)]

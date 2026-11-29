@@ -20,11 +20,11 @@ component Bits
 end
 
 gpu system gather
-  each Sink do |sink|
+  every Sink do |sink|
     count = 0
     sum = 0
     odd = 0
-    each Source, Bits do |source, bits|
+    every Source, Bits do |source, bits|
       count += 1
       sum += source.v
       odd += bits.a + bits.c
@@ -40,7 +40,7 @@ end
 10.times do |t|
   World.tick
   puts "tick #{t}"
-  each Sink do |sink|
+  every Sink do |sink|
     puts "  #{sink}"
   end
   if t == 1
@@ -53,11 +53,11 @@ end
     end
     spawn Source(100), Bits(255, true, -128), Sink(0, 0, 0, 0)
   elsif t == 5
-    each Entity, Source do |e, source|
+    every Entity, Source do |e, source|
       e.despawn
     end
   elsif t == 7
-    each Entity, Sink do |e, sink|
+    every Entity, Sink do |e, sink|
       e.despawn
     end
   end

@@ -16,7 +16,7 @@ end
 tag Later
 
 system animate
-  each Actor do |a|
+  every Actor do |a|
     a.pic = WALK[a.early_idx]
     acc = 0
     a.work.times do |i|

@@ -6,7 +6,7 @@ component Body
 end
 
 gpu system clamp
-  each Body do |body|
+  every Body do |body|
     body.n = min(body.n, 2147483647)
     limit = 2147483648
   end

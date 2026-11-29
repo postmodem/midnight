@@ -19,7 +19,7 @@ system under
 end
 
 gpu system show
-  each Body do |body|
+  every Body do |body|
     next if body.id == 2
     if body.id % 2 == 0
       Draw.circle(body.x, body.y, 1.5, Color(255, 255, 255))
@@ -31,7 +31,7 @@ gpu system show
 end
 
 gpu system move
-  each Body, with: Big do |body|
+  every Body, with: Big do |body|
     body.y += 0.25
     Draw.triangle(body.x, body.y, body.x + 1, body.y, body.x, body.y + 1, Color(0, 99, 0))
   end

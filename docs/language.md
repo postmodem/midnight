@@ -12,7 +12,7 @@ compiler and this document disagree, one of them has a bug.
 ## Contents
 
 - [A first program](#a-first-program) · [The model](#the-model) · [Lexical structure](#lexical-structure) · [Types](#types) · [Variables and values](#variables-and-values) · [Expressions](#expressions) · [Control flow](#control-flow) · [Functions](#functions) · [Declaring data](#declaring-data)
-- [Entities](#entities) · [Queries](#queries) · [Structural changes inside `each`](#structural-changes-inside-each) · [Systems and ticks](#systems-and-ticks) · [Events](#events) · [Built-ins](#built-ins) · [Programs and files](#programs-and-files)
+- [Entities](#entities) · [Queries](#queries) · [Structural changes inside `every`](#structural-changes-inside-every) · [Systems and ticks](#systems-and-ticks) · [Events](#events) · [Built-ins](#built-ins) · [Programs and files](#programs-and-files)
 - [Driving](#driving) · [The window](#the-window) · [Drawing](#drawing) · [Keyboard and mouse](#keyboard-and-mouse)
 - [GPU systems](#gpu-systems) · [Several cores](#several-cores) · [What things cost](#what-things-cost)
 - [Errors](#errors) · [Grammar](#grammar) · [Not in 0.13](#not-in-013) · [Specs](#specs)
@@ -33,14 +33,14 @@ end
 tag Frozen
 
 system move
-  each Position, Velocity, without: Frozen do |pos, vel|
+  every Position, Velocity, without: Frozen do |pos, vel|
     pos.x += vel.dx * Time.dt
     pos.y += vel.dy * Time.dt
   end
 end
 
 system report
-  each Entity, Position do |e, pos|
+  every Entity, Position do |e, pos|
     puts "#{e} is at (#{pos.x}, #{pos.y})"
   end
 end
@@ -108,7 +108,7 @@ conditional operator with spaces: `ok ? 1 : 2`.
 **Keywords.** These words are reserved:
 
 ```
-break case component def do each else elsif emit end enum event false gpu
+break case component def do else elsif emit end enum event every false gpu
 if loop next on print puts require resource return self spawn strict struct
 system tag then true unless until when while
 ```
@@ -252,7 +252,7 @@ modified.
 Something that can be assigned to or modified in place is a **place**:
 
 - a local variable,
-- a block parameter of a query `each` (see [Queries](#queries)),
+- a block parameter of a query `every` (see [Queries](#queries)),
 - a component of an entity, written `entity[Component]`,
 - a field of a resource, written `Resource.field`,
 - a field or list element of any place: `pos.x`, `path.points[0].x`.
@@ -261,7 +261,7 @@ These are read-only: function and method parameters, `self`, constants, and
 the block parameters of `on`, of list iteration and of counting loops.
 Assigning to one, or to a part of one, is a compile error.
 
-The parameters of a query `each` are the only variables that are views into
+The parameters of a query `every` are the only variables that are views into
 the world. Anything else read out of the world is a copy:
 
 ```ruby
@@ -393,8 +393,8 @@ list inside the loop does not affect the walk. To update elements in place,
 loop over indexes: `xs.length.times do |i| xs[i] *= 2 end`.
 
 `break` leaves the nearest enclosing loop and `next` skips to its next
-iteration. This holds for every loop form, including `each` and `on`. The
-one exception is the `each` of a [GPU system](#gpu-systems), which `break`
+iteration. This holds for every loop form, including `every` and `on`. The
+one exception is the `every` of a [GPU system](#gpu-systems), which `break`
 cannot leave.
 
 Blocks are not values. `do |…| … end` is accepted only by the loop
@@ -597,16 +597,16 @@ value to give. Check with `alive?` and `has?` first when unsure.
 ## Queries
 
 ```ruby
-each Position, Velocity do |pos, vel|
+every Position, Velocity do |pos, vel|
   pos.x += vel.dx
 end
 
-each Entity, Health, with: Player, without: [Dead, Frozen] do |e, health|
+every Entity, Health, with: Player, without: [Dead, Frozen] do |e, health|
   puts "#{e} has #{health.hp} hp"
 end
 ```
 
-`each` runs its block once for every entity that matches. The block takes one
+`every` runs its block once for every entity that matches. The block takes one
 parameter per term, in order.
 
 - A **term** is a component type or `Entity`. The entity must have every
@@ -616,7 +616,7 @@ parameter per term, in order.
 - **`with:`** adds types the entity must have, without binding them.
   **`without:`** lists types the entity must not have. Each takes one type or
   a bracketed list. Tags go here; they are not terms.
-- There is at least one term. `each Entity do |e|` visits every entity.
+- There is at least one term. `every Entity do |e|` visits every entity.
 
 Queries are checked at compile time: every name must be a component or tag,
 no type may appear twice, and the number of block parameters must match the
@@ -628,18 +628,18 @@ order. A loop that runs on [several cores](#several-cores) gives what
 visiting the entities in that order gives, and what it queues, emits and
 draws is in that order.
 
-`each` can be used anywhere statements can: in systems, in functions and at
+`every` can be used anywhere statements can: in systems, in functions and at
 the top level. Queries nest, which is how pairs of entities are compared.
 
 `World.count(…)` takes the same terms and filters and returns the number of
 matching entities without visiting them. `World.count` with no arguments is
 the number of living entities.
 
-## Structural changes inside `each`
+## Structural changes inside `every`
 
 `spawn`, `despawn`, `add` and `remove` change which entities a query matches.
-Outside a query they take effect immediately. **Inside an `each` block they
-are queued, and applied in order when the outermost `each` finishes.** This
+Outside a query they take effect immediately. **Inside an `every` block they
+are queued, and applied in order when the outermost `every` finishes.** This
 includes code in functions called from the block.
 
 While changes are queued:
@@ -655,14 +655,14 @@ effect at once.
 
 ```ruby
 system reap
-  each Entity, Health do |e, health|
+  every Entity, Health do |e, health|
     e.despawn if health.hp <= 0    # applied when this loop ends
   end
 end
 ```
 
-`break`, `next` and `return` inside `each` behave as usual; queued changes are
-applied when the outermost `each` is left, however it is left.
+`break`, `next` and `return` inside `every` behave as usual; queued changes are
+applied when the outermost `every` is left, however it is left.
 
 The changes a loop on [several cores](#several-cores) queues are applied in
 the order one thread makes them in.
@@ -671,7 +671,7 @@ the order one thread makes them in.
 
 ```ruby
 system move
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     pos.x += vel.dx * Time.dt
   end
 end
@@ -691,8 +691,8 @@ System names share a namespace with functions. A system declared with
   `World.run`.
 
 `World.tick` and `World.run` are called from top-level code, outside any
-`each`. Calling either while a tick is in progress, or inside the body of an
-`each`, is an error: a compile error where the call stands in the body, a
+`every`. Calling either while a tick is in progress, or inside the body of an
+`every`, is an error: a compile error where the call stands in the body, a
 run-time error where it is reached through a function.
 
 The built-in resource `Time` describes the clock of the simulation:
@@ -723,7 +723,7 @@ conversation with a program that stays where it is between commands.
 | Command | Meaning |
 | ------- | ------- |
 | `tick`, `tick N` | Let the next tick, or the next `N` ticks, run. |
-| `query TERMS`, `query TERMS from N` | Print the entities an `each` with these terms would visit, and their components. |
+| `query TERMS`, `query TERMS from N` | Print the entities an `every` with these terms would visit, and their components. |
 | `resource NAME` | Print a resource the program declares. |
 | `quit` | End the program where it stands. |
 
@@ -742,7 +742,7 @@ they need an open window.
   up to the next `tick` are carried out. After `exit` they see the world
   as it was where `exit` was called, part way through a tick if it was
   called in a system, with `Time.tick` the tick in progress, and, if it
-  was called inside an `each`, without the changes that loop queued.
+  was called inside an `every`, without the changes that loop queued.
 - **`quit`** takes nothing and is answered `midnight: drive: quit`; the
   program carries out no other command. Before the program's end it ends
   as `exit` would between ticks: standard output written out, an open
@@ -765,11 +765,11 @@ they need an open window.
   midnight: drive: tick 5: the program ended after 2 ticks
   ```
 
-**`query`** takes the terms of an `each`: one or more terms, each a
+**`query`** takes the terms of an `every`: one or more terms, each a
 component or `Entity`, then `with:` and `without:` as
 [Queries](#queries) has them, each at most once, then `from N` if given,
 `N` a whole number from 0 up. Its answer lists the entities that match,
-in the order an `each` with these terms visits them, from row `N` (or
+in the order an `every` with these terms visits them, from row `N` (or
 0), at most 100. A row is two spaces, the entity, and each component
 term in the order written, as `to_s` prints it; tags are not listed. The
 first line says the command, `Time.tick` as `N ticks`, the number of
@@ -816,7 +816,7 @@ query: `Entity` can't be a filter
 query: `NAME` appears twice
 query: at least one component or `Entity` comes before `with:` and `without:`
 query: `from` takes a row number from 0 up
-`query` takes the terms of an `each`
+`query` takes the terms of an `every`
 resource: `NAME` is not a resource of this program; it has NAMES
 resource: `NAME` is built in; `resource` reads the program's own resources
 `resource` takes the name of a resource
@@ -1006,9 +1006,9 @@ in a GPU system too. Assigning to any member but `background` is a compile
 error.
 
 **`Window.open`** follows the rule of `World.tick`: it is called from
-top-level code; it is a compile error in the body of an `each` and in a
+top-level code; it is a compile error in the body of an `every` and in a
 GPU system, and a run-time error while a tick is in progress or when it is
-reached through a function inside an `each`. It is also a run-time error
+reached through a function inside an `every`. It is also a run-time error
 when a window is already open, when `width` or `height` is less than 1 or
 more than 8192, and when no window can be shown (see
 [Without a display](#without-a-display)). When it returns, the window is
@@ -1199,7 +1199,7 @@ component Ball
 end
 
 system move
-  each Ball do |ball|
+  every Ball do |ball|
     ball.x += ball.dx
     ball.y += ball.dy
     ball.dx = -ball.dx if ball.x < 4.0 || ball.x > 316.0
@@ -1209,7 +1209,7 @@ end
 
 system show
   Draw.rect(0, 190, 320, 10, Color(40, 40, 60))
-  each Ball do |ball|
+  every Ball do |ball|
     Draw.circle(ball.x, ball.y, 4, Color(255, 200, 0))
   end
 end
@@ -1299,7 +1299,7 @@ Draw.image(x, y, image, scale, color, angle: a)
   `angle:` (a compile error).
 
 **Where.** A draw may stand wherever a statement can: in a system, a
-function, top-level code, inside `each`, `on` and every loop. In a GPU
+function, top-level code, inside `every`, `on` and every loop. In a GPU
 system it follows the rules of
 [Draws in a GPU system](#draws-in-a-gpu-system).
 
@@ -1319,21 +1319,21 @@ Nothing of a frame is carried into the next.
 
 **Order.** A draw covers what was drawn before it. The order is the order
 the statements run in: systems in source order, the statements of a system
-in theirs, and the entities of an `each` in visiting order. A draw is added
+in theirs, and the entities of an `every` in visiting order. A draw is added
 when its arguments have been evaluated: in `Draw.rect(f(), 0, 8, 8, c)`,
 what `f` draws comes before the rectangle.
 
 The visiting order of a query is deterministic and not specified (see
 [Queries](#queries)), and it changes when an entity is despawned: two
-shapes of one `each` that overlap can change which is on top. What must be
+shapes of one `every` that overlap can change which is on top. What must be
 on top is drawn by a later statement:
 
 ```ruby
 system show
-  each Position, with: Floor do |pos|
+  every Position, with: Floor do |pos|
     Draw.rect(pos.x, pos.y, 16, 16, Color(60, 60, 60))
   end
-  each Position, with: Player do |pos|
+  every Position, with: Player do |pos|
     Draw.circle(pos.x + 8, pos.y + 8, 6, Color(255, 255, 255))
   end
 end
@@ -1507,7 +1507,7 @@ center.
 
 ```ruby
 gpu system show
-  each Body do |body|
+  every Body do |body|
     Draw.circle(body.x, body.y, 1.5, Color(255, 255, 255))
   end
 end
@@ -1516,7 +1516,7 @@ end
 A draw may stand directly in a GPU block: in the block itself, in an arm
 of an `if`, `unless` or `case` inside it, or before a modifier `if` or
 `unless`. It is a compile error in a loop inside the block, in the nested
-`each`, and in a function a GPU system calls, with the hint to draw from
+`every`, and in a function a GPU system calls, with the hint to draw from
 the block itself. A run thus makes each of the block's draws once at most.
 
 ```
@@ -1538,7 +1538,7 @@ error: a draw can't stand in a loop inside a GPU block
   `frames - 1` (see [Images](#images) and
   [Runtime errors in a GPU system](#runtime-errors-in-a-gpu-system)).
 - The draws of a GPU block take the place in the frame that the draws of
-  an ordinary `each` would: entity after entity in visiting order, the
+  an ordinary `every` would: entity after entity in visiting order, the
   draws of one entity in the order its run made them. A draw that a run
   does not reach, in an arm not taken or after a `next`, is not made.
 - On a device the shapes and images are recorded in GPU memory and the
@@ -1721,7 +1721,7 @@ component Moth
 end
 
 system show
-  each Moth do |moth|
+  every Moth do |moth|
     wings = MOTH[(Time.tick / 6) % MOTH.frames]
     wings = wings.flip_x if moth.dx < 0
     Draw.image(moth.x, moth.y, wings, 2, WHITE)
@@ -1947,7 +1947,7 @@ up and shimmer. Use `.turn_cw`, `.turn_ccw` and `.turn_180` for crisp
 **Animation** is arithmetic. `start + (Time.tick / ticks) % count` shows
 `count` frames from `start`, each for `ticks` ticks; an entity that starts
 its own sequence stores its starting tick in a component. A list constant
-of frames (`RUN[i]`) works for an out-of-order sequence and keeps its `each`
+of frames (`RUN[i]`) works for an out-of-order sequence and keeps its `every`
 on one core as any list does.
 
 **Which pixels an image covers.** This extends
@@ -2065,12 +2065,12 @@ name.
 
 ### Draws on several cores
 
-A draw of a shape or an image (upright or rotated) gives an `each` no reason
+A draw of a shape or an image (upright or rotated) gives an `every` no reason
 to stay on one core: it is one of the queued changes, events and draws of
 rule 5 of [Independent loops](#several-cores). `Image` is a plain value under
 rule 1; indexing a sheet, `first`, `last`, mirrors, quarter turns and `width`
 or `height` of an image all run on several cores, and `midnight loops` has no
-reason for an image or a draw (a list constant of frames keeps its `each` on
+reason for an image or a draw (a list constant of frames keeps its `every` on
 one core as any list does). The draws of a loop that is split are collected
 for each piece and joined in visiting order when the loop ends, which is the
 order one thread makes them in. A split loop whose sheet index fails stops
@@ -2079,8 +2079,8 @@ does: its arguments and 8 (see
 [What several cores cost](#what-several-cores-cost)).
 
 Text is the exception that follows from what strings are: every
-expression of type `String` keeps an `each` on one core (rule 1 of
-[Independent loops](#several-cores)), so an `each` that draws text runs on
+expression of type `String` keeps an `every` on one core (rule 1 of
+[Independent loops](#several-cores)), so an `every` that draws text runs on
 one core, and `midnight loops` gives the reason it gives for any string,
 ``uses a `String` at line N``. A label drawn for each entity of a
 component that a GPU system keeps in GPU memory brings that component's
@@ -2398,7 +2398,7 @@ end
 - Emitting one of these events is a compile error.
 
 **Where they can be read.** The queries and the fields are read wherever a
-resource field is, in an independent `each` on
+resource field is, in an independent `every` on
 [several cores](#several-cores) too: they give a loop no reason to stay on
 one core, and their argument is judged as any expression. The fields of
 `Mouse` and `Window.focused?` are read in a GPU system; a query there, or
@@ -2415,7 +2415,7 @@ system keys
 end
 
 gpu system move
-  each Ship do |ship|
+  every Ship do |ship|
     ship.x += Held.boost ? 8.0 : 4.0
   end
 end
@@ -2501,10 +2501,10 @@ end
 SOFTENING = 0.01
 
 gpu system gravity
-  each Body do |a|
+  every Body do |a|
     ax = 0.0
     ay = 0.0
-    each Body do |b|
+    every Body do |b|
       dx = b.x - a.x
       dy = b.y - a.y
       d2 = dx * dx + dy * dy + SOFTENING
@@ -2524,10 +2524,10 @@ A system declared with `gpu system` runs its queries on the GPU, as compute
 shaders over the same component data the rest of the program uses. It is
 written in ordinary Midnight and takes its turn in the tick like any other
 system. The compiler checks that it is data-parallel: that the block of each
-`each` can run for every entity at once. Where no GPU can be used, the same
+`every` can run for every entity at once. Where no GPU can be used, the same
 system runs on the CPU and means the same thing.
 
-The body of a GPU system is one or more `each` statements and nothing else.
+The body of a GPU system is one or more `every` statements and nothing else.
 Each of them is a **GPU block**, and one execution of a block, for one
 entity, is a **run**.
 
@@ -2550,8 +2550,8 @@ one, these are allowed:
   `.turn_cw`, `.turn_ccw`, `.turn_180`, and `.width` or `.height` of an
   image the compiler knows (see [Images](#images));
 - calling functions that follow the rules below;
-- one nested `each`, directly inside the block: not inside a loop or a
-  branch, and with no `each` inside it;
+- one nested `every`, directly inside the block: not inside a loop or a
+  branch, and with no `every` inside it;
 - draws of shapes and images, directly in the block (including `Draw.rect`
   and `Draw.image` with `angle:`, in both plain and strict GPU systems):
   see [Draws in a GPU system](#draws-in-a-gpu-system).
@@ -2567,13 +2567,13 @@ compiler does not know.
 run for that entity and keeps what the run has assigned so far. `break`
 directly inside a GPU block, and `return` anywhere in one, are errors: runs
 have no order, so there is nothing to stop. In a loop inside the block, the
-nested `each` included, `break` and `next` belong to that loop as usual. The
-nested `each` visits entities in the order an ordinary `each` would.
+nested `every` included, `break` and `next` belong to that loop as usual. The
+nested `every` visits entities in the order an ordinary `every` would.
 
 ### What a GPU system may touch
 
-- **Query terms.** The terms of a GPU block's `each`, and of its nested
-  `each`, are `Entity` or components whose fields are `Float32`, `Int32`,
+- **Query terms.** The terms of a GPU block's `every`, and of its nested
+  `every`, are `Entity` or components whose fields are `Float32`, `Int32`,
   `Int16`, `Int8`, `UInt32`, `UInt16`, `UInt8`, `Bool`, enums, `Entity`,
   `Image`, or structs of these. A component with a `Float` or `Int` field, at any depth,
   is an error with the hint to declare the field `Float32` or `Int32`. So is
@@ -2581,14 +2581,14 @@ nested `each` visits entities in the order an ordinary `each` would.
   cannot use it, as described below. Types named in `with:` and `without:`
   are not restricted.
 - **Writes.** A GPU block assigns to its own local variables and to the
-  component parameters of its `each`, and to nothing else. A draw is not
+  component parameters of its `every`, and to nothing else. A draw is not
   an assignment: a block that only draws writes no component. The parameters of
-  the nested `each`, every `Entity` parameter, resources and `Time` are
+  the nested `every`, every `Entity` parameter, resources and `Time` are
   read-only.
 - **Reads.** The constants and resource fields it reads are plain.
 - **Functions.** A function called from a GPU block takes and returns plain
   values, does not recurse, directly or through other functions, and
-  contains no `each` and nothing else that a GPU block may not contain. It
+  contains no `every` and nothing else that a GPU block may not contain. It
   may use `return`, and it may read constants, resource fields and `Time`.
   The methods and operators of a struct are functions in this sense. Such
   a function does not draw. A diagnostic inside such a function carries a note that names the GPU system
@@ -2611,12 +2611,12 @@ nested `each` visits entities in the order an ordinary `each` would.
 
 ### Snapshot semantics
 
-The block of a GPU `each` runs once for every matching entity, as if all the
+The block of a GPU `every` runs once for every matching entity, as if all the
 runs happened at once.
 
 - A run reads and writes the components of its own entity through the
-  parameters of the block's `each`, and sees its own writes.
-- The parameters of the nested `each` show every matching entity, the run's
+  parameters of the block's `every`, and sees its own writes.
+- The parameters of the nested `every` show every matching entity, the run's
   own included, as it was when the block began.
 - Resource fields and `Time` are read once, when the block begins.
 - The GPU blocks of one system run in order. Each sees what the ones before
@@ -2630,9 +2630,9 @@ component Cell
 end
 
 gpu system sum_all
-  each Cell do |cell|
+  every Cell do |cell|
     total = 0
-    each Cell do |other|
+    every Cell do |other|
       total += other.value
     end
     cell.value = total
@@ -2668,7 +2668,7 @@ when ordinary code calls it and at 32 bits when a GPU block does.
   - An `Int` constant that does not fit is a compile error where GPU code
     reads it.
   - An `Int` resource field, and each `Int` field of a struct read from a
-    resource field or a constant, is checked when the `each` begins. One
+    resource field or a constant, is checked when the `every` begins. One
     that does not fit is a runtime error; see
     [Runtime errors in a GPU system](#runtime-errors-in-a-gpu-system).
     A field declared `Int32` or smaller always fits.
@@ -2731,13 +2731,13 @@ The messages are `division by zero`, `modulo by zero`, `negative exponent`,
 `rand: the argument must be positive`, `value does not fit in` followed by
 the field's type, and `index out of range for` followed by the sheet's name.
 
-One error comes before any run. When an `each` begins, every `Int` the block
+One error comes before any run. When an `every` begins, every `Int` the block
 reads from outside, itself or through the functions it calls, must fit in
 32 bits: a resource field, and each `Int` field of a struct read from a
 resource field or a constant, whichever of the struct's fields the block
 uses. If one does not, the program stops there with status 1, before the
 block has run for any entity, and whether or not a run would have used the
-value. The message has the line of the `each` and names the value:
+value. The message has the line of the `every` and names the value:
 
 ```
 swarm.12am:38: runtime error: Config.limit is 5000000000, which does not fit in the 32-bit Int of a GPU system
@@ -2828,7 +2828,7 @@ unless `n` divides 4,294,967,296. A `rand(n)` that fails draws no number.
 
 ```ruby
 strict gpu system gravity
-  each Body do |a|
+  every Body do |a|
     # the block of the gravity example above
   end
 end
@@ -2990,16 +2990,16 @@ Reading an array leaves both copies current. Bringing back rows does not:
 the GPU copy is still the only current one, and the next query term that
 reads the component downloads the array.
 
-**Overwritten.** A parameter of an `each` is overwritten when the block
+**Overwritten.** A parameter of an `every` is overwritten when the block
 begins by assigning it whole, or by assigning every one of its fields,
 before anything can read it:
 
 ```ruby
-each Force do |force|
+every Force do |force|
   force = Force(0.0, 0.0)
 end
 
-each Position, Screen do |pos, screen|
+every Position, Screen do |pos, screen|
   scale = Config.scale
   screen.x = pos.x * scale
   screen.y = pos.y * scale
@@ -3015,13 +3015,13 @@ Exactly:
    not count.
 2. No expression in that run, up to the last of those assignments, reads
    the parameter. A compound assignment reads.
-3. In an ordinary `each`, nothing in the whole body can reach the component
+3. In an ordinary `every`, nothing in the whole body can reach the component
    another way: no `e[C]` with that component, no query with it as a term
    whose parameter is used, and no call of a function that contains either,
    directly or through other functions. The body has no `break` that leaves
-   this `each` and no `return`: the entities not visited would keep values
+   this `every` and no `return`: the entities not visited would keep values
    that were never brought back.
-4. In a GPU block, the nested `each` does not use the component.
+4. In a GPU block, the nested `every` does not use the component.
 
 What the component held before is then never needed: a GPU block that
 overwrites it needs no upload, and an ordinary loop no download. This is a
@@ -3049,21 +3049,21 @@ component Age
 end
 
 gpu system move
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     pos.x += vel.dx * Time.dt
     pos.y += vel.dy * Time.dt
   end
 end
 
 system reap
-  each Entity, Age do |e, age|
+  every Entity, Age do |e, age|
     age.ticks += 1
     e.despawn if age.ticks > 3
   end
 end
 
 system report
-  each Position do |pos|
+  every Position do |pos|
     puts pos.x
   end
 end
@@ -3114,7 +3114,7 @@ The plan has limits:
 - Every statement of every system is taken to run, so a transfer that an
   `if` makes rare is listed like one that happens in every tick. When the
   program runs, an `if` makes every kind of transfer rare: an `e[C]` or a
-  structural change that does not run moves nothing, and a query `each`
+  structural change that does not run moves nothing, and a query `every`
   causes an upload only after a tick in which an assignment through the
   parameter ran.
 - It is worked out for two ticks, one in which no structural change runs
@@ -3129,7 +3129,7 @@ The plan has limits:
   whose rows changed, transfer anything.
 - The first ticks, in which everything a GPU block needs is uploaded for
   the first time, are not listed. Neither are the entity handles a block
-  needs for an `Entity` term or for `rand`, or the copy the nested `each`
+  needs for an `Entity` term or for `rand`, or the copy the nested `every`
   reads, which is made in GPU memory.
 - It describes a program that runs on a GPU. On the CPU nothing is
   transferred.
@@ -3142,7 +3142,7 @@ The plan has limits:
 
 ```ruby
 system age
-  each Entity, Life do |e, life|
+  every Entity, Life do |e, life|
     life.left -= Time.dt
     if life.left <= 0.0
       Stats.expired += 1
@@ -3153,14 +3153,14 @@ end
 ```
 
 A program uses the cores of the machine for two kinds of loop: a GPU block
-that runs on the CPU, and an ordinary `each` whose runs cannot affect one
+that runs on the CPU, and an ordinary `every` whose runs cannot affect one
 another, such as the one above. The compiler decides which loops those are.
 Nothing in the source says so, and no construct changes its meaning.
 
 **The guarantee.** A program's output, its exit status and the runtime
 error it stops with, if any, do not depend on the number of threads. A loop
 that runs on several cores gives the result this document defines for it:
-for an ordinary `each`, what visiting the entities one after another gives;
+for an ordinary `every`, what visiting the entities one after another gives;
 for a GPU block, what [Snapshot semantics](#snapshot-semantics) says. Which
 loops are split, into how many pieces, and on how many threads, are matters
 of cost, as the [transfer plan](#the-transfer-plan) is.
@@ -3168,8 +3168,8 @@ of cost, as the [transfer plan](#the-transfer-plan) is.
 **Words.** A loop is **split** when its rows are divided into **pieces**,
 runs of consecutive rows in visiting order, and the pieces are run by
 several threads at once. Only a loop that is not inside another loop's run
-is split: a GPU block, or an `each` reached when no other `each` is running.
-An `each` nested in a block, or in a function called from one, runs where it
+is split: a GPU block, or an `every` reached when no other `every` is running.
+An `every` nested in a block, or in a function called from one, runs where it
 is reached, inside the piece.
 
 **GPU blocks.** When a GPU block runs on the CPU (see
@@ -3178,7 +3178,7 @@ every run separate from every other: a run writes only its own entity's
 components, reads the snapshot, draws random numbers from a sequence of its
 own, and an error is the earliest in the source text whichever run meets it.
 
-**Independent loops.** An ordinary `each` is split when it is
+**Independent loops.** An ordinary `every` is split when it is
 **independent**: when no run of its block can see what another run does.
 Exactly, the block, together with every function it calls, directly or
 through other functions, keeps to all of these:
@@ -3188,18 +3188,18 @@ through other functions, keeps to all of these:
    with a string or a list among its fields can be a term, and a variable
    of the code around the loop can hold one; the block then uses their
    other fields.
-2. **Its own rows.** It assigns to the component parameters of this `each`
+2. **Its own rows.** It assigns to the component parameters of this `every`
    and to variables created inside the block. It assigns nothing else,
-   apart from rules 4 and 5: no `e[C]`, no parameter of a nested `each`, in
+   apart from rules 4 and 5: no `e[C]`, no parameter of a nested `every`, in
    the block or in a function it calls, no resource field, no `Time.dt`, no
    variable of the code around the loop.
 3. **Nothing another run writes.** A component the block reads by `e[C]`,
-   or through a parameter of a nested `each`, is not one that this `each`
+   or through a parameter of a nested `every`, is not one that this `every`
    assigns through its own parameters.
 4. **Sums of whole numbers.** `R.f += x` and `R.f -= x`, where `f` is an
    `Int` field of a resource, and `v += x` and `v -= x`, where `v` is an
    `Int` variable of the code around the loop, are allowed when they stand
-   in the block itself, its loops and nested `each`es included, and nothing
+   in the block itself, its loops and nested `every` loops included, and nothing
    the block reaches reads that field or variable, `x` included, or assigns
    it in any other way. A sum is written with `+=` or `-=`:
    `R.f = R.f + x` is an assignment under rule 2. Several sums into one
@@ -3213,18 +3213,18 @@ through other functions, keeps to all of these:
 6. **None of these:** `spawn`; `on`; `rand`, `rand(n)` and `srand`; `puts`
    and `print`; `clock`, `sleep` and `exit`; `World.stop`; `World.tick`,
    `World.run` and `Window.open`, which a function may hold and which stop
-   the program when reached inside an `each`; a `break` that leaves this
-   `each`; and a
+   the program when reached inside an `every`; a `break` that leaves this
+   `every`; and a
    `return` anywhere in the block, loops inside it included. A `return` in
    a called function belongs to that function.
 7. **Device memory.** A component that some GPU block names as a term is
-   reached only through this `each`'s own parameters: the block has no
-   `e[C]` of it and no nested `each` that uses it through a parameter.
+   reached only through this `every`'s own parameters: the block has no
+   `e[C]` of it and no nested `every` that uses it through a parameter.
 
-An independent `each` may read its parameters, constants, `Time`, resource
+An independent `every` may read its parameters, constants, `Time`, resource
 fields, the queries of `Keyboard` and `Mouse`, variables of the code around
 it, `e[C]`, `has?`, `alive?`, `World.count`, and the parameters of nested
-`each`es, to any depth; it may
+`every` loops, to any depth; it may
 use `next`, loops and branches, and call functions, recursive ones
 included.
 
@@ -3238,15 +3238,15 @@ resource Stats
 end
 
 system move                         # independent
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     pos.x += vel.dx * Time.dt
     pos.y += vel.dy * Time.dt
   end
 end
 
 system flee                         # independent: reads Position, writes Velocity
-  each Position, Velocity, with: Prey do |pos, vel|
-    each Position, with: Hunter do |hunter|
+  every Position, Velocity, with: Prey do |pos, vel|
+    every Position, with: Hunter do |hunter|
       vel.dx += (pos.x - hunter.x) * 0.01
       vel.dy += (pos.y - hunter.y) * 0.01
     end
@@ -3254,13 +3254,13 @@ system flee                         # independent: reads Position, writes Veloci
 end
 
 system drift                        # one core: a `Float` sum
-  each Velocity do |vel|
+  every Velocity do |vel|
     Stats.drift += vel.dx
   end
 end
 
 system jitter                       # one core: `rand`
-  each Velocity do |vel|
+  every Velocity do |vel|
     vel.dx += rand - 0.5
   end
 end
@@ -3275,28 +3275,28 @@ never on the number of threads: a program makes the same pieces on every
 machine. [What several cores cost](#what-several-cores-cost) has the
 numbers.
 
-**`midnight loops FILE`** prints one line for each `each` that is not
-written inside another `each`, in source order:
+**`midnight loops FILE`** prints one line for each `every` that is not
+written inside another `every`, in source order:
 
 ```
-swarm.12am:35  gpu system steer  each Boid                gpu
-swarm.12am:41  system age        each Entity, Life        cores
-swarm.12am:51  system flee       each Position, Velocity  cores
-swarm.12am:60  system drift      each Velocity            one core: `Stats.drift += …` at line 61 is a `Float` sum
-swarm.12am:66  system jitter     each Velocity            one core: `rand` at line 67
-swarm.12am:72  def nearest       each Position            one core: `return` at line 73
-swarm.12am:78  top level         each Entity, Position    one core: `puts` at line 79
+swarm.12am:35  gpu system steer  every Boid                gpu
+swarm.12am:41  system age        every Entity, Life        cores
+swarm.12am:51  system flee       every Position, Velocity  cores
+swarm.12am:60  system drift      every Velocity            one core: `Stats.drift += …` at line 61 is a `Float` sum
+swarm.12am:66  system jitter     every Velocity            one core: `rand` at line 67
+swarm.12am:72  def nearest       every Position            one core: `return` at line 73
+swarm.12am:78  top level         every Entity, Position    one core: `puts` at line 79
 ```
 
-A line gives the place of the `each`, what it stands in, its terms, and
+A line gives the place of the `every`, what it stands in, its terms, and
 where it runs. What it stands in is `system name`, `gpu system name`,
 `strict gpu system name`, `def name`, `def Type.name` for a method, or
 `top level`. Where it runs is one of:
 
 - **`gpu`**: a GPU block. It runs on the device, and in pieces on the
   cores when it runs on the CPU.
-- **`cores`**: independent. An `each` in a function is split when the
-  function is called from outside any `each`.
+- **`cores`**: independent. An `every` in a function is split when the
+  function is called from outside any `every`.
 - **`one core`**, with the first thing in the block, in source order, that
   breaks a rule, and its line. Where that is in a function, the line names
   the function it is written in and the call in the block that leads
@@ -3309,18 +3309,18 @@ place, `at line N` or ``in `f` (line N), called at line K``:
 | --- | --- |
 | ``uses a `String` `` / ``uses a list`` | 1 |
 | ``assigns `e[C]` ``, with the `e[C]` as the source writes it, or `…[C]` when that is long | 2 |
-| ``assigns `C` through the nested `each` `` | 2 |
+| ``assigns `C` through the nested `every` `` | 2 |
 | ``assigns `R.f` `` / ``assigns `Time.dt` `` / ``assigns `v` `` | 2 |
 | ``assigns `R.f` at line N; write `R.f += …` for a sum``, where an `Int` field or variable is assigned itself plus or minus something | 2 |
-| ``reads `C`, which this loop assigns, by `e[C]` `` / ``… in the nested `each` `` | 3 |
+| ``reads `C`, which this loop assigns, by `e[C]` `` / ``… in the nested `every` `` | 3 |
 | `` `R.f += …` at line N is a `Float` sum`` / ``… is a sum into a compact field`` | 4 |
 | `` `R.f` is summed and also read`` / ``… and also assigned`` | 4 |
 | `` `R.f += …` is in a called function: `f` (line N), called at line K`` | 4 |
 | `` `spawn` ``, `` `on` ``, `` `rand` ``, `` `srand` ``, `` `puts` ``, `` `print` ``, `` `clock` ``, `` `sleep` ``, `` `exit` ``, `` `World.stop` ``, `` `World.tick` ``, `` `World.run` ``, `` `Window.open` ``, `` `break` ``, `` `return` `` | 6 |
-| ``reads `C`, which the GPU system `name` uses, by `e[C]` `` / ``… in the nested `each` `` | 7 |
+| ``reads `C`, which the GPU system `name` uses, by `e[C]` `` / ``… in the nested `every` `` | 7 |
 
-A sum written with `-=` is printed as `+= …` too. For a nested `each` the
-line is that of the nested `each`. The output is the same on every machine
+A sum written with `-=` is printed as `+= …` too. For a nested `every` the
+line is that of the nested `every`. The output is the same on every machine
 and for every number of threads.
 
 **Threads.** A program with a loop that can be split uses up to one thread
@@ -3328,7 +3328,7 @@ for each processor core it is allowed to run on, the thread that runs the
 rest of the program among them. The other threads are created when a loop
 is first split. `MIDNIGHT_THREADS=N` sets the number; with 1 no thread is
 created and no loop is split. A program with no GPU system and no
-independent `each` has no threads and does not read the variable.
+independent `every` has no threads and does not read the variable.
 [Running programs](running.md) describes the variable and its other words.
 
 **Runtime errors.** An independent block can fail as any ordinary code
@@ -3346,7 +3346,7 @@ on one thread.
 
 ```ruby
 system combat
-  each Entity, Attack do |e, attack|
+  every Entity, Attack do |e, attack|
     emit Hit(attack.target, attack.power)
   end
 end
@@ -3359,7 +3359,7 @@ system damage
 end
 ```
 
-`emit` sends an event. It takes effect at once, inside `each` too. The
+`emit` sends an event. It takes effect at once, inside `every` too. The
 events a loop on [several cores](#several-cores) emits are in the order one
 thread emits them in.
 
@@ -3551,7 +3551,7 @@ is compiled and linked into a program only when ordinary code calls
 
 | Operation                                   | Cost                                    |
 | ------------------------------------------- | --------------------------------------- |
-| Visiting entities with `each`               | A pass over arrays. The fastest thing in the language. |
+| Visiting entities with `every`               | A pass over arrays. The fastest thing in the language. |
 | `with:` and `without:` filters              | Decided once per table, not per entity. |
 | Reading and writing fields of a query parameter | A memory access.                    |
 | `World.count`                               | Adds up table sizes. No entities are visited. |
@@ -3566,7 +3566,7 @@ is compiled and linked into a program only when ordinary code calls
 | A row moved on its own between CPU and GPU memory | About as much as 25,000 bytes of an array copied whole. |
 | Anything brought back from the GPU          | A wait for the GPU, about as much as 400,000 bytes of an array copied whole; everything one loop needs comes back behind one wait. |
 | An operation that can fail, in a GPU block  | One word read back from the GPU, and a wait, each time the block runs. |
-| An independent `each`, or a GPU block on the CPU, with enough work | Split across the cores. Handing the pieces out costs a few microseconds, more when the threads have been idle. |
+| An independent `every`, or a GPU block on the CPU, with enough work | Split across the cores. Handing the pieces out costs a few microseconds, more when the threads have been idle. |
 | The same, with little work                  | Runs on the thread that reached it, at no cost. |
 
 What follows from this:
@@ -3596,7 +3596,7 @@ fraction of a second starting the GPU before its first statement runs.
 Three kinds of work are worth that:
 
 - heavy arithmetic per entity;
-- entity-against-entity work, a nested `each`, where the GPU's advantage
+- entity-against-entity work, a nested `every`, where the GPU's advantage
   grows with the number of entities;
 - data that stays in GPU memory from tick to tick.
 
@@ -3687,7 +3687,7 @@ What follows from this:
   expression directly inside the brackets or store.
 - **Leave small worlds on the CPU.** For a light system on few entities, the
   fixed cost of a block is more than the loop it replaces.
-- **A nested `each` reads a copy** of the arrays it names, made in GPU memory
+- **A nested `every` reads a copy** of the arrays it names, made in GPU memory
   when their contents have changed. No copy is needed when the query matches
   one table and the block does not write that component. When it matches
   several tables and the component's size is not a multiple of 4 bytes, the
@@ -3704,7 +3704,7 @@ a price of its own: the pieces have to be handed to threads, which takes a
 few microseconds, and more when the threads have been idle for a while. So
 a loop is split only when it has enough work to pay for that.
 
-**How a loop is divided.** The compiler gives every independent `each` and
+**How a loop is divided.** The compiler gives every independent `every` and
 every GPU block a **weight**, an estimate of the work of one run, in
 operations:
 
@@ -3726,7 +3726,7 @@ operations:
 - for a branch, its condition and the heaviest of its arms;
 - for a loop that is not a query, 8 times its body;
 - for a call, the weight of the function, and 64 for one that recurses;
-- for a nested `each`, the weight of its block times the rows its query
+- for a nested `every`, the weight of its block times the rows its query
   has when the loop begins, wherever in the block it stands. In a GPU block
   those are the rows of the snapshot.
 
@@ -3748,7 +3748,7 @@ its check costs. The
 
 The `move` of [Several cores](#several-cores) has a weight of 10: its
 pieces are 2,500 rows, and it is split from 80,000 rows. A loop of
-thirty-one runs that each visit a million rows of a nested `each` is split
+thirty-one runs that each visit a million rows of a nested `every` is split
 too, into thirty-one pieces. These numbers are fixed, not measured when the
 program runs: a program makes the same pieces on every machine.
 
@@ -3758,8 +3758,8 @@ Measured on a Ryzen 9 9950X3D, sixteen cores, per tick:
 | -------------------------------------------------------------- | ---------- | ------------- |
 | Gravity among 16,384 bodies, a GPU block on the CPU            | 354 ms     | 23.9 ms       |
 | The same as a strict GPU system                                | 573 ms     | 39.9 ms       |
-| 100,000 entities that each look at 64 others, a nested `each`  | 1.25 ms    | 0.085 ms      |
-| `move`, an ordinary `each` over a million entities             | 0.287 ms   | 0.030 ms      |
+| 100,000 entities that each look at 64 others, a nested `every`  | 1.25 ms    | 0.085 ms      |
+| `move`, an ordinary `every` over a million entities             | 0.287 ms   | 0.030 ms      |
 | The same `move` as a GPU block on the CPU                      | 0.103 ms   | 0.019 ms      |
 | A million entities age and a thousand of them are despawned    | 0.25 ms    | 0.066 ms      |
 | `move` over 6,400 entities in 64 tables, which is not split    | 0.0020 ms  | 0.0020 ms     |
@@ -3830,7 +3830,7 @@ What follows from this:
 
 Measured beside a Ryzen 9 9950X3D, what a frame of 1920 by 1080 pixels
 with shapes of about 16 by 16 pixels, the four kinds in turn, drawn by an
-ordinary `each`, adds to a tick:
+ordinary `every`, adds to a tick:
 
 | Shapes    | RTX 5090 | Integrated Radeon | `llvmpipe`, 32 threads |
 | --------- | -------- | ----------------- | ---------------------- |
@@ -3842,11 +3842,11 @@ ordinary `each`, adds to a tick:
 The same shapes drawn by a GPU block with four draw statements, one of
 which each run reaches, cost the RTX 5090 the same, the Radeon about 6%
 more and `llvmpipe` about 65% more: the three records left unused are
-handed to the device too. A million draws in an ordinary `each` take
+handed to the device too. A million draws in an ordinary `every` take
 about 2 ms of the CPU's time in a tick, whether a frame is made or not.
 
 Text at 24 points, in lines of 40 characters of which 34 show a glyph,
-drawn by an ordinary `each`, adds to a tick:
+drawn by an ordinary `every`, adds to a tick:
 
 | Characters | RTX 5090 | Integrated Radeon | `llvmpipe`, 32 threads |
 | ---------- | -------- | ----------------- | ---------------------- |
@@ -3858,7 +3858,7 @@ A glyph's cell at 24 points is 12 by 24 pixels, a little larger than the
 shapes above. Copying the text into the list costs the CPU about 0.01 ms
 a tick for 100,000 characters, whether a frame is made or not.
 
-Opaque images of 16 by 16 pixels, drawn by an ordinary `each`, add to a
+Opaque images of 16 by 16 pixels, drawn by an ordinary `every`, add to a
 tick:
 
 | Images                          | RTX 5090 | Integrated Radeon | `llvmpipe`, 32 threads |
@@ -3871,12 +3871,12 @@ tick:
 
 Drawn by a GPU block with one draw statement, a million 16 by 16 images
 take 2.5 ms on the RTX 5090 (its records never travel from the CPU) and
-the same as an ordinary `each` on the Radeon and `llvmpipe`; a million
-image draws in an ordinary `each` take about 2.3 ms of the CPU's time in
+the same as an ordinary `every` on the Radeon and `llvmpipe`; a million
+image draws in an ordinary `every` take about 2.3 ms of the CPU's time in
 a tick, whether a frame is made or not.
 
 Rotated 16 by 16 rectangles and rotated 16 by 16 opaque images (across a
-range of angles), drawn by an ordinary `each`, add to a tick:
+range of angles), drawn by an ordinary `every`, add to a tick:
 
 | Rotated draws (16 by 16) | RTX 5090 | Integrated Radeon | `llvmpipe`, 32 threads |
 | ------------------------ | -------- | ----------------- | ---------------------- |
@@ -3922,10 +3922,10 @@ can, suggests a fix:
 
 ```
 error: unknown component `Postion`
-  --> move.12am:14:8
+  --> move.12am:14:9
    |
-14 |   each Postion, Velocity do |pos, vel|
-   |        ^^^^^^^ did you mean `Position`?
+14 |   every Postion, Velocity do |pos, vel|
+   |         ^^^^^^^ did you mean `Position`?
 ```
 
 **Runtime errors** print a message with the source location to standard error
@@ -3945,7 +3945,7 @@ The runtime errors are:
 - an `Int` raised to a negative power,
 - `rand(n)` with `n <= 0`,
 - `World.tick`, `World.run` or `Window.open` called while a tick is in
-  progress, or from a function called inside the body of an `each`,
+  progress, or from a function called inside the body of an `every`,
 - `Window.open` while a window is open, with a width or height less than 1
   or more than 8192, or when no window can be shown,
 - `ljust` or `rjust` given an empty padding string, whatever `n` is,
@@ -3957,9 +3957,9 @@ which a [session](#a-session) refuses instead; see [Driving](#driving),
 [Without a display](#without-a-display) and
 [Commands for the keyboard and the mouse](#commands-for-the-keyboard-and-the-mouse).
 
-In a GPU system an error is reported when the `each` it happened in ends,
+In a GPU system an error is reported when the `every` it happened in ends,
 and its message names no value; the last error in the list is reported
-when the `each` begins. See
+when the `every` begins. See
 [Runtime errors in a GPU system](#runtime-errors-in-a-gpu-system).
 
 A loop that runs on several cores stops with the error it stops with on
@@ -4004,7 +4004,7 @@ type        = TYPE | "[" type "]"
 
 block       = { statement NL }
 statement   = simple [ ("if" | "unless") expr ]
-            | if | unless | case | while | until | loop | each | on
+            | if | unless | case | while | until | loop | every | on
 simple      = IDENT ":" type "=" expr
             | place ASSIGN_OP expr
             | "return" [ expr ] | "break" | "next"
@@ -4020,7 +4020,7 @@ then        = NL | "then"
 while       = "while" expr NL block "end"
 until       = "until" expr NL block "end"
 loop        = "loop" do_block
-each        = "each" query do_block
+every       = "every" query do_block
 on          = "on" TYPE do_block
 query       = term { "," term } { "," filter }
 term        = TYPE
@@ -4129,9 +4129,9 @@ A loop on several cores leaves these out: `Float` sums, strings and lists,
 GPU systems leave these out: structural changes, events, output, strings,
 lists, `e[C]`, `has?`, `alive?` and `World.count` inside one; collecting a
 result across entities, such as a sum or a minimum, into a resource; spatial
-structures, so a nested `each` visits every pair; `Math.exp`, `Math.log` and
+structures, so a nested `every` visits every pair; `Math.exp`, `Math.log` and
 `**` other than a square in a strict GPU system; a draw in a loop inside a
-GPU block, in its nested `each` and in a function a GPU system calls;
+GPU block, in its nested `every` and in a function a GPU system calls;
 `Draw.text`; and the use of more than one GPU.
 
 ## Specs

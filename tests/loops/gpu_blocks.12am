@@ -12,20 +12,20 @@ component Heat
 end
 
 gpu system gravity
-  each Body do |a|
+  every Body do |a|
     pull: Float = 0.0
-    each Body do |b|
+    every Body do |b|
       pull += (b.x - a.x) * b.mass
     end
     a.vx += pull * Time.dt
   end
-  each Body do |body|
+  every Body do |body|
     body.x += body.vx * Time.dt
   end
 end
 
 strict gpu system cool
-  each Heat do |heat|
+  every Heat do |heat|
     heat.value *= 0.5
   end
 end

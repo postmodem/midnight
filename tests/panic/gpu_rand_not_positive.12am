@@ -6,7 +6,7 @@ component Die
 end
 
 gpu system roll
-  each Die do |die|
+  every Die do |die|
     die.face = rand(die.sides)
   end
 end

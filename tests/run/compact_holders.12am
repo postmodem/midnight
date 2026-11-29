@@ -28,7 +28,7 @@ event Hit
 end
 
 system move
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     pos.x += vel.dx * Time.dt
     pos.y += vel.dy * Time.dt
   end
@@ -36,7 +36,7 @@ end
 
 system damage
   on Hit do |hit|
-    each Health do |health|
+    every Health do |health|
       health.hp -= hit.damage
       health.armor += 1
     end

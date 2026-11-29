@@ -695,12 +695,12 @@ struct TermUse {
 /// block does not need its column.
 fn gpu_blocks(body: &Block) -> impl Iterator<Item = Vec<TermUse>> + '_ {
     body.stmts.iter().filter_map(|stmt| {
-        let StmtKind::Each { query, body, .. } = &stmt.kind else {
+        let StmtKind::Every { query, body, .. } = &stmt.kind else {
             return None;
         };
         let mut terms: Vec<TermUse> = components(query).collect();
         for inner in &body.stmts {
-            if let StmtKind::Each { query, .. } = &inner.kind {
+            if let StmtKind::Every { query, .. } = &inner.kind {
                 terms.extend(components(query).map(|term| TermUse {
                     write: false,
                     overwrite: false,
@@ -895,7 +895,7 @@ impl<'p> Walker<'p> {
                 self.block(body);
                 self.counting = outside;
             }
-            StmtKind::Each { query, body, .. } => {
+            StmtKind::Every { query, body, .. } => {
                 let outside = self.enter_loop(stmt);
                 for term in components(query) {
                     self.read(term.component, term.write, term.overwrite, term.filter);

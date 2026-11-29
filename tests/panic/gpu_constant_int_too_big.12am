@@ -14,7 +14,7 @@ component Level
 end
 
 gpu system clamp
-  each Level do |level|
+  every Level do |level|
     level.n = max(level.n, LIMITS.low)
   end
 end

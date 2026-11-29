@@ -111,7 +111,7 @@ fn wanted(v: &[(&str, bool)]) -> Vec<(String, bool)> {
 fn systems_check() {
     let d = Temp::new();
     d.write("meta", "areas: ecs\n");
-    d.write("systems", "hunt each\nreport\n");
+    d.write("systems", "hunt every\nreport\n");
     assert_eq!(
         Task::new(&d.0).expect("a task").systems().expect("systems"),
         wanted(&[("hunt", true), ("report", false)])
@@ -125,19 +125,19 @@ fn systems_check() {
         "require \"lib/more\"\nsystem hunt\nend\n# system report\n",
     );
     d.write("prog/lib/more.12am", "  gpu system settle\nend\n");
-    let loops = "solution.12am:3  system hunt  each Fox  one core: prints at line 4\n";
+    let loops = "solution.12am:3  system hunt  every Fox  one core: prints at line 4\n";
     let w = wanted(&[("hunt", true), ("settle", false), ("report", false)]);
     assert_eq!(grade::missing_systems(&prog, Some(loops), &w), ["report"]);
     assert_eq!(
         grade::missing_systems(&prog, None, &w),
-        ["hunt each", "report"]
+        ["hunt every", "report"]
     );
 
     d.write(
         "prog/solution.12am",
         "system hunt\n  chase(1)\nend\n\nsystem report\n  puts 1\nend\n",
     );
-    let helper = "solution.12am:9  def chase  each Fox  cores\n";
+    let helper = "solution.12am:9  def chase  every Fox  cores\n";
     assert!(
         grade::missing_systems(
             &prog,
@@ -148,7 +148,7 @@ fn systems_check() {
     );
     assert_eq!(
         grade::missing_systems(&prog, Some(helper), &wanted(&[("report", true)])),
-        ["report each"]
+        ["report every"]
     );
 }
 
@@ -211,9 +211,9 @@ fn output_is_compared_as_bytes() {
 
 #[test]
 fn loops_check() {
-    let out = "s.12am:4  system walk   each Pos  cores\n\
-               s.12am:9  system walk   each Vel  one core: assigns `best` at line 10\n\
-               s.12am:12  system count  each Pos  one core: prints at line 13\n";
+    let out = "s.12am:4  system walk   every Pos  cores\n\
+               s.12am:9  system walk   every Vel  one core: assigns `best` at line 10\n\
+               s.12am:12  system count  every Pos  one core: prints at line 13\n";
     assert!(grade::loops_ok(
         out,
         &pairs(&[("system count", "one core")])

@@ -1,0 +1,5 @@
+error: queries are written with `every`, not `each`
+ --> tests/fail/query_each_with.12am:6:1
+  |
+6 | each with: Alive do |e|
+  | ^^^^ write `every …`; `.each` is for lists

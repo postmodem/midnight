@@ -22,7 +22,7 @@ resource Tally
 end
 
 system add_up
-  each Unit do |unit|
+  every Unit do |unit|
     Tally.total += unit.id
     Tally.total -= 1 if unit.id % 2 == 0
     Tally.count += 1
@@ -34,7 +34,7 @@ end
 def spread(limit: Int) -> Int
   below = 0
   above = 0
-  each Unit do |unit|
+  every Unit do |unit|
     if unit.id < limit
       below += 1
     else
@@ -47,11 +47,11 @@ end
 # A sum inside a counting loop of the block and inside a nested `each`.
 def pairs -> Int
   found = 0
-  each Unit, with: Light do |unit|
+  every Unit, with: Light do |unit|
     3.times do |k|
       found += k
     end
-    each Weight do |weight|
+    every Weight do |weight|
       found += 1 if weight.grams % 7 == unit.id % 7
     end
   end
@@ -82,7 +82,7 @@ puts pairs
 # A sum into a variable of the top level, inside a counting loop.
 seen = 0
 4.times do |round|
-  each Unit, with: Heavy do |unit|
+  every Unit, with: Heavy do |unit|
     seen += unit.id % (round + 2)
   end
 end

@@ -196,8 +196,8 @@ pub enum StmtKind {
     Loop {
         body: Block,
     },
-    /// `each Terms, with: …, without: … do |params| … end`
-    Each {
+    /// `every Terms, with: …, without: … do |params| … end`
+    Every {
         query: Query,
         params: Vec<Ident>,
         body: Block,
@@ -220,7 +220,7 @@ pub enum AssignOp {
     Mod,
 }
 
-/// The part of `each` between the keyword and `do`.
+/// The part of `every` between the keyword and `do`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Query {
     /// Component names, or `Entity`.

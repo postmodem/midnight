@@ -15,7 +15,7 @@ resource Target
 end
 
 gpu system check
-  each Entity, Pos, Seen do |e, pos, seen|
+  every Entity, Pos, Seen do |e, pos, seen|
     seen.matched = e == Target.e ? 1 : 0
     pos.x += 0.0
   end
@@ -29,7 +29,7 @@ World.tick
 
 # Overwrite Pos and Seen on the CPU so no data column stays active on the GPU,
 # then despawn `a` (swapping `b` into row 0).
-each Pos, Seen do |p, s|
+every Pos, Seen do |p, s|
   p.x += 10
   s.matched = 0
 end
@@ -37,6 +37,6 @@ a.despawn
 
 World.tick
 
-each Entity, Seen do |e, s|
+every Entity, Seen do |e, s|
   puts "#{e} #{s.matched}"
 end

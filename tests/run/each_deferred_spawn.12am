@@ -15,7 +15,7 @@ alive_inside = 0
 has_inside = 0
 count_inside = 0
 children: [Entity] = []
-each Cell do |cell|
+every Cell do |cell|
   visits += 1
   child = spawn(Cell(cell.gen + 1), Fresh)
   children.push(child)
@@ -36,14 +36,14 @@ puts children[0][Cell].gen
 puts children[1][Cell].gen
 
 # the statement form is queued the same way
-each Cell, with: Fresh do |cell|
+every Cell, with: Fresh do |cell|
   spawn Cell(cell.gen + 1)
   spawn
 end
 puts World.count(Cell)
 puts World.count
 gens = 0
-each Cell do |cell|
+every Cell do |cell|
   gens += cell.gen
 end
 puts gens

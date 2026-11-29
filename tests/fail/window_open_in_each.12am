@@ -5,6 +5,6 @@ component Seen
   n: Int = 0
 end
 
-each Seen do |seen|
+every Seen do |seen|
   Window.open("x", seen.n, 10)
 end

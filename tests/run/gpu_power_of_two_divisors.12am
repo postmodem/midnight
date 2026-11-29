@@ -15,7 +15,7 @@ component N
 end
 
 gpu system split
-  each N do |n|
+  every N do |n|
     n.q1 = n.v / 1
     n.q2 = n.v / 2
     n.q8 = n.v / 8
@@ -31,6 +31,6 @@ end
   spawn N(v, 0, 0, 0, 0, 0, 0, 0, 0)
 end
 World.tick
-each N do |n|
+every N do |n|
   puts "#{n.v}: #{n.q1} #{n.q2} #{n.q8} #{n.q1024} #{n.r1} #{n.r2} #{n.r8} #{n.r1024}"
 end

@@ -1249,8 +1249,8 @@ static Block *block_make(const MnGpuBlock *block) {
 
     /* What the device calls the block's objects in its error messages. */
     char name[128];
-    snprintf(name, sizeof name, "%s (each %u)", block->system,
-             (unsigned)block->each);
+    snprintf(name, sizeof name, "%s (every %u)", block->system,
+             (unsigned)block->every);
 
     WGPUBindGroupLayoutEntry *entries =
         mn_calloc(count, sizeof(WGPUBindGroupLayoutEntry));
@@ -1300,8 +1300,8 @@ static Block *block_make(const MnGpuBlock *block) {
     pipeline.compute.entryPoint = view("main");
     state->pipeline = wgpuDeviceCreateComputePipeline(gpu.device, &pipeline);
     if (!state->layout || !bindings || !shader || !state->pipeline) {
-        gpu_fail("can't build the pipeline of %s (each %u)", block->system,
-                 (unsigned)block->each);
+        gpu_fail("can't build the pipeline of %s (every %u)", block->system,
+                 (unsigned)block->every);
     }
     wgpuShaderModuleRelease(shader);
     wgpuPipelineLayoutRelease(bindings);

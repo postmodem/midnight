@@ -22,41 +22,41 @@ end
 
 def furthest -> Float
   far = 0.0
-  each Position do |pos|
+  every Position do |pos|
     far = pos.x if pos.x > far
   end
   far
 end
 
 system follow
-  each Position, Leader do |pos, leader|
+  every Position, Leader do |pos, leader|
     pos.x = leader.who[Position].x
   end
 end
 
 system crowd
-  each Position do |pos|
-    each Position do |other|
+  every Position do |pos|
+    every Position do |other|
       pos.x += other.x * 0.01
     end
   end
 end
 
 system follow_called
-  each Position, Leader do |pos, leader|
+  every Position, Leader do |pos, leader|
     pos.x = where_is(leader.who)
   end
 end
 
 system crowd_called
-  each Position do |pos|
+  every Position do |pos|
     pos.x = furthest
   end
 end
 
 system flee
-  each Position, Velocity do |pos, vel|
-    each Position do |other|
+  every Position, Velocity do |pos, vel|
+    every Position do |other|
       vel.dx += (pos.x - other.x) * 0.01
     end
   end

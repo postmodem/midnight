@@ -173,7 +173,7 @@ pub fn parse_line(line: &str) -> Result<Value, String> {
 }
 
 /// Parses a JSON form: every line one object with a string `kind`, each
-/// ended by a newline, the first `{"kind":"midnight","format":2,...}` with
+/// ended by a newline, the first `{"kind":"midnight","format":3,...}` with
 /// a string `version`. Returns the lines after the first.
 pub fn parse_form(text: &str) -> Result<Vec<Value>, String> {
     if text.is_empty() {
@@ -198,7 +198,7 @@ pub fn parse_form(text: &str) -> Result<Vec<Value>, String> {
         .map(|(key, _)| key.as_str())
         .collect();
     if first.kind() != "midnight"
-        || first.int("format") != Ok(2)
+        || first.int("format") != Ok(3)
         || first.str("version").is_err()
         || keys != ["kind", "format", "version"]
     {
@@ -746,9 +746,9 @@ pub fn runtime_text(lines: &[Value]) -> Result<String, String> {
                 line.str("difference")?
             ),
             "gpu_cpu_block" => format!(
-                "midnight: gpu: {} (each {}) runs on the CPU: {}",
+                "midnight: gpu: {} (every {}) runs on the CPU: {}",
                 line.str("system")?,
-                line.int("each")?,
+                line.int("every")?,
                 line.str("reason")?
             ),
             "threads" => format!("midnight: threads: {}", line.int("threads")?),
@@ -1207,7 +1207,7 @@ mod tests {
 
     #[test]
     fn a_form_begins_with_the_midnight_line() {
-        let first = "{\"kind\":\"midnight\",\"format\":2,\"version\":\"0.9.0\"}\n";
+        let first = "{\"kind\":\"midnight\",\"format\":3,\"version\":\"0.14.0\"}\n";
         assert_eq!(parse_form(first).unwrap(), vec![]);
         let lines = parse_form(&format!("{first}{{\"kind\":\"x\"}}\n")).unwrap();
         assert_eq!(lines[0].kind(), "x");

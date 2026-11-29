@@ -97,11 +97,11 @@ pub(super) fn check(
     errors
 }
 
-/// The `each` statement of `block` that covers exactly `span`: its query
+/// The `every` statement of `block` that covers exactly `span`: its query
 /// and its body.
-fn source_each(block: &ast::Block, span: Span) -> Option<(&ast::Query, &ast::Block)> {
+fn source_every(block: &ast::Block, span: Span) -> Option<(&ast::Query, &ast::Block)> {
     block.stmts.iter().find_map(|stmt| match &stmt.kind {
-        ast::StmtKind::Each { query, body, .. } if stmt.span == span => Some((query, body)),
+        ast::StmtKind::Every { query, body, .. } if stmt.span == span => Some((query, body)),
         _ => None,
     })
 }
@@ -180,12 +180,15 @@ impl<'p> Pass<'p> {
         let name = &system.name;
         if system.body.block.stmts.is_empty() {
             self.errors.push(
-                Diagnostic::new(format!("GPU system `{name}` has no `each`"), decl.name.span)
-                    .label("the body of a GPU system is one or more `each` blocks"),
+                Diagnostic::new(
+                    format!("GPU system `{name}` has no `every`"),
+                    decl.name.span,
+                )
+                .label("the body of a GPU system is one or more `every` blocks"),
             );
         }
         for stmt in &system.body.block.stmts {
-            let StmtKind::Each {
+            let StmtKind::Every {
                 query,
                 params,
                 body,
@@ -193,13 +196,13 @@ impl<'p> Pass<'p> {
             } = &stmt.kind
             else {
                 self.errors.push(
-                    Diagnostic::new("statement outside `each` in a GPU system", stmt.span).label(
-                        "the body of a GPU system is `each` blocks and nothing else; move this into one, or into an ordinary system",
+                    Diagnostic::new("statement outside `every` in a GPU system", stmt.span).label(
+                        "the body of a GPU system is `every` blocks and nothing else; move this into one, or into an ordinary system",
                     ),
                 );
                 continue;
             };
-            let source = source_each(&decl.body, stmt.span);
+            let source = source_every(&decl.body, stmt.span);
             let mut walk = Walk::new(self, &system.body.locals, name, system.strict, None);
             walk.gpu_block(query, params, body, source);
         }
@@ -509,7 +512,7 @@ impl<'a, 'p> Walk<'a, 'p> {
             };
             self.report(
                 format!(
-                    "`{}` can't be a term of an `each` in a GPU system",
+                    "`{}` can't be a term of an `every` in a GPU system",
                     name.name
                 ),
                 name.span,
@@ -518,9 +521,9 @@ impl<'a, 'p> Walk<'a, 'p> {
         }
     }
 
-    /// An `each` inside a GPU block or inside a function. In a GPU block
+    /// An `every` inside a GPU block or inside a function. In a GPU block
     /// its parameters are read-only, whether or not it may be there.
-    fn each(
+    fn every(
         &mut self,
         stmt: &'p Stmt,
         query: &'p Query,
@@ -528,43 +531,43 @@ impl<'a, 'p> Walk<'a, 'p> {
         body: &'p Block,
         pos: Pos,
     ) {
-        const ONE: &str = "a GPU block holds one nested `each`, directly inside it";
+        const ONE: &str = "a GPU block holds one nested `every`, directly inside it";
         if self.reach.is_some() {
             self.not_allowed(
-                "each",
+                "every",
                 stmt.span,
-                "the only queries of a GPU system are its own `each` blocks",
+                "the only queries of a GPU system are its own `every` blocks",
             );
             self.block(body, Pos::Loop);
             return;
         }
         if self.each_depth >= 2 {
             self.report(
-                "`each` nested two deep in a GPU system",
+                "`every` nested two deep in a GPU system",
                 stmt.span,
                 format!("{ONE}, and that one holds none"),
             );
         } else if pos == Pos::Loop {
             self.report(
-                "nested `each` inside a loop in a GPU system",
+                "nested `every` inside a loop in a GPU system",
                 stmt.span,
-                format!("{ONE}; put the loop inside the `each`"),
+                format!("{ONE}; put the loop inside the `every`"),
             );
         } else if pos == Pos::Branch {
             self.report(
-                "nested `each` inside a branch in a GPU system",
+                "nested `every` inside a branch in a GPU system",
                 stmt.span,
-                format!("{ONE}; put the test inside the `each`"),
+                format!("{ONE}; put the test inside the `every`"),
             );
         } else if self.nested_seen {
             self.report(
-                "second nested `each` in a GPU block",
+                "second nested `every` in a GPU block",
                 stmt.span,
                 format!("{ONE}; give this one a GPU block of its own"),
             );
         } else {
             self.nested_seen = true;
-            let source = self.source.and_then(|block| source_each(block, stmt.span));
+            let source = self.source.and_then(|block| source_every(block, stmt.span));
             if let Some((source, _)) = source {
                 self.terms(query, source);
             }
@@ -636,7 +639,7 @@ impl<'a, 'p> Walk<'a, 'p> {
             StmtKind::Break => {
                 if self.reach.is_none() && self.loops == 0 {
                     self.report(
-                        "`break` can't leave the `each` of a GPU system",
+                        "`break` can't leave the `every` of a GPU system",
                         span,
                         format!("{NO_ORDER}; `next` ends the run for this entity"),
                     );
@@ -656,12 +659,12 @@ impl<'a, 'p> Walk<'a, 'p> {
                 self.expr(list);
                 self.loop_body(body);
             }
-            StmtKind::Each {
+            StmtKind::Every {
                 query,
                 params,
                 body,
                 ..
-            } => self.each(stmt, query, params, body, pos),
+            } => self.every(stmt, query, params, body, pos),
             StmtKind::On { body, .. } => {
                 self.not_allowed(
                     "on",
@@ -712,7 +715,7 @@ impl<'a, 'p> Walk<'a, 'p> {
                 let place = if self.reach.is_some() {
                     Some("in a function called from a GPU system")
                 } else if self.each_depth >= 2 {
-                    Some("in the nested `each` of a GPU block")
+                    Some("in the nested `every` of a GPU block")
                 } else if self.loops > 0 {
                     Some("in a loop inside a GPU block")
                 } else {
@@ -734,7 +737,7 @@ impl<'a, 'p> Walk<'a, 'p> {
     /// code. Returns whether it did.
     fn write(&mut self, place: &'p Place) -> bool {
         const WRITES: &str =
-            "a GPU system writes only to the component parameters of its outer `each`";
+            "a GPU system writes only to the component parameters of its outer `every`";
         let mut root = place;
         while let PlaceKind::Field { base, .. } | PlaceKind::Index { base, .. } = &root.kind {
             root = base;
@@ -743,7 +746,7 @@ impl<'a, 'p> Walk<'a, 'p> {
             PlaceKind::ResourceField(..) => format!("resources are read-only there: {WRITES}"),
             PlaceKind::Time(_) => format!("`Time` is read-only there: {WRITES}"),
             PlaceKind::Local(id) if self.nested_params.contains(id) => format!(
-                "`{}` is a parameter of the nested `each`, which is read-only: {WRITES}",
+                "`{}` is a parameter of the nested `every`, which is read-only: {WRITES}",
                 self.locals[id.0].name
             ),
             PlaceKind::Local(id) if self.entity_params.contains(id) => format!(
@@ -899,7 +902,7 @@ impl<'a, 'p> Walk<'a, 'p> {
                     format!("`entity[{name}]` is not allowed {}", self.here()),
                     place.span,
                     format!(
-                        "a GPU system reaches components through its queries; make `{name}` a term of an `each`"
+                        "a GPU system reaches components through its queries; make `{name}` a term of an `every`"
                     ),
                 );
                 self.expr(entity);
@@ -1102,7 +1105,7 @@ impl<'a, 'p> Walk<'a, 'p> {
             ExprKind::WorldCount(_) => self.not_allowed(
                 "World.count",
                 span,
-                "the only queries of a GPU system are its `each` blocks; count in an ordinary system and keep the result in a resource",
+                "the only queries of a GPU system are its `every` blocks; count in an ordinary system and keep the result in a resource",
             ),
         }
     }

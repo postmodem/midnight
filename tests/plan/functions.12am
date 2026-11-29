@@ -18,7 +18,7 @@ end
 tag Anchor
 
 gpu system move
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     pos.x += vel.dx * Time.dt
     pos.y += vel.dy * Time.dt
   end
@@ -26,7 +26,7 @@ end
 
 def total_x -> Float
   sum = 0.0
-  each Position do |pos|
+  every Position do |pos|
     sum += pos.x
   end
   sum
@@ -45,7 +45,7 @@ system audit
 end
 
 system pin
-  each Entity, with: Anchor do |e|
+  every Entity, with: Anchor do |e|
     hold(e)
   end
 end

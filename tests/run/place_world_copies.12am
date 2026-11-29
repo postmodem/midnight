@@ -14,7 +14,7 @@ resource Config
 end
 
 def check_copies
-  each Health, Inventory do |h, inv|
+  every Health, Inventory do |h, inv|
     saved = h
     saved.hp = 1
     items = inv.items

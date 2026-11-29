@@ -10,6 +10,6 @@ def step(n: Int)
   World.tick if n > 2
 end
 
-each Health do |health|
+every Health do |health|
   step(health.hp)
 end

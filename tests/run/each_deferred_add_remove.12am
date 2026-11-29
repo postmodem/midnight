@@ -20,7 +20,7 @@ shield_inside = 0
 power_inside = 0
 hp_inside = 0
 count_inside = 0
-each Entity, Health do |e, h|
+every Entity, Health do |e, h|
   e.add(Marked)
   e.add(Health(h.hp + 100))
   e.remove(Shield)

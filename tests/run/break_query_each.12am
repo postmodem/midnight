@@ -13,7 +13,7 @@ end
 
 def visit_two -> Int
   seen = 0
-  each Coin do |coin|
+  every Coin do |coin|
     seen += coin.value
     break if seen == 2
   end
@@ -21,7 +21,7 @@ def visit_two -> Int
 end
 
 system first_only
-  each Coin do |coin|
+  every Coin do |coin|
     Tally.visits += coin.value
     break
   end
@@ -33,7 +33,7 @@ end
 end
 
 count = 0
-each Coin do |c|
+every Coin do |c|
   count += c.value
   break if count == 3
 end

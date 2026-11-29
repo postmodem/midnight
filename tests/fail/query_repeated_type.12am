@@ -6,6 +6,6 @@ component Position
   y: Float
 end
 
-each Position, Position do |a, b|
+every Position, Position do |a, b|
   puts a.x + b.x
 end

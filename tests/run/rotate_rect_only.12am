@@ -49,7 +49,7 @@ system draw_cpu
 end
 
 strict gpu system draw_gpu
-  each Box do |b|
+  every Box do |b|
     Draw.rect(b.x, b.y, b.w, b.h, Color(120, 220, 255, 200), angle: b.a)
   end
 end

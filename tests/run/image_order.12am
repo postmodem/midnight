@@ -27,7 +27,7 @@ end
 
 system body
   Draw.text(2, 2, "UNDER", 12, Color(180, 180, 180))
-  each Actor do |a|
+  every Actor do |a|
     Draw.image(a.x, 12, WALK[a.frame], 4, WHITE)
     Draw.circle(a.x + 4, 16, 2, Color(255, 0, 0))
   end

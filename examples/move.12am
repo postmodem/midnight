@@ -11,14 +11,14 @@ end
 tag Frozen
 
 system move
-  each Position, Velocity, without: Frozen do |pos, vel|
+  every Position, Velocity, without: Frozen do |pos, vel|
     pos.x += vel.dx * Time.dt
     pos.y += vel.dy * Time.dt
   end
 end
 
 system report
-  each Entity, Position do |e, pos|
+  every Entity, Position do |e, pos|
     puts "#{e} is at (#{pos.x}, #{pos.y})"
   end
 end

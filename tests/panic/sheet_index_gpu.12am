@@ -10,7 +10,7 @@ component Moth
 end
 
 gpu system pick
-  each Moth do |m|
+  every Moth do |m|
     m.pic = WALK[m.frame]
   end
 end

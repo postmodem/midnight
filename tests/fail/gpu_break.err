@@ -1,4 +1,4 @@
-error: `break` can't leave the `each` of a GPU system
+error: `break` can't leave the `every` of a GPU system
   --> tests/fail/gpu_break.12am:15:7
    |
 15 |       break

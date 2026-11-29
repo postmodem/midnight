@@ -10,7 +10,7 @@ def share(x: Float) -> Float
 end
 
 gpu system spread
-  each Body do |body|
+  every Body do |body|
     body.x = share(body.x)
   end
 end

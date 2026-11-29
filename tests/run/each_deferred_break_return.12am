@@ -11,7 +11,7 @@ end
 tag Marked
 
 def mark_first -> Int
-  each Entity, Item do |e, item|
+  every Entity, Item do |e, item|
     e.add(Marked)
     return item.n
   end
@@ -19,7 +19,7 @@ def mark_first -> Int
 end
 
 def despawn_one
-  each Entity, Item do |e, item|
+  every Entity, Item do |e, item|
     e.despawn
     return
   end
@@ -34,7 +34,7 @@ puts got > 0
 puts World.count(Item, with: Marked)
 
 visits = 0
-each Entity, Item, without: Marked do |e, item|
+every Entity, Item, without: Marked do |e, item|
   visits += 1
   e.despawn
   break
@@ -42,7 +42,7 @@ end
 puts visits
 puts World.count(Item)
 
-each Entity, Item do |e, item|
+every Entity, Item do |e, item|
   e.add(Marked)
   next
 end
@@ -51,7 +51,7 @@ puts World.count(Item, with: Marked)
 # a return out of a function's each does not apply the queue while an outer
 # each is still running
 spawn Trigger(1)
-each Trigger do |trigger|
+every Trigger do |trigger|
   despawn_one
   puts World.count(Item)
 end

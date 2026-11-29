@@ -18,19 +18,19 @@ end
 tag Frozen
 
 gpu system cool
-  each Heat, Rate do |heat, rate|
+  every Heat, Rate do |heat, rate|
     heat.value -= rate.loss * Time.dt
   end
 end
 
 system freeze
-  each Entity, with: Heat, without: Frozen do |e|
+  every Entity, with: Heat, without: Frozen do |e|
     e.add(Frozen)
   end
 end
 
 system thaw
-  each Entity, with: Frozen do |e|
+  every Entity, with: Frozen do |e|
     e.remove(Frozen)
   end
 end

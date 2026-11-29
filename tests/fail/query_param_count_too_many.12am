@@ -6,6 +6,6 @@ component Position
   y: Float
 end
 
-each Position do |pos, vel|
+every Position do |pos, vel|
   puts pos.x
 end

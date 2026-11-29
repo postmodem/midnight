@@ -28,51 +28,51 @@ def slow
 end
 
 system field
-  each Health do |health|
+  every Health do |health|
     Stats.last = health.hp
   end
 end
 
 system scaled
-  each Health do |health|
+  every Health do |health|
     Stats.scale *= 2
   end
 end
 
 system part
-  each Health do |health|
+  every Health do |health|
     Stats.pair.a = health.hp
   end
 end
 
 system dt
-  each Health do |health|
+  every Health do |health|
     Time.dt = 0.25
   end
 end
 
 system variable
   best = 0
-  each Health do |health|
+  every Health do |health|
     best = health.hp if health.hp > best
   end
 end
 
 system variable_part
   pair = Pair(0, 0)
-  each Health do |health|
+  every Health do |health|
     pair.b = health.hp
   end
 end
 
 system called_field
-  each Health do |health|
+  every Health do |health|
     record(health.hp)
   end
 end
 
 system called_dt
-  each Health do |health|
+  every Health do |health|
     slow if health.hp < 0
   end
 end

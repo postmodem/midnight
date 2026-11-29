@@ -6,7 +6,7 @@ component Body
 end
 
 gpu system scatter
-  each Body do |body|
+  every Body do |body|
     srand(7)
     srand
     body.x = rand

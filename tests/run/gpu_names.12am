@@ -30,7 +30,7 @@ def select(u: Int, row: Int, g: Int) -> Int
 end
 
 gpu system switch
-  each MnEntity do |atomic|
+  every MnEntity do |atomic|
     vec3 = atomic.mod + 1
     const = main(vec3, atomic.type)
     discard = select(const, atomic.f32, 2)
@@ -42,6 +42,6 @@ end
 
 spawn MnEntity(1, 2, 3, 0, 0.25, Words(10, 20, 30))
 World.tick
-each MnEntity do |atomic|
+every MnEntity do |atomic|
   puts atomic
 end

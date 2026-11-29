@@ -29,14 +29,14 @@ end
 tag Marked
 
 gpu system move
-  each Position, Velocity do |pos, vel|
+  every Position, Velocity do |pos, vel|
     pos.x += vel.dx
     pos.y += vel.dy
   end
 end
 
 system mark
-  each Tagger do |tagger|
+  every Tagger do |tagger|
     tagger.a.add(Marked)
     tagger.b.add(Marked)
     tagger.c.add(Marked)
@@ -44,7 +44,7 @@ system mark
 end
 
 system untag
-  each Tagger do |tagger|
+  every Tagger do |tagger|
     tagger.off.remove(Marked)
   end
 end
@@ -66,10 +66,10 @@ end
 end
 
 sum = 0
-each Position, Velocity, with: Marked do |pos, vel|
+every Position, Velocity, with: Marked do |pos, vel|
   sum = (sum * 31 + pos.x * 1000 + pos.y + vel.dx * 7 + vel.dy) % 1000003
 end
-each Position, Velocity, without: Marked do |pos, vel|
+every Position, Velocity, without: Marked do |pos, vel|
   sum = (sum * 31 + pos.x * 1000 + pos.y + vel.dx * 7 + vel.dy) % 1000003
 end
 puts "#{World.count(Position, with: Marked)} marked, checksum #{sum}"

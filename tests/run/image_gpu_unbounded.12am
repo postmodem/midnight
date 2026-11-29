@@ -14,11 +14,11 @@ component Moth
 end
 
 gpu system show
-  each Moth do |m|
+  every Moth do |m|
     pic = WALK[m.frame]
     Draw.image(m.x, m.y, pic, 4, WHITE)
   end
-  each Moth do |m|
+  every Moth do |m|
     m.x += 2.0
   end
 end

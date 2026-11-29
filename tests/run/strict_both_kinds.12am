@@ -16,13 +16,13 @@ def shrink(v: Float) -> Float
 end
 
 gpu system loose
-  each Loose do |l|
+  every Loose do |l|
     l.x = shrink(l.x)
   end
 end
 
 strict gpu system exact
-  each Exact do |e|
+  every Exact do |e|
     e.x = shrink(e.x)
   end
 end
@@ -30,9 +30,9 @@ end
 spawn Loose(1.0e-10)
 spawn Exact(1.0e-10)
 World.tick
-each Loose do |l|
+every Loose do |l|
   puts "loose #{l.x}"
 end
-each Exact do |e|
+every Exact do |e|
   puts "exact #{e.x}"
 end

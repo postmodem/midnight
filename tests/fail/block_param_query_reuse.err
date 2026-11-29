@@ -1,8 +1,8 @@
 error: block parameter `pos` reuses a name that is already in scope
-  --> tests/fail/block_param_query_reuse.12am:11:19
+  --> tests/fail/block_param_query_reuse.12am:11:20
    |
-11 | each Position do |pos|
-   |                   ^^^
+11 | every Position do |pos|
+   |                    ^^^
 note: `pos` is defined here
  --> tests/fail/block_param_query_reuse.12am:9:1
   |

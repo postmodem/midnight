@@ -44,7 +44,7 @@ component Spot
 end
 
 gpu system show
-  each Spot do |s|
+  every Spot do |s|
     if IMAGES
       if ROTATED
         Draw.image(s.x, s.y, SPRITE, 1, WHITE, angle: s.angle)

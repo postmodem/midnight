@@ -10,7 +10,7 @@ event Push
 end
 
 gpu system pushed
-  each Body do |body|
+  every Body do |body|
     on Push do |push|
       body.x += push.dx
     end

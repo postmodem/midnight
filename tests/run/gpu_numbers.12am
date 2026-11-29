@@ -42,7 +42,7 @@ component Maths
 end
 
 gpu system compute
-  each Number, Ints, Floats do |number, ints, floats|
+  every Number, Ints, Floats do |number, ints, floats|
     ints.absolute = number.n.abs
     ints.clamped = number.n.clamp(-5, 5)
     ints.least = min(number.n, 4)
@@ -57,7 +57,7 @@ gpu system compute
     floats.cents = (number.x * 1.2345).round(2)
     floats.tens = (number.x * 100.0 + 3.0).round(-1)
   end
-  each Number, Maths do |number, maths|
+  every Number, Maths do |number, maths|
     x = number.x
     maths.root = Math.sqrt(x.abs)
     maths.sine = Math.sin(x)
@@ -76,14 +76,14 @@ spawn Number(2.5, -7), Ints(0, 0, 0, 0, 0), Floats(0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
 spawn Number(-0.25, 12), Ints(0, 0, 0, 0, 0), Floats(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), Maths(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
 spawn Number(1.0, 3), Ints(0, 0, 0, 0, 0), Floats(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), Maths(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
 World.tick
-each Ints do |ints|
+every Ints do |ints|
   puts ints
 end
-each Floats do |f|
+every Floats do |f|
   print f.absolute, " ", f.clamped, " ", f.least, " ", f.most, " ", f.mixed, " ", f.quarter, " "
   puts "#{f.cents.round(2)} #{f.tens.round(2)}"
 end
-each Maths do |m|
+every Maths do |m|
   print m.root.round(2), " ", m.sine.round(2), " ", m.cosine.round(2), " ", m.tangent.round(2), " "
   print m.angle.round(2), " ", m.grown.round(2), " ", m.logged.round(2), " "
   puts "#{m.squared.round(2)} #{(m.cubed * 10.0).round(2)} #{m.rooted.round(2)}"

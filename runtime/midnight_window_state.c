@@ -1202,7 +1202,7 @@ void mn_window_open(MnString title, int64_t width, int64_t height, MnLoc loc) {
         mn_panic(loc, "Window.open called while a tick is in progress");
     }
     if (mn_world.defer_depth != 0) {
-        mn_panic(loc, "Window.open called inside an `each`");
+        mn_panic(loc, "Window.open called inside an `every`");
     }
     if (win.open) mn_panic(loc, "Window.open called while a window is open");
     const char *names[2] = {"width", "height"};

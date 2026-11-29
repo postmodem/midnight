@@ -12,7 +12,7 @@ component Motion
 end
 
 gpu system slow
-  each Motion do |motion|
+  every Motion do |motion|
     motion.drag += 0
   end
 end

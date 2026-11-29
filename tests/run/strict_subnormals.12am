@@ -26,7 +26,7 @@ component Literal
 end
 
 strict gpu system flush
-  each Row do |r|
+  every Row do |r|
     r.copy = r.a
     r.negated = -r.a
     r.magnitude = r.a.abs
@@ -38,7 +38,7 @@ strict gpu system flush
     r.below = r.a < 0.0
     r.floored = r.a.floor
   end
-  each Literal do |l|
+  every Literal do |l|
     l.positive = 1.0e-30 * 1.0e-10
     l.negative = -1.0e-30 * 1.0e-10
     l.boundary = 0.88218581676483154 * 1.332479295443361e-38
@@ -58,9 +58,9 @@ spawn Row(0.9999999403953552, smallest)
 spawn Row(-0.6188775897026062, 1.8993971500912414e-38)
 spawn Literal()
 World.tick
-each Row do |r|
+every Row do |r|
   puts "#{r.a} #{r.b}: #{r.copy} #{r.negated} #{r.magnitude} #{r.sum} #{r.product} #{r.quotient} #{r.root} #{r.is_zero} #{r.below} #{r.floored}"
 end
-each Literal do |l|
+every Literal do |l|
   puts "#{l.positive} #{l.negative} #{l.boundary}"
 end
