@@ -112,7 +112,7 @@ Counts: 348 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
 | Assignment copies: strings | `value_copy_strings` |
 | Assignment copies: structs holding lists, strings, structs | `value_copy_structs`, `struct_fields_lists` |
 | Place: a local variable, its fields and elements (`path.points[0].x`) | `place_kinds`, `struct_fields_lists`, `list_index_write` |
-| Place: a query `each` parameter, whole and by field | `place_kinds`, `query_terms`, `each_field_writes_immediate`, `component_entity` |
+| Place: a query `every` parameter, whole and by field | `place_kinds`, `query_terms`, `each_field_writes_immediate`, `component_entity` |
 | Place: `entity[Component]`, whole and by field | `place_kinds`, `entity_operations` |
 | Place: `Resource.field`, and fields and elements of it | `place_kinds`, `resource_fields` |
 | Read-only: function and method parameters, `self` | `fail/readonly_function_param`, `fail/readonly_function_param_field`, `fail/readonly_method_param`, `fail/readonly_self_field`, `fail/readonly_self_dot_field` |
@@ -188,13 +188,13 @@ Counts: 348 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
 | `break` in `while`, `until`, `loop` | `break_basic_loops` |
 | `break` in `times`, `upto`, `downto` | `break_counting` |
 | `break` in list `each`, `each_with_index` | `break_list_each` |
-| `break` in a query `each` | `break_query_each`, `each_deferred_break_return` |
+| `break` in a query `every` | `break_query_each`, `each_deferred_break_return` |
 | `break` in `on` | `break_on`, `event_break_next` |
 | `break` leaves only the nearest loop | `break_nested`, `loop_loop` |
 | `next` in `while`, `until`, `loop` | `next_basic_loops` |
 | `next` in `times`, `upto`, `downto` | `next_counting` |
 | `next` in list `each`, `each_with_index` | `next_list_each` |
-| `next` in a query `each` | `next_query_each`, `query_nested`, `each_deferred_despawn` |
+| `next` in a query `every` | `next_query_each`, `query_nested`, `each_deferred_despawn` |
 | `next` in `on` | `next_on`, `event_break_next`, `event_combat` |
 | `next` continues only the nearest loop | `next_nested` |
 | `break` / `next` outside a loop | `fail/break_outside_loop`, `fail/next_outside_loop` |
@@ -281,7 +281,8 @@ Counts: 348 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
 | --- | --- |
 | One term, several terms, one block parameter per term | `query_terms` |
 | A component parameter is a view: field writes and whole assignment change the world | `query_terms`, `place_kinds`, `each_field_writes_immediate` |
-| `Entity` as a term; `each Entity do \|e\|` visits every entity | `query_terms`, `query_filters` |
+| `Entity` as a term; `every Entity do \|e\|` visits every entity | `query_terms`, `query_filters` |
+| `each` works as a normal identifier alongside `.each` for lists and `every` for queries; `every` is reserved | `each_as_identifier`, `fail/syntax_every_as_variable`, `fail/query_each_migration`, `fail/query_each_with`, `fail/query_each_without`, `fail/query_each_do` |
 | `with:` one type and a bracketed list | `query_filters`, `tag_basics` |
 | `without:` one type and a bracketed list | `query_filters`, `tag_basics`, `system_first_program` |
 | `with:` and `without:` together; components as filters | `query_filters` |
@@ -295,20 +296,20 @@ Counts: 348 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
 | `World.count` with no arguments | `query_count`, `entity_spawn_forms` |
 | `World.count` errors | `fail/count_tag_as_term`, `fail/count_non_component`, `fail/unknown_world_method_suggest` |
 
-## Structural changes inside `each`
+## Structural changes inside `every`
 
 | Rule | Files |
 | --- | --- |
 | Outside a query: immediate (top level, functions, systems, list iteration, counting loops, `while`, `on`) | `each_only_queries_defer`, `system_structural_changes`, `entity_operations` |
-| `spawn` inside `each` is queued; the entity is alive with no components yet; the running query does not visit it | `each_deferred_spawn` |
-| `despawn` inside `each` is queued; the entity is still alive | `each_deferred_despawn`, `system_structural_changes` |
-| `add` and `remove` inside `each` are queued; removed components still present | `each_deferred_add_remove` |
+| `spawn` inside `every` is queued; the entity is alive with no components yet; the running query does not visit it | `each_deferred_spawn` |
+| `despawn` inside `every` is queued; the entity is still alive | `each_deferred_despawn`, `system_structural_changes` |
+| `add` and `remove` inside `every` are queued; removed components still present | `each_deferred_add_remove` |
 | `has?`, `e[C]`, `World.count` and other queries see the world as it was | `each_deferred_spawn`, `each_deferred_despawn`, `each_deferred_add_remove` |
 | Applied in order | `each_deferred_order` |
-| Applied when the OUTERMOST `each` finishes | `each_deferred_nested` |
+| Applied when the OUTERMOST `every` finishes | `each_deferred_nested` |
 | Includes code in functions called from the block | `each_deferred_nested`, `fn_world_access` |
 | Field writes are immediate | `each_field_writes_immediate`, `each_deferred_add_remove` |
-| `break`, `next`, `return` out of `each`: the queue is applied when the outermost `each` is left | `each_deferred_break_return`, `refcount` |
+| `break`, `next`, `return` out of `every`: the queue is applied when the outermost `every` is left | `each_deferred_break_return`, `refcount` |
 | The changes a loop on several cores queues are applied in the order one thread makes them in | `cores_queued`, `cores_function` |
 
 ## Systems and ticks
@@ -321,7 +322,7 @@ Counts: 348 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
 | `World.run` until a tick in which `World.stop` was called has finished | `world_run_stop`, `exit_code_zero` |
 | `World.stop` has no effect outside `World.run` | `world_run_stop` |
 | `World.tick` / `World.run` during a tick is a runtime error | `panic/world_*` |
-| `World.tick` / `World.run` in the body of an `each` is a compile error, or a runtime error through a function | `fail/world_tick_in_each`, `panic/world_tick_in_each`, `panic/world_run_in_each` |
+| `World.tick` / `World.run` in the body of an `every` is a compile error, or a runtime error through a function | `fail/world_tick_in_each`, `panic/world_tick_in_each`, `panic/world_run_in_each` |
 | `Time.tick`: ticks completed, `0` during the first tick, read-only | `time_fields`, `time_default_dt`, `fail/readonly_time_tick` |
 | `Time.dt`: starts at `1.0 / 60`, writable | `time_default_dt`, `time_fields`, `system_first_program` |
 | `Time.elapsed`: goes up by `Time.dt` at the end of each tick, read-only | `time_fields`, `time_default_dt`, `fail/readonly_time_elapsed` |
@@ -406,7 +407,8 @@ run inside `tests/window/compositor.sh`.
 | Construct | Files |
 | --- | --- |
 | `Window`, `Color`, `WindowResized`, `WindowClosed` are built in and can't be declared | `fail/window_builtin_window`, `fail/window_builtin_color`, `fail/window_builtin_event` |
-| A program that names `Color` alone has no window; `Color`'s fields, the default alpha, a plain value, a field of a component | `color` |
+| A program that names `Color` alone has no window; `Color`'s fields, the default alpha, a plain value, a field of a component | `color`, `color_hex` |
+| `Color.hex("#RGB" \| "#RGBA" \| "#RRGGBB" \| "#RRGGBBAA")`: standalone, constants, field defaults, written `Image` palettes, split loops, `gpu system`, `strict gpu system`, and compile-time errors | `color_hex`, `color_hex_gpu`, `color_hex_window`, `fail/color_hex`, `fail/color_hex_calls`, `fail/color_hex_palette` |
 | A component of `Color` out of range is the error of any `UInt8` | `frame_bytes` (the colors of 256 ticks, wrapped with `% 256` where they would not fit) |
 | The fields of `Window`: 0 before a window is opened, the sizes asked for headless, kept after a close; `background` starts black and is assigned, also a field of it | `window_fields` |
 | Assigning a field other than `background` is a compile error | `fail/window_readonly_size` |
@@ -1661,11 +1663,16 @@ against that header.
 | `Sheet` used as a value, type, or non-integer index | `sheet_usage.12am` | 7 | Drawing: Images |
 | `WindowClosed` is a built-in event and can't be emitted | `window_emit_builtin.12am` | 5 | The window: events |
 | `Window.open` takes `Int` sizes: expected `Int`, found `Float` | `window_open_arguments.12am` | 4 | The window |
-| `Window.open` is not allowed inside an `each` | `window_open_in_each.12am` | 9 | The window |
+| `Window.open` is not allowed inside an `every` | `window_open_in_each.12am` | 9 | The window |
 | `Window.open` is not allowed in a function called from a GPU system | `window_open_in_gpu.12am` | 5 | The window |
 | `Window.open` has no value | `window_open_value.12am` | 4 | The window |
 | can't assign to `Window.width` | `window_readonly_size.12am` | 4 | The window |
 | unknown member `widht` for `Window` | `window_unknown_member.12am` | 4 | The window |
 | `greet` returns nothing, so its call can't be used as a value | `void_as_value.12am` | 8 | Functions |
 | `greet` returns nothing, so its call can't be used as a value (here, as an argument of `puts`) | `void_in_expression.12am` | 8 | Functions |
-| `World.tick` and `World.run` are not allowed in the body of a query `each`: at the top level, nested, in a function and in a system; `World.stop` there, and a tick in a list's `each`, are fine | `world_tick_in_each.12am` | 14, 16, 23, 29 | Systems and ticks |
+| `World.tick` and `World.run` are not allowed in the body of a query `every`: at the top level, nested, in a function and in a system; `World.stop` there, and a tick in a list's `each`, are fine | `world_tick_in_each.12am` | 14, 16, 23, 29 | Systems and ticks |
+| statement-form `each` query migration diagnostics (`each Pos`, `each with:`, `each without:`, `each do`) | `query_each_migration.12am`, `query_each_with.12am`, `query_each_without.12am`, `query_each_do.12am` | 4 to 8 | Queries |
+| `every` is a reserved keyword and can't be used as a variable name | `syntax_every_as_variable.12am` | 4 | Lexical structure: keywords |
+| `Color.hex` format diagnostics (missing `#`, length, invalid digits, whitespace, control char, backtick, UTF-8) | `color_hex.12am` | 4 to 19 | The window: Color |
+| `Color.hex` call diagnostics (unknown method, arity, keyword arg, non-literal/constant/interpolated, non-place assignment) | `color_hex_calls.12am` | 7 to 17 | The window: Color |
+| `Color.hex` inside written `Image` palettes (inline malformed, `do` block, failed constants) | `color_hex_palette.12am` | 4 to 12 | Drawing: Images |

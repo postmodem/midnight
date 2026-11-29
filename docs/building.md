@@ -47,7 +47,7 @@ A program with no GPU system and no window depends on libc and libm alone.
   systems and rotated draws compute 32-bit trigonometry with pure integer
   code in generated C and WGSL.
 - A program with a loop that can run on several cores (a GPU system, or an
-  `each` the compiler finds independent) is built with
+  `every` the compiler finds independent) is built with
   `-DMN_THREADS -pthread`, `runtime/midnight_loops.c` and
   `runtime/midnight_pool.c`, and uses POSIX threads. Any other program has
   no threads.
@@ -77,6 +77,6 @@ are how a program finds its libraries, so `midnight` removes
 `LD_LIBRARY_PATH` from the environment of the C compiler and of the
 program `midnight run` starts.
 
-For each `each` of a `gpu system` the compiler emits a WGSL compute shader,
+For each `every` of a `gpu system` the compiler emits a WGSL compute shader,
 embedded in the executable as text, and a C function with the same meaning.
 `midnight emit-wgsl` prints the shaders and `midnight emit-c` the C.

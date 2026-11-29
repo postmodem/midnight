@@ -1,6 +1,6 @@
 # 0018 — `every` for ECS queries and `Color.hex`
 
-- **Status:** approved
+- **Status:** implemented
 - **Depends on:** 0014
 
 ## Goal
@@ -622,3 +622,53 @@ so``.
 8. **Full suite green:** `nix flake check` passes cleanly (package,
    clippy with `-D warnings`, rustfmt, nixfmt, eval harness, GPU tests on
    `llvmpipe`, TSan, and window tests).
+
+---
+
+## Outcome
+
+Implemented in Midnight **0.14.0**.
+
+### Verification
+
+- **`every` keyword, `.each` lists, and migration diagnostic:**
+  `src/lexer.rs` (`Kw::Every`), `src/ast.rs` / `src/tir.rs`
+  (`StmtKind::Every`), `src/parser.rs`, and all checker, loops, plan,
+  emitter, runtime, and eval-harness touchpoints use `every` for ECS
+  queries while keeping `.each` and `.each_with_index` for lists.
+  `tests/run/each_as_identifier.12am` verifies `each` as a normal variable
+  and function name alongside `.each` and `every`; `tests/fail/query_each_*.12am`
+  and `tests/fail/syntax_every_as_variable.12am` verify the migration
+  diagnostics and reserved keyword error. All 386 `.12am` programs and
+  expected `.loops`, `.err`, and `.json` files are migrated.
+- **JSON `format: 3`:** `src/json.rs` (`FORMAT = 3`),
+  `runtime/midnight_rt.c`, `runtime/midnight_gpu_host.c` (`gpu_cpu_block`
+  `"every"` and `(every N)`), `runtime/midnight_gpu.c` (`%s (every %u)`),
+  `docs/json.md`, `tests/json/`, and `tests/json_lines/mod.rs` all agree on
+  `format: 3`.
+- **Compile-time `Color.hex(...)`:** `parse_hex_color` and
+  `check_color_hex` in `src/check/images.rs`, `color_namespace` in
+  `src/check/members.rs`, and `constant_form` in `src/check/exprs.rs`
+  validate and lower `#RGB`, `#RGBA`, `#RRGGBB`, and `#RRGGBBAA` directly
+  to `Color(r, g, b, a)` with zero `Type::String` in TIR. Covered by
+  `tests/run/color_hex.12am`, `tests/run/color_hex_gpu.12am`,
+  `tests/run/color_hex_window.12am`, `tests/fail/color_hex.12am`,
+  `tests/fail/color_hex_calls.12am`, `tests/fail/color_hex_palette.12am`,
+  and unit tests in `src/check/tests/{typed,diagnostics,images}.rs`.
+- **Zero-cost codegen parity (Acceptance Criterion 7):**
+  `color_hex_emits_identical_c_and_wgsl_to_same_line_color_constructor` in
+  `src/emit/tests/gpu.rs` verifies byte-for-byte identical `emit-c` and
+  `emit-wgsl` output between `Color.hex(…)` and same-line `Color(r, g, b, a)`
+  across ordinary expressions, constants, field defaults, split loops,
+  `gpu system`, and `strict gpu system`.
+- **Full suite:** 466 compiler unit tests, 4 `midnight-eval` unit tests,
+  95 eval harness tests, 137 integration suite tests, `gpu_programs` (228
+  builds of 114 programs), `window_drawn` (200 runs of 25 programs, 272
+  captures), `window_frames` (530 captures), `tsan_programs` (165 programs)
+  and `tsan_pool_stress`, `skill_is_short_and_works` (`skills/midnight/SKILL.md`
+  at 141 lines), `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`,
+  and `nix flake check` all pass cleanly.
+
+### Differences from the design
+
+- None.

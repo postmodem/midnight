@@ -1,6 +1,6 @@
 # The Midnight language
 
-This is Midnight 0.13.
+This is Midnight 0.14.
 
 Midnight is a compiled, statically typed language for games and
 simulations, built around the entity-component-system (ECS) pattern. Its
@@ -15,7 +15,7 @@ compiler and this document disagree, one of them has a bug.
 - [Entities](#entities) · [Queries](#queries) · [Structural changes inside `every`](#structural-changes-inside-every) · [Systems and ticks](#systems-and-ticks) · [Events](#events) · [Built-ins](#built-ins) · [Programs and files](#programs-and-files)
 - [Driving](#driving) · [The window](#the-window) · [Drawing](#drawing) · [Keyboard and mouse](#keyboard-and-mouse)
 - [GPU systems](#gpu-systems) · [Several cores](#several-cores) · [What things cost](#what-things-cost)
-- [Errors](#errors) · [Grammar](#grammar) · [Not in 0.13](#not-in-013) · [Specs](#specs)
+- [Errors](#errors) · [Grammar](#grammar) · [Not in 0.14](#not-in-014) · [Specs](#specs)
 
 ## A first program
 
@@ -461,8 +461,9 @@ be left out: by name in the keyword form, or from the end in the positional
 form. `Vec2()` uses every default.
 
 **Defaults** are constant expressions: literals, constants, enum variants,
-operators, constructors, list literals, `Entity.none`, `Image()`, constant
-expressions of images and sheets, and `Math` functions and constants.
+operators, constructors, `Color.hex(…)`, list literals, `Entity.none`,
+`Image()`, constant expressions of images and sheets, and `Math` functions and
+constants.
 
 **Methods.** Inside a method, the fields of the receiver are in scope by name
 and `self` is the whole value. Methods cannot modify the receiver; a method
@@ -552,12 +553,13 @@ three image and sheet declaration forms: `Image(path)`,
 (see [Images](#images)). Those three forms stand as the whole value of a
 top-level constant and nowhere else.
 
-Constant expressions also include `Image()`, an image constant, `SHEET[i]`
-with a constant-expression index, `SHEET.first` and `SHEET.last`, mirrors
-(`.flip_x`, `.flip_y`) and quarter turns (`.turn_cw`, `.turn_ccw`,
-`.turn_180`) of any of these, a sheet's `frames`, `columns` and `rows`, and
-`width` or `height` of any of them. Indexing a list constant is not a
-constant expression. Constants are visible everywhere and can't be changed.
+Constant expressions also include `Color.hex(…)`, `Image()`, an image
+constant, `SHEET[i]` with a constant-expression index, `SHEET.first` and
+`SHEET.last`, mirrors (`.flip_x`, `.flip_y`) and quarter turns (`.turn_cw`,
+`.turn_ccw`, `.turn_180`) of any of these, a sheet's `frames`, `columns` and
+`rows`, and `width` or `height` of any of them. Indexing a list constant is
+not a constant expression. Constants are visible everywhere and can't be
+changed.
 
 ## Entities
 
@@ -980,6 +982,22 @@ Its components are the bytes of an sRGB color, the numbers a paint
 program or a style sheet shows: `Color(255, 128, 0)` is orange. It is a
 plain value with the rules of any struct, and may be a field of a
 component. A component out of range is the error it is for any `UInt8`.
+
+`Color.hex("…")` constructs a `Color` from a compile-time plain string
+literal (single- or double-quoted, with no interpolation) in any of the
+four hex forms, with a required leading `#`, case-insensitive ASCII hex
+digits, and no whitespace:
+
+- `#RGB` — each nibble is duplicated, `a = 255` (`Color.hex("#f80")` == `Color(255, 136, 0, 255)`)
+- `#RGBA` — each nibble is duplicated (`Color.hex("#f80c")` == `Color(255, 136, 0, 204)`)
+- `#RRGGBB` — `r`, `g`, `b` byte pairs, `a = 255` (`Color.hex("#102030")` == `Color(16, 32, 48, 255)`)
+- `#RRGGBBAA` — `r`, `g`, `b`, `a` byte pairs (`Color.hex("#ff880080")` == `Color(255, 136, 0, 128)`)
+
+`Color.hex(…)` is checked and lowered to `Color(r, g, b, a)` at compile
+time, so it is a constant expression and works everywhere `Color(…)`
+works: standalone programs without a window, constants, field defaults,
+written picture palettes, split loops on several cores, and GPU systems
+(strict and non-strict).
 
 **`Window`** is a resource with one instance, like `Time`:
 
@@ -1830,9 +1848,10 @@ SLIME = Image(8, 6, GREENS, [
 - `colors` is a list literal, or the name of a constant defined above (in
   any file loaded before) written as such a list literal, with 1 to 16
   elements. Each element is `Color(r, g, b)` or `Color(r, g, b, a)` with
-  whole-number literals from 0 to 255 given by position, or the name of a
-  constant defined above written as one such `Color(…)`. Nothing else is
-  accepted here: no arithmetic, no name of a name, no named arguments.
+  whole-number literals from 0 to 255 given by position, `Color.hex("…")`,
+  or the name of a constant defined above written as one of those two
+  forms. Nothing else is accepted here: no arithmetic, no name of a name,
+  no named arguments.
 - Rows and columns are counted from 0 in diagnostics. Nothing in the form is
   computed at runtime.
 
@@ -4064,7 +4083,7 @@ argument on `Draw.rect` and `Draw.image`; it is not an expression. The `NL` afte
 block, may be left out when the block goes on along the same line:
 `xs.length.times do |i| xs[i] *= 2 end`.
 
-## Not in 0.13
+## Not in 0.14
 
 These are deliberately absent from this version: optional values and `nil`,
 maps and sets, ranges and slices, string indexing, user-defined generics,

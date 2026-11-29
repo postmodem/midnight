@@ -95,7 +95,7 @@ Sessions run windows headless. `capture` needs a device: don't set
   Write inline pictures (`Image(w, h, colors, rows)`) only when small: up
   to 16x16 texels (24 at most); use shapes or a PNG for larger art.
 - Draw with `Draw.image(x, y, image, scale, color)`: top-left corner,
-  `scale` is texel size in points, `Color(255, 255, 255)` draws as-is.
+  `scale` is texel size in points, `Color(255, 255, 255)` or `Color.hex("#fff")` draws as-is.
   Mirror with `.flip_x` / `.flip_y` (never a negative `scale`), quarter-turn
   with `.turn_cw` / `.turn_ccw` / `.turn_180` (swaps `.width`/`.height`),
   and animate with `WALK[(Time.tick / ticks) % WALK.frames]`.
@@ -124,7 +124,7 @@ The reference decides these; read it before choosing:
 ## Mistakes to avoid
 
 - Guessing names. Read the program, or let a refused `query` list them.
-  `query` takes the terms of an `each`, separated by commas:
+  `query` takes the terms of an `every`, separated by commas:
   `query Ball, Velocity`, never `query Ball Velocity`.
 - Resources are not components: `resource Score`, not `query Score`.
 - A `.drive` file of a program that ticks forever needs `quit` at its

@@ -173,7 +173,7 @@ given/           files placed beside TASK.md (optional)
 check.drive      the commands grading runs a window program with (optional)
 expected.draws   every `draws` answer of check.drive, as the suite's .draws files (optional)
 loops            `WHERE PLACE` lines the program must meet (optional)
-systems          `NAME` or `NAME each` lines, in the order they run, and `others after` (optional)
+systems          `NAME` or `NAME every` lines, in the order they run, and `others after` (optional)
 ```
 
 The rules are in the spec's "Tasks" section. In short: output is fixed to

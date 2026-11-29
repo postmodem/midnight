@@ -29,14 +29,14 @@ end
 tag Frozen
 
 system move
-  each Position, Velocity, without: Frozen do |pos, vel|
+  every Position, Velocity, without: Frozen do |pos, vel|
     pos.x += vel.dx * Time.dt
     pos.y += vel.dy * Time.dt
   end
 end
 
 system report
-  each Entity, Position do |e, pos|
+  every Entity, Position do |e, pos|
     puts "#{e} is at (#{pos.x}, #{pos.y})"
   end
 end
@@ -98,7 +98,7 @@ component Body
 end
 
 gpu system drift
-  each Body do |body|
+  every Body do |body|
     body.x += body.vx * Time.dt
     body.y += body.vy * Time.dt
   end
@@ -133,7 +133,7 @@ where nothing travels back to the CPU.
 ```ruby
 system show
   Draw.rect(0, 190, 320, 10, Color(40, 40, 60))
-  each Ball do |ball|
+  every Ball do |ball|
     Draw.circle(ball.x, ball.y, 4, Color(255, 200, 0))
   end
   Draw.text(8, 8, "SCORE #{Score.points.to_s.rjust(5, "0")}", 24, Color(255, 255, 255))
@@ -249,10 +249,10 @@ Errors come with the source line and, where possible, a suggestion:
 
 ```
 error: unknown component `Postion`
-  --> move.12am:14:8
+  --> move.12am:14:9
    |
-14 |   each Postion, Velocity do |pos, vel|
-   |        ^^^^^^^ did you mean `Position`?
+14 |   every Postion, Velocity do |pos, vel|
+   |         ^^^^^^^ did you mean `Position`?
 ```
 
 The compiler is Rust with no dependencies beyond the standard library. It
@@ -289,12 +289,12 @@ run them.
 
 ## Status
 
-Midnight is at 0.13 and young. Until 1.0 a better syntax is worth a
+Midnight is at 0.14 and young. Until 1.0 a better syntax is worth a
 breaking change, and every spec that changes the language raises the
 minor version.
 
 There is no sound or 3D yet, and no files or command-line arguments.
-[Not in 0.13](docs/language.md#not-in-013) lists everything the language
+[Not in 0.14](docs/language.md#not-in-014) lists everything the language
 leaves out.
 
 It is tested on `x86_64-linux`: GPU systems on an NVIDIA device, on an AMD

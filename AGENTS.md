@@ -2,10 +2,10 @@
 
 A compiled language for games and simulations, built around entities,
 components and systems. The compiler is Rust with no crates; it emits C11
-that is built together with a C runtime. For each `each` of a `gpu
+that is built together with a C runtime. For each `every` of a `gpu
 system` it also emits a WGSL shader, which the runtime runs through
 `wgpu-native`. A GPU block that
-runs on the CPU, and an ordinary `each` the compiler finds independent, run
+runs on the CPU, and an ordinary `every` the compiler finds independent, run
 in pieces on several threads, with the output of one. A program with a
 window shows it through SDL 3, takes the keyboard and the mouse from it,
 and draws its frames, shapes, text and images, on the same device, or runs headless. Any program
@@ -54,7 +54,7 @@ second binary of the crate. `README.md` has the overview.
   - `src/ast.rs`: parser to checker.
   - `src/tir.rs`: checker to emitter. The typed program is the only thing a
     backend, `midnight plan` or `midnight loops` reads. It carries where
-    every `each` runs (`Run`), which `src/check/effects.rs` works out, and
+    every `every` runs (`Run`), which `src/check/effects.rs` works out, and
     which runtime parts the program uses (`Capabilities`): the emitter,
     driver and `midnight loops` read those verdicts and decide nothing
     themselves.
@@ -62,7 +62,7 @@ second binary of the crate. `README.md` has the overview.
     requirements on the C runtime (`midnight_rt.c` and its companion files).
     Its "GPU systems" section is also the contract for generated shaders,
     and a requirement on `midnight_gpu.c`. Its "Several threads" section is
-    the contract for the function of an independent `each`: what a piece is,
+    the contract for the function of an independent `every`: what a piece is,
     and what code that runs in one may call.
 - `runtime/midnight_internal.h` is the internal contract between the C
   runtime's own files (`midnight_rt.c`, `midnight_drive.c`,
@@ -136,7 +136,7 @@ command that needs it.
   `mn_tan`, `mn_atan2`) are pure, reentrant and safe in split-loop pieces.
   `midnight_loops.c` and `midnight_pool.c` are compiled
   with `-DMN_THREADS -pthread` only into programs with a loop that can be
-  split (a GPU system or an independent `each`), and use POSIX threads,
+  split (a GPU system or an independent `every`), and use POSIX threads,
   thread-local storage and `sigsetjmp`; any other program is built without
   them, has no threads and reads no `MIDNIGHT_THREADS`.
   `midnight_gpu_host.c` is compiled only into programs with a GPU system or
@@ -183,7 +183,7 @@ command that needs it.
   one-thread result; the size of a piece and the choice to split depend on
   the loop and its rows, never on the thread count.
 - Code that runs in a piece calls only what "Several threads" in
-  `midnight_rt.h` lists. The rules of an independent `each` in the
+  `midnight_rt.h` lists. The rules of an independent `every` in the
   reference and that list change together.
 - All-zero bytes are a valid value of every type. Generated code and the
   runtime both rely on it.

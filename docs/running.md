@@ -23,7 +23,7 @@ adapter. `MIDNIGHT_GPU` changes that:
 | ---------- | --------------------------------------------------------------- |
 | `off`      | Use no device: every GPU system runs its C functions, and a window shows nothing and captures nothing. |
 | `software` | Accept an adapter that computes on the CPU (Mesa's `llvmpipe`) when there is no hardware one. |
-| `info`     | Print one line to standard error naming the device in use, or `no device`; in a program with a strict GPU system, one line saying whether the device passed the strict check; and one line for each `each` of a GPU system that runs on the CPU, with the reason. |
+| `info`     | Print one line to standard error naming the device in use, or `no device`; in a program with a strict GPU system, one line saying whether the device passed the strict check; and one line for each `every` of a GPU system that runs on the CPU, with the reason. |
 | `stats`    | Print one line to standard error for each tick: what its systems and the top-level code after it move between CPU and GPU memory, and how often they hand work to the device and wait for it. |
 | `rows`     | Move every row on its own, whatever it costs, where a program would otherwise move a whole array because the rows cost more. For tests. |
 | `strict-cpu` | Run the blocks of strict GPU systems on the CPU, as when the device fails the strict check, and the others on the device. For tests. |
@@ -34,7 +34,7 @@ MIDNIGHT_GPU=info,stats nix run . -- run tests/plan/reader.12am
 
 In a `stats` line one upload or download is one component array of one
 table. Rows up and rows down are rows of component arrays moved on their
-own. Handles, uniform words, error words and the copies a nested `each`
+own. Handles, uniform words, error words and the copies a nested `every`
 reads are not counted in these four. Submissions and waits count every
 submission of work to the device and every wait for it. The first line is
 `tick 0`. A line is printed when the next tick starts, or when the program
@@ -59,7 +59,7 @@ between CPU and GPU memory until `draws` brings the shapes back to print
 them.
 
 With no device, because none was found or `off` is set, every GPU system
-runs on the CPU, its rows divided among the cores. A single `each` also
+runs on the CPU, its rows divided among the cores. A single `every` also
 does when it needs more than the device offers, such as an array larger
 than the largest buffer the device binds.
 
@@ -83,8 +83,8 @@ A failure of a window after it has opened prints `midnight: window error:
 
 ## Threads
 
-Two kinds of loop run on several threads: an `each` of a GPU system when it
-runs on the CPU, and an ordinary `each` that the compiler finds
+Two kinds of loop run on several threads: an `every` of a GPU system when it
+runs on the CPU, and an ordinary `every` that the compiler finds
 independent, as the reference defines it. Each time such a loop runs, the
 runtime divides its rows into pieces and hands them to threads when the
 loop has enough work, and runs it where it stands when it has little. The

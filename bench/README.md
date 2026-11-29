@@ -49,7 +49,7 @@ with `MIDNIGHT_GPU=off`, and prints the time per tick of each: gravity among
 systems on the CPU; the ordinary `move` of `examples/bench.12am`; a GPU
 block over 64 tables of 100 entities (`gpu_read_tables`); `cores_age`, a
 loop over a million entities that counts and despawns the few that expire;
-`cores_flee`, a loop with a nested `each`; and `cores_small`, a loop over 64
+`cores_flee`, a loop with a nested `every`; and `cores_small`, a loop over 64
 tables of 100 entities, which stays on one thread. The two runs of each
 program must print the same checksum.
 

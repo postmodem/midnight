@@ -37,13 +37,14 @@ The first line of every JSON form, from the compiler and from a program,
 is
 
 ```json
-{"kind":"midnight","format":2,"version":"0.13.0"}
+{"kind":"midnight","format":3,"version":"0.14.0"}
 ```
 
 `format` is the version of the forms on this page, an integer; `version`
 is the compiler's, the one that built the program. `format` 2 came with
 Midnight 0.11, when a `draws` answer began to list a page of a frame's
-draws rather than all of them.
+draws rather than all of them; `format` 3 came with Midnight 0.14, when
+`gpu_cpu_block` renamed `each` to `every`.
 
 ### Numbers
 
@@ -145,13 +146,13 @@ writes the first line and nothing else.
 
 | Member    | Value |
 | --------- | ----- |
-| `file`, `line` | where the `each` is |
+| `file`, `line` | where the `every` is |
 | `in`      | `{"system": NAME, "gpu": BOOL, "strict": BOOL}`, `{"def": NAME}` (`Vec2.length` for a method), or `{"top_level": true}` |
-| `terms`   | the terms' names in order; the text prints them after `each `, joined by `, ` |
+| `terms`   | the terms' names in order; the text prints them after `every `, joined by `, ` |
 | `with`, `without` | the filters' names, which the text does not print |
 | `runs`    | `gpu`, `cores` or `one_core` |
 | `reason`  | optional: for `one_core`, the text after `one core: ` |
-| `rule`    | optional: for `one_core`, the number of the rule of an independent `each` it breaks, as "Several cores" in the reference numbers them |
+| `rule`    | optional: for `one_core`, the number of the rule of an independent `every` it breaks, as "Several cores" in the reference numbers them |
 
 ### `asset`
 
@@ -215,7 +216,7 @@ kind.
 | `unknown_word` | a word a variable does not have | `variable`, `word` |
 | `gpu_device` | `MIDNIGHT_GPU=info`, the device | `device` (optional: absent for no device) |
 | `gpu_strict` | `MIDNIGHT_GPU=info`, the strict check | `passed`, `difference` (optional: the device and the first difference, when it failed) |
-| `gpu_cpu_block` | `MIDNIGHT_GPU=info`, a block on the CPU | `system`, `each`, `reason` |
+| `gpu_cpu_block` | `MIDNIGHT_GPU=info`, a block on the CPU | `system`, `every`, `reason` |
 | `threads` | `MIDNIGHT_THREADS=info`, at start | `threads` |
 | `threads_split` | `MIDNIGHT_THREADS=info`, a loop's first split | `file`, `line`, `rows`, `pieces`, `threads` |
 | `window_opened` | `MIDNIGHT_WINDOW=info` | `width`, `height`, `pixel_width`, `pixel_height`, `shown` (`headless`, `wayland`, `x11` or `cocoa`), `present` (optional: `mailbox`, `immediate` or `fifo`; absent headless), `driven` |
