@@ -5,7 +5,7 @@
 
 ## Goal
 
-In Midnight 0.15, several constructs accept two spellings for the same
+In Midnight 0.16, several constructs accept two spellings for the same
 meaning:
 
 - Zero-parameter `def` accepts both `def reset` and `def reset()`.
@@ -79,7 +79,7 @@ def next_wave -> Entity
 end
 
 system cleanup
-  each Enemy, Health do |e, h|
+  every Enemy, Health do |e, h|
     if h.hp <= 0
       e.despawn
     end
@@ -102,7 +102,7 @@ World.run
   deterministically before the first full compile.
 - **Observable and repeatable.** `midnight tidy` is deterministic,
   idempotent (`tidy(tidy(x)) == tidy(x)`), and supports `--check` and
-  `--format json` using the same JSON line contract (`format: 2`) as
+  `--format json` using the same JSON line contract (`format: 3`) as
   `plan`, `loops`, and `assets`.
 - **The syntax is Midnight's own.** Midnight keeps bare zero-argument
   calls where they read cleanly and drops Ruby's optional-parenthesis
@@ -112,7 +112,7 @@ World.run
   CI can compose directly.
 
 Two principles are worked against, and the design answers both: rejecting
-`def foo()`, `e.despawn()`, `rand()`, and `spawn(…)` breaks pre-0.16
+`def foo()`, `e.despawn()`, `rand()`, and `spawn(…)` breaks pre-0.17
 programs and rejects C-family spellings that agents sometimes write on a
 first draft, and adding `midnight tidy` adds a few lines to
 `skills/midnight/SKILL.md`. Before 1.0, eliminating duplicate spellings is
@@ -141,7 +141,7 @@ contracts):
   rooted at `FILE` (root plus transitive `require`d files), edits in place
   by default, exits `0` when tidying succeeds (and `1` on `--check`
   findings or read/write/load/parse errors), and emits JSON lines
-  (`tidy_change`, `tidy`) under `format: 2`.
+  (`tidy_change`, `tidy`) under `format: 3`.
 
 **Deferrable** (can be added in later specs without changing any rule or
 JSON contract here):
@@ -251,8 +251,9 @@ tidying.
 **Calls that require arguments called with `()`:**
 
 If a function, method, namespace member, or `do`-block loop requires at
-least one argument (for example `clamp()`, `Math.sin()`, `xs.push()`,
-`Keyboard.down?()`, `Draw.rect()`, `Window.open()`, `1.upto() do |i|`),
+least one argument (for example `clamp()`, `Math.sin()`, `Color.hex()`,
+`xs.push()`, `Keyboard.down?()`, `Draw.rect()`, `Window.open()`,
+`1.upto() do |i|`),
 calling it with `()` keeps its existing arity diagnostic (`` `clamp` takes
 3 arguments, but none were given ``) and is not reported as an empty-paren
 slip or modified by `midnight tidy`. Likewise, calling an unknown name
@@ -631,7 +632,7 @@ Singular/plural counts use `"1 file"` / `"N files"` and `"1 change"` /
 
 #### JSON (`--format json`)
 
-JSON `format` remains `2` (adding `tidy_change` and `tidy` kinds is
+JSON `format` remains `3` (adding `tidy_change` and `tidy` kinds is
 backward-compatible under `docs/json.md` Stability).
 
 Under `--format json`, `first_line` is written to **stdout** first
@@ -640,7 +641,7 @@ zero or more `tidy_change` lines follow in output order, followed always
 by one `tidy` summary line:
 
 ```json
-{"kind":"midnight","format":2,"version":"0.16.0"}
+{"kind":"midnight","format":3,"version":"0.17.0"}
 {"kind":"tidy_change","file":"move.12am","line":4,"column":10,"rule":"def_parens","message":"removed `()` on `def reset`"}
 {"kind":"tidy_change","file":"move.12am","line":18,"column":14,"rule":"call_parens","message":"removed `()` on `e.despawn`"}
 {"kind":"tidy_change","file":"move.12am","line":25,"column":6,"rule":"command_parens","message":"removed parentheses on `spawn`"}
@@ -663,7 +664,7 @@ plus `cant_read` / `error`+`errors` / `cant_write` are written to
 
 No changes to `src/tir.rs`, `src/emit.rs`, `src/emit/gpu.rs`, `src/plan.rs`,
 `src/loops.rs`, or the C runtime (`runtime/*`). Generated C and WGSL for
-valid programs are unchanged (apart from the version string `"0.16.0"` in
+valid programs are unchanged (apart from the version string `"0.17.0"` in
 `MnProgram`).
 
 ### 1. `src/ast.rs`
@@ -789,9 +790,9 @@ valid programs are unchanged (apart from the version string `"0.16.0"` in
   `USAGE` (including the `--format` command list), `parse_args`, and `run`.
 
 ### 6. Documentation, Skill, and Existing Test Corpus
-- Bump version to `0.16.0` in `Cargo.toml` and `0.16` at the top of
-  `docs/language.md` (updating `## Not in 0.15` → `## Not in 0.16` and its
-  TOC link) and in `README.md` (`0.16` and `[Not in 0.16]`).
+- Bump version to `0.17.0` in `Cargo.toml` and `0.17` at the top of
+  `docs/language.md` (updating `## Not in 0.16` → `## Not in 0.17` and its
+  TOC link) and in `README.md` (`0.17` and `[Not in 0.17]`).
 - Update `docs/language.md`:
   - Remove optional `()` from zero-parameter `def`, zero-argument calls,
     `puts`/`print`/`emit`, and `spawn`.
@@ -803,7 +804,7 @@ valid programs are unchanged (apart from the version string `"0.16.0"` in
 - Update `README.md` (`## The compiler` and `--format json` list) and
   `AGENTS.md` (Commands table) to include `midnight tidy FILE [--check]`.
 - Update `docs/json.md`: document `midnight tidy --format json`,
-  `tidy_change`, and `tidy` (keeping `format: 2`).
+  `tidy_change`, and `tidy` (keeping `format: 3`).
 - Update `skills/midnight/SKILL.md` (staying ≤150 lines): include
   `midnight tidy FILE` in "The loop" and note bare zero-arg calls and
   bare `spawn`.
@@ -949,7 +950,7 @@ valid programs are unchanged (apart from the version string `"0.16.0"` in
      files; read/load/parse/re-parse errors exit `1` without writing;
      write errors report `cant_write` and exit `1`; usage errors exit `2`.
 8. **JSON output:** `midnight tidy --format json` and `midnight tidy
-   --check --format json` conform to `docs/json.md` (`format: 2`,
+   --check --format json` conform to `docs/json.md` (`format: 3`,
    `first_line` + `tidy_change` + `tidy` on stdout; on failure `first_line`
    alone on stdout and `first_line` + `cant_read`/`error`+`errors`/
    `cant_write` on stderr).
@@ -959,4 +960,4 @@ valid programs are unchanged (apart from the version string `"0.16.0"` in
    harness). `skills/midnight/SKILL.md` stays at or under 150 lines.
 10. **No codegen regression:** For valid programs, `emit-wgsl` is
     byte-for-byte identical and `emit-c` differs only in the compiler
-    version string (`"0.16.0"`).
+    version string (`"0.17.0"`).

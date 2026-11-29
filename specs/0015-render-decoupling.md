@@ -1,11 +1,11 @@
 # 0015 — Render and renderer decoupling
 
 - **Status:** approved
-- **Depends on:** 0014
+- **Depends on:** 0018
 
 ## Goal
 
-In Midnight 0.13, simulation and rendering are coupled one-to-one inside
+In Midnight 0.14, simulation and rendering are coupled one-to-one inside
 `World.tick`: `Draw.*` statements stand inside ordinary `system` and
 `gpu system` blocks alongside state mutations, frames are rendered once per
 tick at `Time.dt`, a slow render slows down the simulation, high-refresh
@@ -29,7 +29,7 @@ component Ball
 end
 
 system move
-  each Ball do |b|
+  every Ball do |b|
     b.prev_x = b.x
     b.prev_y = b.y
     b.x += b.dx * Time.dt
@@ -47,7 +47,7 @@ end
 
 render system show
   Draw.rect(0, 190, 320, 10, Color(40, 40, 60))
-  each Ball do |b|
+  every Ball do |b|
     rx = Math.lerp(b.prev_x, b.x, Time.alpha)
     ry = Math.lerp(b.prev_y, b.y, Time.alpha)
     Draw.circle(rx, ry, 4, Color(255, 200, 0))
@@ -112,7 +112,7 @@ Five pieces fit together as one design:
 - **The domain is in the language.** Because the compiler owns the ECS and
   effect summaries, it enforces render-vs-simulation isolation statically
   across arbitrary helper functions, automatically splits pure CPU render
-  `each` loops across cores, keeps `gpu system` → `gpu render system` data
+  `every` loops across cores, keeps `gpu system` → `gpu render system` data
   resident in GPU memory with zero transfers, and skips redundant 0-tick
   re-renders when no render system reads `Time.alpha`.
 - **Fast by construction.** Headless fast-forward ticks (`tick 1000`) run
@@ -138,7 +138,7 @@ Five pieces fit together as one design:
   logical size, smoothing), visual quality passes, and future 3D rendering.
 
 One principle is worked against, and the design answers it: restricting
-`Draw.*` to render systems and reserving `render` break pre-0.14 windowed
+`Draw.*` to render systems and reserving `render` break pre-0.15 windowed
 programs, and adding `render system`, `Time.alpha`, `Math.lerp` and
 `Math.lerp_angle` adds to `docs/language.md`. Before 1.0, eliminating
 tick-coupled drawing avoids maintaining two competing drawing models, and
@@ -172,17 +172,17 @@ second model beside them.
   on focus gain, pre-encode hidden/size-match checks and non-fatal `Timeout`
   handling.
 - Window drive command `render` / `render ALPHA` (`ALPHA` in `0`..`1`) in
-  `MIDNIGHT_DRIVE` and sessions (text and JSON `format` 2).
+  `MIDNIGHT_DRIVE` and sessions (text and JSON `format` 3).
 - Three-way C runtime split (`midnight_window.h`/`.c`,
   `midnight_render.h`/`.c`, `midnight_render_2d.c`) and decoupled build flags
   (`-DMN_RENDER` with `MIDNIGHT_GPU_FLAGS` alone; `-DMN_WINDOW_SHOW` adding
   `MIDNIGHT_WINDOW_FLAGS`).
-- Updates to `midnight plan`, `midnight loops`, JSON (`format` stays 2),
+- Updates to `midnight plan`, `midnight loops`, JSON (`format` stays 3),
   `src/bin/midnight-eval/grade.rs`, all existing repo tests/benchmarks, and
   all examples (with `Time.alpha` interpolation added to `examples/drift.12am`
   and `examples/flock.12am`, and `def render` renamed in
   `examples/bounce.12am`).
-- The reference becomes Midnight 0.14 and the compiler 0.14.0.
+- The reference becomes Midnight 0.15 and the compiler 0.15.0.
 
 ## Non-goals
 
@@ -256,7 +256,7 @@ sync, and a pipelined render thread.
 `docs/language.md`:
 
 ```
-break case component def do each else elsif emit end enum event false gpu
+break case component def do else elsif emit end enum event every false gpu
 if loop next on print puts render require resource return self spawn strict
 struct system tag then true unless until when while
 ```
@@ -271,10 +271,10 @@ Valid headers:
 
 | Declaration | Phase | Execution |
 | ----------- | ----- | --------- |
-| `system name` | simulation | CPU (independent `each` loops split across cores) |
+| `system name` | simulation | CPU (independent `every` loops split across cores) |
 | `gpu system name` | simulation | GPU compute (CPU split fallback) |
 | `strict gpu system name` | simulation | Exact 32-bit GPU compute (CPU strict split fallback) |
-| `render system name` | render | CPU, read-only (independent `each` loops split across cores) |
+| `render system name` | render | CPU, read-only (independent `every` loops split across cores) |
 | `gpu render system name` | render | GPU compute, read-only (CPU split fallback) |
 | `strict gpu render system name` | render | Exact 32-bit GPU compute, read-only (CPU strict split fallback) |
 
@@ -331,8 +331,8 @@ the program is a compile error:
 
 - Allowed inside a `render system`, `gpu render system` or
   `strict gpu render system` (subject to existing GPU draw rules inside GPU
-  render blocks: no `Draw.text`, and draws directly in the outer `each` or a
-  branch of it, not in inner loops, nested `each` or called functions).
+  render blocks: no `Draw.text`, and draws directly in the outer `every` or a
+  branch of it, not in inner loops, nested `every` or called functions).
 - Allowed inside a `def` (function or struct/component method) **only when
   every caller path reaches that `def` from a render system** — i.e., calling
   a `def` that directly or transitively draws or reads `Time.alpha` from a
@@ -365,12 +365,12 @@ Inside a `render system`, `gpu render system` or `strict gpu render system`,
 and transitively inside every `def` it calls:
 
 - **Allowed:**
-  - Reading component fields via `each` parameters, `e[C]`, `e.has?(C)`,
+  - Reading component fields via `every` parameters, `e[C]`, `e.has?(C)`,
     `e.alive?` and `World.count` (within GPU rules for `gpu render system`).
   - Reading constants, resource fields, `Time.tick`, `Time.dt`,
     `Time.elapsed`, `Time.alpha`, `Window.*`, `Keyboard.*` and `Mouse.*`
     (within GPU rules for `gpu render system`: `Keyboard.*`/`Mouse.*`
-    queries remain forbidden in GPU systems as in 0.13).
+    queries remain forbidden in GPU systems as in 0.14).
   - Creating and mutating local variables (including local lists: `xs.push`,
     `xs.pop`, `xs.clear`, `xs.delete_at`, `xs[i] = v`).
   - Pure expressions, operators, `Math.*` (including `Math.lerp` and
@@ -381,7 +381,7 @@ and transitively inside every `def` it calls:
 - **Forbidden (compile error at the offending construct; when reached through
   a `def`, error at the construct with a `note:` naming the render system and
   the call chain, matching `src/check/gpu.rs`'s reach notes):**
-  - Assigning to any component parameter of an `each` (`pos.x = ...`,
+  - Assigning to any component parameter of an `every` (`pos.x = ...`,
     `pos = ...`, `pos.xs.push(...)`), including compound assignments (`+=`,
     `-=`, etc.).
   - Assigning to `e[C]` or any field/element of `e[C]` (including list
@@ -427,11 +427,11 @@ error: `rand` cannot be used in a `render system`
 
 For `gpu render system` and `strict gpu render system`:
 - Every existing rule of `gpu system` (and `strict gpu system`) also applies:
-  body is one or more `each` statements; plain 32-bit values; no strings,
+  body is one or more `every` statements; plain 32-bit values; no strings,
   lists, `Draw.text`, `e[C]`, `has?`, `alive?`, `World.count`, `break`
-  leaving outer `each`, `return` in block, or draws in inner loops/nested
-  `each`/functions; strict 32-bit rules when `strict`.
-- In addition, outer `each` component parameters are read-only (writing one
+  leaving outer `every`, `return` in block, or draws in inner loops/nested
+  `every`/functions; strict 32-bit rules when `strict`.
+- In addition, outer `every` component parameters are read-only (writing one
   gives the render-system read-only error) and `rand` / `rand(n)` are
   forbidden.
 - Because a `gpu render system` writes no component columns, every component
@@ -442,7 +442,7 @@ For `gpu render system` and `strict gpu render system`:
 **Interaction with `src/check/gpu.rs` and call-graph traversal:**
 - Update `src/check/gpu.rs` hints for render systems: `Draw.text` always
   hints ``draw text in a `render system` `` (never an ordinary `system`);
-  non-`each` statements in a `gpu render system` hint ``in a `render system` ``.
+  non-`every` statements in a `gpu render system` hint ``in a `render system` ``.
 - Enforce phase rules before (or deduplicated against) GPU-draw rules:
   `Draw.*` in a simulation `gpu system` reports only the phase error
   (`` `Draw.X` can only be used in a `render system` ``), not secondary
@@ -455,13 +455,13 @@ For `gpu render system` and `strict gpu render system`:
 
 #### Multi-core splitting in CPU `render system`s
 
-Independent `each` loops inside a CPU `render system` follow the exact rules
+Independent `every` loops inside a CPU `render system` follow the exact rules
 of "Several cores" in `docs/language.md`. Because a render system cannot
 write components, resources or `Time.dt`, and cannot use `spawn`, `on`,
-`rand`, `puts` or `print`, any `each` in a CPU `render system` that uses
+`rand`, `puts` or `print`, any `every` in a CPU `render system` that uses
 plain values (no `String` — including `Draw.text` — and no lists), does not
-use `break`/`return` out of the `each`, and does not break rule 7 (reading a
-GPU-named component via `e[C]` or nested `each`) is automatically classified
+use `break`/`return` out of the `every`, and does not break rule 7 (reading a
+GPU-named component via `e[C]` or nested `every`) is automatically classified
 as `cores` and splits across threads with piece-local draw joining in
 visiting order.
 
@@ -697,7 +697,7 @@ When `World.run` runs while a window is open, shown, and not driven:
    : 10^18`. On every entry to `World.run` (never reusing `World.tick`'s
    `win.due`), initialize `last_ns = now_ns`, `next_present_ns = now_ns`, and
    `acc_ns = (mn_time.dt > 0.0) ? dt_ns_of(mn_time.dt) : 0` so the first
-   simulation tick runs immediately on frame 0 (matching 0.13's immediate
+   simulation tick runs immediately on frame 0 (matching 0.14's immediate
    first tick).
 2. **Compute `dt_ns`, pace, and handle hidden windows:**
    - Read `dt = mn_time.dt` and compute `dt_ns = (dt > 0.0) ? dt_ns_of(dt) : 0`.
@@ -832,7 +832,7 @@ open window, checked before its argument just like `draws` and `capture`):
 
 - **Answer (text):** `midnight: drive: render` or `midnight: drive: render 0.5`
   (the command as written).
-- **Answer (JSON, `format` 2):**
+- **Answer (JSON, `format` 3):**
   ```json
   {"kind":"answer","name":"render","command":"render 0.5","line":4,"tick":3,"alpha":0.5}
   ```
@@ -859,7 +859,7 @@ open window, checked before its argument just like `draws` and `capture`):
   - Right after `Window.open` (before any `tick`), `win.frame_dirty` is
     `false` and `drawing.frame` holds the initial empty background frame (so
     `draws` / `capture` before tick 1 still sees 0 draws + background, as in
-    0.13).
+    0.14).
   - After `tick` / `tick N` in headless mode, `win.frame_dirty` is `true`;
     the first `draws` or `capture` lazily runs `mn_window_render(1.0)`,
     clears `win.frame_dirty`, and answers. A second `draws` or `capture`
@@ -982,7 +982,7 @@ For a program with a window (`capabilities.window == true`):
     `mn_window_present`, `mn_window_close` and `mn_window_finish()` with
     `#ifdef MN_WINDOW_SHOW`.
 - Exact `Message::NoFlags` wording (`src/driver.rs`, `affects: "window"`,
-  JSON `format` stays `2`) and `#ifndef MN_RENDER` capture failure:
+  JSON `format` stays `3`) and `#ifndef MN_RENDER` capture failure:
   - When `window` is true and only `MIDNIGHT_WINDOW_FLAGS` is missing:
     `MIDNIGHT_WINDOW_FLAGS is not set; the window will run only headless`
   - When `window` is true and `MIDNIGHT_GPU_FLAGS` is missing
@@ -1013,7 +1013,7 @@ For a program with a window (`capabilities.window == true`):
     writing `C` followed by a `gpu render system` reading `C` produces
     `upload    C  sim -> render draw`.
   - Text naming of a render stage: `render NAME` (or `strict render NAME`).
-  - JSON (`transfer` line, `format` stays `2`): `from` and `to` add optional
+  - JSON (`transfer` line, `format` stays `3`): `from` and `to` add optional
     `"render": true` when the stage is a render system (omitted for
     simulation systems):
     `{"system":"show","strict":false,"render":true}`.
@@ -1023,7 +1023,7 @@ For a program with a window (`capabilities.window == true`):
   - `ReasonKind::ReadsGpu` (rule 7) formats as
     ``reads `C`, which the GPU render system `S` uses`` when `S` is a
     `gpu render system` (and ``GPU system `S` `` when `S` is a `gpu system`).
-  - JSON (`loop` line, `format` stays `2`): `in` adds optional
+  - JSON (`loop` line, `format` stays `3`): `in` adds optional
     `"render": true` for render systems (omitted for simulation systems):
     `{"system":"show","gpu":true,"strict":false,"render":true}`.
 - **`MIDNIGHT_GPU=stats`:**
@@ -1033,7 +1033,7 @@ For a program with a window (`capabilities.window == true`):
     count zero render uploads/downloads/submissions/waits. When `draws`,
     `capture` or `render` runs between tick `N` and tick `N+1` (or before
     exit), its render work is counted in tick `N`'s deferred `stats` line,
-    consistent with 0.13.
+    consistent with 0.14.
   - In shown, undriven decoupled `World.run`, extra 0-tick render frames
     between ticks fold their render submissions/waits into the next tick's
     `stats` line (documented in `docs/running.md`).
@@ -1041,7 +1041,7 @@ For a program with a window (`capabilities.window == true`):
   - Update `declaration()` (source parser) and `is_system_row()` (`midnight
     loops` output parser) to recognize `[strict] [gpu] [render] system NAME`.
 - **JSON schema (`docs/json.md`):**
-  - `format` stays `2` (all additions are optional members on `transfer`/`loop`
+  - `format` stays `3` (all additions are optional members on `transfer`/`loop`
     and a new `answer` command `render`). `tests/json_lines/mod.rs` is updated
     for optional `"render": true` and `render` answers.
 
@@ -1051,7 +1051,7 @@ For a program with a window (`capabilities.window == true`):
 
 This design deliberately leaves clean room for all upcoming roadmap work:
 
-1. **Spec 0016 — The View (camera, layers, logical size, fixed window size,
+1. **The View (camera, layers, logical size, fixed window size,
    MSAA/smoothing):**
    - Camera transforms and logical viewport/letterboxing plug into
      `midnight_render_2d.c`'s uniform buffer and viewport/scissor state
@@ -1186,7 +1186,7 @@ Because `render` is reserved and `Draw.*` is restricted to render systems:
     `puts`, `print`, `clock`, `sleep`, `exit`, `World.stop`, `World.tick`,
     `World.run`, `Window.open`.
   - Every forbidden effect inside `gpu render system` and `strict gpu render
-    system` (outer `each` param write, `rand`, `Draw.text`, non-`each` top
+    system` (outer `every` param write, `rand`, `Draw.text`, non-`every` top
     statement, etc.).
   - `Math.lerp` / `Math.lerp_angle` wrong argument counts/types and toolkit
     alias hints (`lerp`, `mix`, `lerp_angle`, `Math.mix`, `Math.angle_lerp`).
@@ -1240,7 +1240,7 @@ Because `render` is reserved and `Draw.*` is restricted to render systems:
     CPU `system` → `gpu render system` shows `upload ... -> render NAME`;
     render system declared above sim system still plans after sim.
   - `tests/loops`: `render system`, `gpu render system`, `strict gpu render
-    system` labels; CPU `render system` with plain `each` + `Math.lerp` +
+    system` labels; CPU `render system` with plain `every` + `Math.lerp` +
     `Draw.*` classifies as `cores`.
   - `tests/json` and `tests/json_lines/mod.rs`: `transfer` and `loop` lines
     with optional `"render": true`, `render [ALPHA]` answers, and round-trip
@@ -1317,17 +1317,17 @@ Because `render` is reserved and `Draw.*` is restricted to render systems:
    `window_decoupled_run`, `gpu_programs` on software and hardware GPUs,
    `tests/window/test.sh`, and `nix run .#window-test`.
 4. **Docs, benchmarks, skill and Outcome.** Update `docs/language.md`
-   (Midnight 0.14), `docs/json.md`, `docs/running.md`, `docs/building.md`,
+   (Midnight 0.15), `docs/json.md`, `docs/running.md`, `docs/building.md`,
    `docs/testing.md`, `skills/midnight/SKILL.md` (at most 150 lines),
    `AGENTS.md` (updating the C runtime module list,
    `-DMN_RENDER`/`-DMN_WINDOW_SHOW`, and `#embed`/`midnight_font.h`
    ownership to `midnight_render_2d.c`), `README.md`, `Cargo.toml`
-   (`0.14.0`), `tests/COVERAGE.md`, re-measure `bench/draws.sh` if needed,
+   (`0.15.0`), `tests/COVERAGE.md`, re-measure `bench/draws.sh` if needed,
    verify `nix flake check`, and write the spec's Outcome.
 
 The reference (`docs/language.md`) changes in these places:
 
-- version (`0.14`) and reserved keyword list (`render`);
+- version (`0.15`) and reserved keyword list (`render`);
 - "Systems and ticks": `render system`, `gpu render system`,
   `strict gpu render system`, `Time.alpha`, and how `World.run` decouples
   fixed simulation ticks from variable display rendering while `World.tick`
@@ -1345,8 +1345,8 @@ The reference (`docs/language.md`) changes in these places:
   cost": `gpu render system`, `strict gpu render system`, `Time.alpha` in GPU
   blocks, `midnight plan` and `midnight loops` render labels, weights of
   `Math.lerp` (4) and `Math.lerp_angle` (8);
-- "Grammar" and "Not in 0.14": updated `system` production; remove
-  tick-coupled rendering from "Not in 0.14" and list deferred non-goals
+- "Grammar" and "Not in 0.15": updated `system` production; remove
+  tick-coupled rendering from "Not in 0.15" and list deferred non-goals
   (automatic `prev` tracking, mutable render-only state, `Draw.clear`,
   `World.render`, VSync/FPS knobs).
 
@@ -1377,7 +1377,7 @@ The reference (`docs/language.md`) changes in these places:
    mixed CPU/GPU sim-render pairs, and orders render systems after simulation
    systems regardless of source order; `midnight loops` reports `render
    system` / `gpu render system` / `strict gpu render system` and classifies
-   independent CPU render `each` loops as `cores`.
+   independent CPU render `every` loops as `cores`.
 7. `runtime/midnight_window.c`, `runtime/midnight_render.c` and
    `runtime/midnight_render_2d.c` compile cleanly with `-Wall -Wextra
    -Werror` in release and debug modes; a windowed program built with
@@ -1397,8 +1397,8 @@ The reference (`docs/language.md`) changes in these places:
 10. `thread_programs`, `tsan_programs`, `gpu_programs` (software and hardware
     GPUs), `cargo test --test harness`, `cargo clippy --all-targets -- -D
     warnings`, `cargo fmt --check`, and `nix flake check` all pass.
-11. The reference says `0.14`, `midnight --version` prints `midnight 0.14.0`,
-    `docs/json.md` stays `format` `2`, `skills/midnight/SKILL.md` is at most
+11. The reference says `0.15`, `midnight --version` prints `midnight 0.15.0`,
+    `docs/json.md` stays `format` `3`, `skills/midnight/SKILL.md` is at most
     150 lines and passes `skill_is_short_and_works`, and `tests/COVERAGE.md`
     maps every new construct, diagnostic and rule.
 12. A debug build of every program with render systems, interpolation and

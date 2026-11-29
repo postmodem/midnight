@@ -7,10 +7,10 @@
 
 Games and simulations routinely organize behavior into modes—title screen,
 active play, pause, game over, boss phase, or conditional particle passes. In
-Midnight 0.14, an ordinary `system` or `render system` can guard itself only by
+Midnight 0.15, an ordinary `system` or `render system` can guard itself only by
 putting `return unless ...` inside its body, burying activation conditions
 below the declaration, while a `gpu system` or `gpu render system` cannot guard
-itself outside `each` at all because its body may contain only `each`
+itself outside `every` at all because its body may contain only `every`
 statements.
 
 After this spec, any system declaration may carry an optional `when:` guard
@@ -38,7 +38,7 @@ system handle_input
 end
 
 gpu system sim_particles when: Game.mode == Mode::Playing && World.count(Particle) > 0
-  each Particle do |p|
+  every Particle do |p|
     p.x += p.dx * Time.dt
     p.y += p.dy * Time.dt
   end
@@ -49,7 +49,7 @@ render system draw_title when: Game.mode == Mode::Title
 end
 
 gpu render system draw_particles when: Game.mode != Mode::Title
-  each Particle do |p|
+  every Particle do |p|
     Draw.rect(p.x, p.y, 2, 2, Color(255, 220, 120))
   end
 end
@@ -113,7 +113,7 @@ added conceptual surface is minimal.
   guarded GPU system is skipped), and `src/bin/midnight-eval/grade.rs`.
 - Updates to `docs/language.md`, `skills/midnight/SKILL.md`, `tests/COVERAGE.md`,
   and an example demonstrating mode-gated simulation and rendering.
-- The reference becomes Midnight 0.15 and the compiler 0.15.0.
+- The reference becomes Midnight 0.16 and the compiler 0.16.0.
 
 ## Non-goals
 
@@ -126,7 +126,7 @@ added conceptual surface is minimal.
 - System ordering constraints (`before:`, `after:`) or dynamic enable/disable
   APIs (`World.enable` / `World.disable`).
 - Per-tick guard trace output in `MIDNIGHT_DRIVE`, `midnight plan`, `midnight
-  loops`, or JSON schema changes (`format` stays `2`).
+  loops`, or JSON schema changes (`format` stays `3`).
 - Evals runs (no design question requires an eval spike; existing harness
   parsers and self-tests are updated to stay green).
 
@@ -341,7 +341,7 @@ with `Draw.*` additionally forbidden:
     (`render system`, `gpu render system`, or `strict gpu render system`).
   - `World.count` (O(1) CPU table count; zero GPU transfer).
   - Reading entity/component data (`e.alive?`, `e.has?(C)`, `e[C]`, and
-    read-only `each` loops inside helper `def`s or expression blocks).
+    read-only `every` loops inside helper `def`s or expression blocks).
   - Pure expressions, operators, `Math.*` (including `Math.sin`, `Math.cos`,
     `Math.tan`, `Math.atan2`, `Math.lerp`, `Math.lerp_angle`), strings, lists,
     image/sheet reads, local variables and local-list mutations inside helper
@@ -349,7 +349,7 @@ with `Draw.*` additionally forbidden:
     `case`, `while`, `until`, `loop`, counting loops, `list.each`, `next`,
     `break`).
 - **Forbidden in `when:` (and transitively in any `def` it calls):**
-  - Modifying any component (via `each` parameter, `e[C] =`, `e[C].f =`,
+  - Modifying any component (via `every` parameter, `e[C] =`, `e[C].f =`,
     compound assignments, or list mutators on component fields).
   - Modifying any resource field (including `Window.background =`, compound
     assignments, or list mutators on resource fields).
@@ -461,11 +461,11 @@ Required traversal updates across `src/tir.rs` and `src/check/`:
     transitively).
 - **Effects pass (`src/check/effects.rs`):**
   - **Query numbering:** Walk `system.guard` before `system.body` so every
-    `World.count` (and any `each` inside an `if`/`case` expression branch) in
+    `World.count` (and any `every` inside an `if`/`case` expression branch) in
     `when:` gets a unique `QueryId`.
   - **`gpu_named`:** Continues to inspect `system.body` of GPU systems only
     (not `system.guard`, which runs on CPU).
-  - **Loop splitting (`Run`):** Scan and classify any `each` inside
+  - **Loop splitting (`Run`):** Scan and classify any `every` inside
     `system.guard` as ordinary CPU loops (`analysis.body`), never `Run::Gpu`,
     even when `system.gpu == true`; place the resulting `Run` verdicts into
     `system.guard` alongside `system.body`.
@@ -483,9 +483,9 @@ Required traversal updates across `src/tir.rs` and `src/check/`:
   `src/emit/names.rs`'s module comment.
 - **Guard function emission (`src/emit.rs`):**
   - When `system.guard` is `None`, emit **nothing extra**—generated C
-    (`emit-c`, aside from the `"0.15.0"` version string in `MnProgram`) and
+    (`emit-c`, aside from the `"0.16.0"` version string in `MnProgram`) and
     WGSL (`emit-wgsl`) for unguarded systems stay byte-for-byte identical to
-    Midnight 0.14.
+    Midnight 0.15.
   - When `system.guard` is `Some(guard)`, emit a static helper function right
     before the system function, pushing `(guard_header.clone(), None)` to
     `protos` and emitting `self.line_directive(guard_span)` (using the guard
@@ -543,27 +543,27 @@ Required traversal updates across `src/tir.rs` and `src/check/`:
     later overwrite in `body` from masking a read in `guard`).
   - For a `gpu system` or `gpu render system`: walk `system.guard` with a CPU
     `Walker`. Only if `walker.uses` is non-empty (meaning the guard reads a
-    GPU-named component via `e[C]` or a helper `each`), push a CPU step
+    GPU-named component via `e[C]` or a helper `every`), push a CPU step
     `Step { who, gpu: false, uses: walker.uses }` immediately ahead of that
     system's GPU block steps. When `when:` reads only resources, constants,
     `Time`, input, or `World.count` (the common case), `walker.uses` is empty
     and zero extra steps or transfers are emitted.
-  - Output format (text and JSON `format` 2) is unchanged.
+  - Output format (text and JSON `format` 3) is unchanged.
 - **`midnight loops` (`src/loops.rs`):**
   - Walk `system.guard` with the same `stands_in` (`StandsIn::System { name,
-    gpu, strict, render }`) alongside `system.body` so any outer `each` written
+    gpu, strict, render }`) alongside `system.body` so any outer `every` written
     inside an `if`/`case` expression in `when:` is reported under that system's
     declaration label (classified as `cores` or `one core`, never `gpu`;
     `src/loops.rs`'s source-span sort places guard loops ahead of body loops
-    automatically). Any `each` in a helper `def` called by `when:` continues to
+    automatically). Any `every` in a helper `def` called by `when:` continues to
     appear under `def NAME`.
-  - Output format (text and JSON `format` 2) is unchanged.
+  - Output format (text and JSON `format` 3) is unchanged.
 - **`MIDNIGHT_GPU=stats`:**
   - Unchanged format. When a `gpu system` or `gpu render system` is skipped by
     `when:`, that tick/render records zero GPU dispatches, uploads, or
     downloads for it.
 - **JSON schema (`docs/json.md`):**
-  - `format` stays `2`; no schema changes are needed.
+  - `format` stays `3`; no schema changes are needed.
 - **Eval harness (`src/bin/midnight-eval/grade.rs`):**
   - Verify `declaration()` handles trailing `when: ...` on all six system
     header forms (already stops after parsing the system identifier; add unit
@@ -621,7 +621,7 @@ Required traversal updates across `src/tir.rs` and `src/check/`:
     helper `def` (including via `CompoundOp::Method`): resource write (`R.f =`,
     `R.f +=`, `R.xs.push`, `R.xs.pop`, `R.xs.delete_at`, `R.xs.clear`,
     `Window.background =`), component write (`e[C] =`, `e[C].f =`,
-    `e[C].xs.push`, `each` view write), `Time.dt =`, `spawn`, `despawn`, `add`,
+    `e[C].xs.push`, `every` view write), `Time.dt =`, `spawn`, `despawn`, `add`,
     `remove`, `emit`, `on`, `rand`, `rand(n)`, `srand`, `puts`, `print`,
     `clock`, `sleep`, `exit`, `World.stop`, `World.tick`, `World.run`,
     `Window.open`, `Draw.*` (on both simulation and render systems, including
@@ -685,16 +685,16 @@ Required traversal updates across `src/tir.rs` and `src/check/`:
     transfers) vs. guarded `gpu system` reading a GPU component via `e[C]`
     (`rows` download), and guarded `render system` resolving to
     `Stage::System { render: true, .. }`.
-  - `midnight loops` test: `each` inside a helper `def` called by `when:`, and
-    `each` inside an `if` expression in a `gpu system`'s `when:` classified as
+  - `midnight loops` test: `every` inside a helper `def` called by `when:`, and
+    `every` inside an `if` expression in a `gpu system`'s `when:` classified as
     CPU (`cores` / `one core`), not `gpu`.
   - `midnight-eval` unit tests in `grade.rs` for `declaration()` with `when:`.
-- **Byte-for-byte preservation:** Every valid Midnight 0.14 program without
-  `when:` emits identical C (`emit-c`, aside from the `"0.15.0"` version string
-  in `MnProgram`) and byte-for-byte identical WGSL (`emit-wgsl`) to 0.14.0.
+- **Byte-for-byte preservation:** Every valid Midnight 0.15 program without
+  `when:` emits identical C (`emit-c`, aside from the `"0.16.0"` version string
+  in `MnProgram`) and byte-for-byte identical WGSL (`emit-wgsl`) to 0.15.0.
 - **Documentation & example:**
   - Document `when:` in `docs/language.md` ("Systems and ticks", "Drawing",
-    "GPU systems", "Grammar", and "Not in 0.15"), update
+    "GPU systems", "Grammar", and "Not in 0.16"), update
     `skills/midnight/SKILL.md` (staying <= 150 lines), and update
     `tests/COVERAGE.md`.
   - Add or update a compact example (e.g., pause/title mode in a small windowed
@@ -725,11 +725,11 @@ Required traversal updates across `src/tir.rs` and `src/check/`:
    `llvmpipe`), while preserving `mn_gpu_submit()` flushing for any preceding
    GPU system followed by a CPU system.
 5. `midnight plan`, `midnight loops`, and `midnight-eval`'s `grade.rs` handle
-   guarded systems accurately, and JSON output stays on `format` 2 with all
+   guarded systems accurately, and JSON output stays on `format` 3 with all
    existing JSON tests passing.
-6. Every valid Midnight 0.14 program without `when:` emits identical C
-   (`emit-c`, aside from the `"0.15.0"` version string in `MnProgram`) and
-   byte-for-byte identical WGSL (`emit-wgsl`) to 0.14.0.
+6. Every valid Midnight 0.15 program without `when:` emits identical C
+   (`emit-c`, aside from the `"0.16.0"` version string in `MnProgram`) and
+   byte-for-byte identical WGSL (`emit-wgsl`) to 0.15.0.
 7. All debug builds of guarded programs (including guards allocating temporary
    strings/lists and `case` expressions) finish with zero sanitizer reports and
    zero leaked buffers.
@@ -740,6 +740,6 @@ Required traversal updates across `src/tir.rs` and `src/check/`:
    `MIDNIGHT_TEST_TSAN=1 nix develop -c cargo test`,
    `nix develop -c bash tests/window/test.sh OUT`, and `nix flake check` all
    pass cleanly.
-9. `docs/language.md` (updated to Midnight 0.15), `Cargo.toml` (`0.15.0`),
+9. `docs/language.md` (updated to Midnight 0.16), `Cargo.toml` (`0.16.0`),
    `skills/midnight/SKILL.md` (<= 150 lines), and `tests/COVERAGE.md` are
    updated and consistent with the compiler.
