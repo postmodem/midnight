@@ -1207,7 +1207,7 @@ and `.out`.
 ### The spike
 
 After slice 2, when pictures are drawn and `capture` shows them:
-twelve sessions, Sonnet and Haiku, two each on three tasks (a character
+twelve sessions across two model tiers, two each on three tasks (a character
 that walks and turns, from a sheet given as a file; a pickup drawn as a
 written picture that a character must touch; an existing program of
 circles to be given pictures), from the reference, the skill and the
