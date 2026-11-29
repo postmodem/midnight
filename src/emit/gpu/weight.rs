@@ -141,20 +141,17 @@ impl Weigher<'_> {
             }
             Expr::Math(function, args) => {
                 let own = match function {
-                    MathFn::Abs | MathFn::Floor | MathFn::Ceil | MathFn::Trunc => 1,
-                    MathFn::Sqrt
-                    | MathFn::Sin
-                    | MathFn::Cos
-                    | MathFn::Tan
-                    | MathFn::Atan2
-                    | MathFn::Exp
-                    | MathFn::Log
-                    | MathFn::Pow => HEAVY,
+                    MathFn::Abs | MathFn::Floor | MathFn::Ceil | MathFn::Trunc | MathFn::Clz => 1,
+                    MathFn::Sqrt | MathFn::Exp | MathFn::Log | MathFn::Pow => HEAVY,
                 };
                 add(own, self.exprs(args))
             }
-            // The strict `/` and `sqrt`, which C leaves to the hardware.
-            Expr::Call(name, args) if helpers::SHADER_ONLY.contains(&name.as_str()) => {
+            // The strict `/` and `sqrt` (which C leaves to the hardware) and
+            // the pure-integer trig helpers (fixed `Math` weight 8).
+            Expr::Call(name, args)
+                if helpers::SHADER_ONLY.contains(&name.as_str())
+                    || helpers::TRIG_FNS.contains(&name.as_str()) =>
+            {
                 add(HEAVY, self.exprs(args))
             }
             Expr::Call(name, args) => add(self.func(name), self.exprs(args)),

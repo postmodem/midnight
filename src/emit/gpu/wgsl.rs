@@ -244,6 +244,7 @@ fn symbol(op: BinOp) -> &'static str {
         BinOp::And => "&&",
         BinOp::Or => "||",
         BinOp::BitAnd => "&",
+        BinOp::BitOr => "|",
         BinOp::BitXor => "^",
         BinOp::Shl => "<<",
         BinOp::Shr => ">>",
@@ -371,10 +372,6 @@ impl Printer<'_, '_> {
             Expr::Math(function, args) => {
                 let name = match function {
                     MathFn::Sqrt => "sqrt",
-                    MathFn::Sin => "sin",
-                    MathFn::Cos => "cos",
-                    MathFn::Tan => "tan",
-                    MathFn::Atan2 => "atan2",
                     MathFn::Exp => "exp",
                     MathFn::Log => "log",
                     MathFn::Pow => "pow",
@@ -382,6 +379,7 @@ impl Printer<'_, '_> {
                     MathFn::Floor => "floor",
                     MathFn::Ceil => "ceil",
                     MathFn::Trunc => "trunc",
+                    MathFn::Clz => "countLeadingZeros",
                 };
                 format!("{name}({})", self.args(args))
             }

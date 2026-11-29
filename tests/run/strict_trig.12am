@@ -1,0 +1,90 @@
+# Exact 32-bit trig in a `strict gpu system`, including a shared `def` called
+# from ordinary code, a plain GPU system and a strict GPU system, the full
+# 49-entry `atan2` special-value matrix, subnormals (DAZ/FTZ), and the top-5
+# binary32 cancellation floats.
+
+component Row
+  id: Int32
+  y: Float32
+  x: Float32
+  s: Float32
+  c: Float32
+  t: Float32
+  a: Float32
+  shared: Float32
+end
+
+def steer(y: Float, x: Float) -> Float
+  a = Math.atan2(y, x)
+  Math.cos(a) - Math.sin(a)
+end
+
+gpu system plain_pass
+  each Row do |r|
+    r.shared = steer(r.y, r.x)
+  end
+end
+
+strict gpu system strict_pass
+  each Row do |r|
+    r.s = Math.sin(r.x)
+    r.c = Math.cos(r.x)
+    r.t = Math.tan(r.x)
+    r.a = Math.atan2(r.y, r.x)
+    # Must match the plain GPU pass bit for bit.
+    if r.shared == steer(r.y, r.x) || (r.shared.nan? && steer(r.y, r.x).nan?)
+      r.shared = 1.0
+    else
+      r.shared = 0.0
+    end
+  end
+end
+
+pinf = 1.0 / 0.0
+ninf = -1.0 / 0.0
+nan = 0.0 / 0.0
+vals = [ninf, -2.5, -0.0, 0.0, 2.5, pinf, nan]
+
+id = 0
+vals.each do |y|
+  vals.each do |x|
+    spawn Row(id, y, x, 0.0, 0.0, 0.0, 0.0, 0.0)
+    id += 1
+  end
+end
+
+# Top-5 cancellation floats + subnormals
+extras = [
+  1.0e-40,
+  -1.0e-40,
+  252.89820861816406,
+  21999384576.0,
+  43998769152.0,
+  7.729178921232104e28,
+  1.5458357842464208e29
+]
+extras.each do |x|
+  spawn Row(id, 1.0e-40, x, 0.0, 0.0, 0.0, 0.0, 0.0)
+  id += 1
+end
+
+World.tick
+
+all_match = true
+each Row do |r|
+  if r.shared != 1.0
+    all_match = false
+  end
+  if r.id < 49
+    a_txt = r.a.nan? ? "NaN" : (r.a == 0.0 && 1.0 / r.a < 0.0 ? "-0.0" : r.a.to_s)
+    puts "m #{r.id} #{a_txt}"
+  else
+    s_txt = r.s.nan? ? "NaN" : (r.s == 0.0 && 1.0 / r.s < 0.0 ? "-0.0" : r.s.to_s)
+    c_txt = r.c.nan? ? "NaN" : r.c.to_s
+    t_txt = r.t.nan? ? "NaN" : (r.t == 0.0 && 1.0 / r.t < 0.0 ? "-0.0" : r.t.to_s)
+    a_txt = r.a.nan? ? "NaN" : (r.a == 0.0 && 1.0 / r.a < 0.0 ? "-0.0" : r.a.to_s)
+    puts "e #{r.id} #{s_txt} #{c_txt} #{t_txt} #{a_txt}"
+  end
+end
+puts "plain_strict_match #{all_match}"
+puts "host_steer #{steer(3.0, 4.0)}"

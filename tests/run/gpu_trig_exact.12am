@@ -1,0 +1,84 @@
+# Exact 32-bit trig in a plain GPU system and in a shared `def` called from
+# both ordinary code and a GPU system. No `# tolerance:` line: GPU and CPU
+# agree bit for bit.
+
+component Sample
+  id: Int32
+  y: Float32
+  x: Float32
+  s: Float32
+  c: Float32
+  t: Float32
+  a: Float32
+  combo: Float32
+end
+
+def trig_combo(y: Float, x: Float) -> Float
+  Math.sin(x) + Math.cos(x) + Math.atan2(y, x)
+end
+
+gpu system eval
+  each Sample do |p|
+    p.s = Math.sin(p.x)
+    p.c = Math.cos(p.x)
+    p.t = Math.tan(p.x)
+    p.a = Math.atan2(p.y, p.x)
+    p.combo = trig_combo(p.y, p.x)
+  end
+end
+
+# Quadrant boundaries, negative angles, huge angles and the top-5 worst
+# binary32 cancellation floats (0x6f79be45, 0x50a3e87f, 0x6ff9be45,
+# 0x5123e87f, 0x437ce5f1), plus subnormals (flushed to zero in GPU code).
+xs = [
+  0.0,
+  -0.0,
+  1.0e-40,
+  -1.0e-40,
+  0.5,
+  -0.75,
+  Math::PI / 2.0,
+  Math::PI,
+  252.89820861816406,
+  21999384576.0,
+  43998769152.0,
+  7.729178921232104e28,
+  1.5458357842464208e29,
+  1.0 / 0.0,
+  0.0 / 0.0
+]
+
+ys = [
+  1.0,
+  -1.0,
+  1.0e-40,
+  1.0,
+  0.5,
+  0.75,
+  0.0,
+  -0.0,
+  -2.5,
+  3.0,
+  -4.0,
+  1.0,
+  -1.0,
+  -1.0 / 0.0,
+  1.0
+]
+
+xs.length.times do |i|
+  spawn Sample(i, ys[i], xs[i], 0.0, 0.0, 0.0, 0.0, 0.0)
+end
+
+World.tick
+
+each Sample do |p|
+  s_txt = p.s.nan? ? "NaN" : (p.s == 0.0 && 1.0 / p.s < 0.0 ? "-0.0" : p.s.to_s)
+  c_txt = p.c.nan? ? "NaN" : p.c.to_s
+  t_txt = p.t.nan? ? "NaN" : (p.t == 0.0 && 1.0 / p.t < 0.0 ? "-0.0" : p.t.to_s)
+  a_txt = p.a.nan? ? "NaN" : (p.a == 0.0 && 1.0 / p.a < 0.0 ? "-0.0" : p.a.to_s)
+  k_txt = p.combo.nan? ? "NaN" : p.combo.to_s
+  puts "#{p.id} #{s_txt} #{c_txt} #{t_txt} #{a_txt} #{k_txt}"
+end
+
+puts "host #{trig_combo(0.5, 0.5)}"

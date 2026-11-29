@@ -1175,10 +1175,6 @@ impl<'a, 'p> Walk<'a, 'p> {
         }
         if self.strict {
             let name = match op {
-                Builtin::Sin => Some("Math.sin"),
-                Builtin::Cos => Some("Math.cos"),
-                Builtin::Tan => Some("Math.tan"),
-                Builtin::Atan2 => Some("Math.atan2"),
                 Builtin::Exp => Some("Math.exp"),
                 Builtin::Log => Some("Math.log"),
                 _ => None,

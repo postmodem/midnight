@@ -1498,3 +1498,184 @@ end
     let c = emit_c("g32_fpow_edge", text);
     super::expect_output("g32_fpow_edge", &c, "NaN\nNaN\n-0.0\n-Infinity\n0.0\n");
 }
+
+#[test]
+fn g32_trig_helpers_are_accurate() {
+    let Ok(cc) = std::env::var("MIDNIGHT_CC") else {
+        return;
+    };
+    let (program, sources) = compile(
+        "\
+component Body
+  y: Float32
+  x: Float32
+end
+strict gpu system exact
+  each Body do |b|
+    b.y = Math.sin(b.x) + Math.cos(b.x) + Math.tan(b.x) + Math.atan2(b.y, b.x)
+  end
+end
+",
+    );
+    let cx = Cx::new(&program, &sources);
+    let lowered = lower(&program, &cx.folded, cx.gpu.wide.clone());
+    let mut c = String::from(
+        "#include <math.h>\n#include <stdbool.h>\n#include <stdint.h>\n#include <stdio.h>\n\
+         #include <string.h>\n\
+         static float g32_float(uint32_t b) { float v; memcpy(&v, &b, 4); return v; }\n\
+         static uint32_t g32_bits(float v) { uint32_t b; memcpy(&b, &v, 4); return b; }\n",
+    );
+    for func in &lowered.library.funcs {
+        if func.name.starts_with("g32_") {
+            c.push_str(&crate::emit::gpu::c::function(&lowered, &func.name));
+        }
+    }
+    c.push_str(TRIG_HELPER_CHECK);
+    let dir = scratch("g32_trig_helpers");
+    std::fs::write(dir.join("check.c"), &c).expect("write the check");
+    let exe = dir.join("check");
+    let build = std::process::Command::new(cc)
+        .args([
+            "-std=c11",
+            "-O2",
+            "-ffp-contract=off",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+        ])
+        .arg("-Wno-unused-command-line-argument")
+        .arg(dir.join("check.c"))
+        .arg("-o")
+        .arg(&exe)
+        .arg("-lm")
+        .output()
+        .expect("run the C compiler");
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let run = std::process::Command::new(&exe)
+        .output()
+        .expect("run the check");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        run.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+}
+
+const TRIG_HELPER_CHECK: &str = r#"
+static double ulp_err(float got, double ref) {
+    float r32 = (float)ref;
+    if (isnan(ref)) return isnan(got) ? 0.0 : 1e9;
+    if (isinf(r32)) return (isinf(got) && ((g32_bits(got) ^ g32_bits(r32)) >> 31) == 0) ? 0.0 : 1e9;
+    if (fabs(ref) < ldexp(1.0, -126)) {
+        uint32_t sign = signbit(ref) ? 0x80000000u : 0u;
+        return g32_bits(got) == sign ? 0.0 : 1e9;
+    }
+    int e;
+    frexp(ref, &e);
+    double ulp = ldexp(1.0, (e - 1 < -126 ? -126 : e - 1) - 23);
+    return fabs((double)got - ref) / ulp;
+}
+static uint64_t rng_state = 0x9e3779b97f4a7c15ull;
+static uint32_t next_u32(void) {
+    rng_state ^= rng_state << 13;
+    rng_state ^= rng_state >> 7;
+    rng_state ^= rng_state << 17;
+    return (uint32_t)rng_state;
+}
+int main(void) {
+    /* Specials: +-0, subnormals, +-Inf, NaN */
+    if (g32_bits(g32_sin(0.0f)) != 0u) return 1;
+    if (g32_bits(g32_sin(-0.0f)) != 0x80000000u) return 1;
+    if (g32_bits(g32_sin(g32_float(1u))) != 0u) return 1;
+    if (g32_bits(g32_sin(g32_float(0x807fffffu))) != 0x80000000u) return 1;
+    if (g32_bits(g32_cos(0.0f)) != 0x3f800000u) return 1;
+    if (g32_bits(g32_cos(-0.0f)) != 0x3f800000u) return 1;
+    if (g32_bits(g32_cos(g32_float(1u))) != 0x3f800000u) return 1;
+    if (g32_bits(g32_tan(0.0f)) != 0u) return 1;
+    if (g32_bits(g32_tan(-0.0f)) != 0x80000000u) return 1;
+    if (!isnan(g32_sin(INFINITY)) || !isnan(g32_cos(-INFINITY)) || !isnan(g32_tan(NAN))) return 1;
+
+    /* Top-5 worst binary32 cancellation floats: 15/15 exact vs correctly rounded double */
+    static const uint32_t cancel[5] = {
+        0x6f79be45u, 0x50a3e87fu, 0x6ff9be45u, 0x5123e87fu, 0x437ce5f1u
+    };
+    for (int i = 0; i < 5; i++) {
+        float x = g32_float(cancel[i]);
+        double dx = (double)x;
+        if (g32_bits(g32_sin(x)) != g32_bits((float)sin(dx))) {
+            printf("cancel sin %08x: got %08x want %08x\n", cancel[i], g32_bits(g32_sin(x)), g32_bits((float)sin(dx)));
+            return 2;
+        }
+        if (g32_bits(g32_cos(x)) != g32_bits((float)cos(dx))) {
+            printf("cancel cos %08x: got %08x want %08x\n", cancel[i], g32_bits(g32_cos(x)), g32_bits((float)cos(dx)));
+            return 2;
+        }
+        if (g32_bits(g32_tan(x)) != g32_bits((float)tan(dx))) {
+            printf("cancel tan %08x: got %08x want %08x\n", cancel[i], g32_bits(g32_tan(x)), g32_bits((float)tan(dx)));
+            return 2;
+        }
+    }
+
+    /* 49-entry atan2 special matrix */
+    static const uint32_t avals[7] = {
+        0xff800000u, 0xc0200000u, 0x80000000u, 0x00000000u, 0x40200000u, 0x7f800000u, 0x7fc00000u
+    };
+    for (int yi = 0; yi < 7; yi++) {
+        for (int xi = 0; xi < 7; xi++) {
+            float y = g32_float(avals[yi]), x = g32_float(avals[xi]);
+            float got = g32_atan2(y, x);
+            double ref = atan2((double)y, (double)x);
+            if (isnan(ref)) {
+                if (!isnan(got)) return 3;
+            } else {
+                float r32 = (float)ref;
+                if (g32_bits(got) != g32_bits(r32)) {
+                    printf("atan2 special [%d][%d]: got %08x want %08x\n", yi, xi, g32_bits(got), g32_bits(r32));
+                    return 3;
+                }
+            }
+        }
+    }
+
+    /* Monotonicity on [0, pi/2) */
+    float ps = -1.0f, pc = 2.0f, pt = -1.0f;
+    for (uint32_t u = 0x39800000u; u < 0x3fc90fdbu; u += 137u) {
+        float x = g32_float(u);
+        float s = g32_sin(x), c = g32_cos(x), t = g32_tan(x);
+        if (s < ps || c > pc || t < pt) {
+            printf("monotonicity failed at %08x\n", u);
+            return 4;
+        }
+        ps = s; pc = c; pt = t;
+    }
+
+    /* 2,000,000 strided/random inputs across sin, cos, tan, atan2 */
+    double max_s = 0.0, max_c = 0.0, max_t = 0.0, max_a = 0.0;
+    for (uint32_t i = 0; i < 2000000u; i++) {
+        uint32_t ux = (i < 1000000u) ? (i * 4295u) : next_u32();
+        uint32_t uy = next_u32();
+        float x = g32_float(ux), y = g32_float(uy);
+        double dx = (ux & 0x7fffffffu) < 0x00800000u ? copysign(0.0, (double)x) : (double)x;
+        double dy = (uy & 0x7fffffffu) < 0x00800000u ? copysign(0.0, (double)y) : (double)y;
+        double es = ulp_err(g32_sin(x), sin(dx));
+        double ec = ulp_err(g32_cos(x), cos(dx));
+        double et = ulp_err(g32_tan(x), tan(dx));
+        double ea = ulp_err(g32_atan2(y, x), atan2(dy, dx));
+        if (es > max_s) max_s = es;
+        if (ec > max_c) max_c = ec;
+        if (et > max_t) max_t = et;
+        if (ea > max_a) max_a = ea;
+        if (es > 0.53 || ec > 0.53 || et > 0.53 || ea > 0.53) {
+            printf("ULP exceeded at ux=%08x uy=%08x: s=%f c=%f t=%f a=%f\n", ux, uy, es, ec, et, ea);
+            return 5;
+        }
+    }
+    return 0;
+}
+"#;

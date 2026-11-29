@@ -576,6 +576,7 @@ fn symbol(op: BinOp) -> &'static str {
         BinOp::And => "&&",
         BinOp::Or => "||",
         BinOp::BitAnd => "&",
+        BinOp::BitOr => "|",
         BinOp::BitXor => "^",
         BinOp::Shl => "<<",
         BinOp::Shr => ">>",
@@ -666,13 +667,13 @@ impl Printer<'_, '_> {
             Expr::Cast(ty, inner) => format!("({}){}", self.ty(*ty), self.expr(inner)),
             Expr::Bits(Ty::F32, inner) => format!("g32_float({})", self.top(inner)),
             Expr::Bits(_, inner) => format!("g32_bits({})", self.top(inner)),
+            Expr::Math(MathFn::Clz, args) => {
+                let x = self.expr(&args[0]);
+                format!("({x} == 0u ? 32u : (uint32_t)__builtin_clz({x}))")
+            }
             Expr::Math(function, args) => {
                 let name = match function {
                     MathFn::Sqrt => "sqrtf",
-                    MathFn::Sin => "sinf",
-                    MathFn::Cos => "cosf",
-                    MathFn::Tan => "tanf",
-                    MathFn::Atan2 => "atan2f",
                     MathFn::Exp => "expf",
                     MathFn::Log => "logf",
                     MathFn::Pow => "powf",
@@ -680,6 +681,7 @@ impl Printer<'_, '_> {
                     MathFn::Floor => "floorf",
                     MathFn::Ceil => "ceilf",
                     MathFn::Trunc => "truncf",
+                    MathFn::Clz => unreachable!("handled above"),
                 };
                 format!("{name}({})", self.args(args, false))
             }

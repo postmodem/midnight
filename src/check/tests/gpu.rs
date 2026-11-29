@@ -466,26 +466,6 @@ end
         text,
         &[
             (
-                "`Math.sin` cannot be used in a strict GPU system",
-                "Math.sin(body.x)",
-                label,
-            ),
-            (
-                "`Math.cos` cannot be used in a strict GPU system",
-                "Math.cos(body.x)",
-                label,
-            ),
-            (
-                "`Math.tan` cannot be used in a strict GPU system",
-                "Math.tan(body.x)",
-                label,
-            ),
-            (
-                "`Math.atan2` cannot be used in a strict GPU system",
-                "Math.atan2(body.x, 1.0)",
-                label,
-            ),
-            (
                 "`Math.exp` cannot be used in a strict GPU system",
                 "Math.exp(body.x)",
                 label,
@@ -523,7 +503,7 @@ component Body
   x: Float32
 end
 def wobble(x: Float) -> Float
-  Math.sin(x)
+  Math.exp(x)
 end
 gpu system loose
   each Body do |body|
@@ -540,7 +520,7 @@ end
     assert_eq!(found.len(), 1);
     assert_eq!(
         found[0].message,
-        "`Math.sin` cannot be used in a function called from a strict GPU system"
+        "`Math.exp` cannot be used in a function called from a strict GPU system"
     );
     let note = &found[0].notes[0];
     assert_eq!(note.message, "GPU system `exact` calls `wobble` here");

@@ -172,6 +172,7 @@
           "gpu_stats_match_expected"
           "gpu_driver_finds_its_parts"
           "gpu_strict_div_sqrt"
+          "gpu_strict_trig"
           "window_frames"
           "window_drawn"
           "text_stats"

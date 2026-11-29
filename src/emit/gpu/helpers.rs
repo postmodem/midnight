@@ -56,6 +56,8 @@ const TRUNC_F: &str = "s32_truncf";
 const FLOOR_F: &str = "s32_floorf";
 const CEIL_F: &str = "s32_ceilf";
 
+pub use super::trig::{ATAN2, COS, SIN, TAN, TRIG_FNS};
+
 /// The helpers C does not define: it uses the hardware operation instead.
 pub const SHADER_ONLY: [&str; 2] = [DIV_F, SQRT_F];
 
@@ -791,7 +793,12 @@ fn define_in(name: &str, f: F) -> Func {
                 ret(call(RAND_BELOW, vec![var("n")])),
             ],
         ),
-        other => unreachable!("no GPU helper is called `{other}`"),
+        other => {
+            if let Some(func) = super::trig::define(other) {
+                return func;
+            }
+            unreachable!("no GPU helper is called `{other}`")
+        }
     }
 }
 

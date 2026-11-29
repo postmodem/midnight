@@ -2043,6 +2043,109 @@ fn gpu_strict_div_sqrt() {
     ));
 }
 
+/// A strict block whose shader has `g32_sin`, `g32_cos`, `g32_tan` and
+/// `g32_atan2` and all their supporting pure-`u32` helpers.
+const STRICT_TRIG: &str = "\
+component Body
+  y: Float32
+  x: Float32
+end
+
+strict gpu system exact
+  each Body do |b|
+    b.y = Math.sin(b.x) + Math.cos(b.x) + Math.tan(b.x) + Math.atan2(b.y, b.x)
+  end
+end
+";
+
+/// Every `fn g32_*` helper function of a listing of shaders, each once in
+/// declaration order.
+fn trig_helpers(wgsl: &str) -> String {
+    let mut out = String::new();
+    let mut inside = false;
+    let mut seen = BTreeSet::new();
+    for line in wgsl.lines() {
+        if line.starts_with("fn g32_") && seen.insert(line) {
+            inside = true;
+        }
+        if inside {
+            out.push_str(line);
+            out.push('\n');
+            inside = line != "}";
+        }
+    }
+    out
+}
+
+/// The pure-`u32` `sin`, `cos`, `tan` and `atan2` of GPU shaders give the
+/// exact same bits on the device as on the CPU, within 0.53 ULP of the
+/// 64-bit reference: all 2^32 patterns on hardware, stride-256 on llvmpipe.
+#[test]
+fn gpu_strict_trig() {
+    let Some(device) = Device::from_env() else {
+        return;
+    };
+    let dir = scratch("gpu-strict-trig");
+    let program = dir.join("trig.12am");
+    std::fs::write(&program, STRICT_TRIG).expect("write a program");
+    let output = midnight()
+        .arg("emit-wgsl")
+        .arg(&program)
+        .output()
+        .expect("run midnight");
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let helpers = trig_helpers(&text(&output.stdout));
+    assert!(
+        helpers.contains("fn g32_sin(")
+            && helpers.contains("fn g32_cos(")
+            && helpers.contains("fn g32_tan(")
+            && helpers.contains("fn g32_atan2("),
+        "the shader lacks one of the `g32_*` trig helpers:\n{}",
+        text(&output.stdout)
+    );
+    let helpers_path = dir.join("helpers.wgsl");
+    std::fs::write(&helpers_path, helpers).expect("write the helpers");
+
+    let exe = dir.join("strict_trig");
+    let flags = std::env::var("MIDNIGHT_GPU_FLAGS")
+        .expect("GPU mode needs MIDNIGHT_GPU_FLAGS, which the dev shell and the flake set");
+    let mut args: Vec<OsString> = vec!["-std=c11".into(), "-O2".into()];
+    args.extend(STRICT_CFLAGS.split_whitespace().map(OsString::from));
+    args.extend(flags.split_whitespace().map(OsString::from));
+    args.extend([
+        "tests/device/strict_trig.c".into(),
+        "-o".into(),
+        exe.clone().into_os_string(),
+        "-lm".into(),
+    ]);
+    let args: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
+    cc(&args);
+
+    let mode = match device {
+        Device::Hardware => "hardware",
+        Device::Software => "software",
+    };
+    let mut command = Command::new(&exe);
+    command.arg(&helpers_path).arg(mode);
+    if device == Device::Software {
+        command
+            .env("VK_DRIVER_FILES", software_driver())
+            .env_remove("VK_ADD_DRIVER_FILES");
+    }
+    let output = command.output().expect("run the check");
+    let _ = std::fs::remove_dir_all(&dir);
+    let stdout = text(&output.stdout);
+    assert!(
+        output.status.success(),
+        "pure-u32 trig on the device:\n{stdout}{}",
+        text(&output.stderr)
+    );
+    note(&format!(
+        "gpu_strict_trig: {}",
+        stdout.lines().collect::<Vec<_>>().join("; ")
+    ));
+}
+
 #[test]
 fn gpu_stats_match_plan() {
     let Some(device) = Device::from_env() else {

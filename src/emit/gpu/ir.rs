@@ -50,20 +50,17 @@ pub enum BinOp {
     /// Short-circuit.
     Or,
     BitAnd,
+    BitOr,
     BitXor,
     Shl,
     /// Arithmetic on `I32`, logical on `U32`.
     Shr,
 }
 
-/// Functions of `F32` that both targets provide.
+/// Built-in math and bit functions that both targets provide.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MathFn {
     Sqrt,
-    Sin,
-    Cos,
-    Tan,
-    Atan2,
     Exp,
     Log,
     /// Only called with a positive base.
@@ -72,6 +69,8 @@ pub enum MathFn {
     Floor,
     Ceil,
     Trunc,
+    /// Leading zero count of a `U32` (32 for 0).
+    Clz,
 }
 
 /// How a field is stored in a column.
