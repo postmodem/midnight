@@ -15,6 +15,8 @@
 
 MnWorld mn_world;
 MnTime mn_time = {0, 1.0 / 60, 0.0};
+const MnImageDecl *mn_images = NULL;
+uint32_t mn_image_count = 0;
 
 /* ---- Leaving the program ----------------------------------------------- */
 
@@ -192,6 +194,21 @@ void mn_json_entity(MnBuilder *b, MnEntity e) {
     char text[MN_ENTITY_TEXT];
     int len = format_entity(e, text);
     mn_json_bytes(b, text, len);
+}
+
+void mn_json_image(MnBuilder *b, MnImage img) {
+    uint32_t id = img.head & MN_IMAGE_ID_MASK;
+    if (id == 0 || id > mn_image_count) {
+        mn_j_lit(b, "{}");
+        return;
+    }
+    const MnImageDecl *d = &mn_images[id - 1];
+    mn_j_lit(b, "{\"name\":");
+    mn_json_bytes(b, d->name, (int64_t)strlen(d->name));
+    if (d->sheet) mn_j_int(b, "frame", (int64_t)img.frame);
+    mn_j_bool(b, "flip_x", (img.head & MN_IMAGE_FLIP_X) != 0);
+    mn_j_bool(b, "flip_y", (img.head & MN_IMAGE_FLIP_Y) != 0);
+    mn_j_lit(b, "}");
 }
 
 /* Says that a variable has a word it does not know. */
@@ -1312,6 +1329,13 @@ _Noreturn void mn_index_failed(int64_t index, int64_t len, MnLoc loc) {
              (long long)index, (long long)len);
 }
 
+_Noreturn void mn_sheet_index_failed(int64_t index, const char *name,
+                                     uint32_t frames, MnLoc loc) {
+    mn_panic(loc, "index %lld out of range for %s, which has %u frame%s",
+             (long long)index, name, (unsigned)frames,
+             frames == 1 ? "" : "s");
+}
+
 _Noreturn void mn_div_failed(const char *what, MnLoc loc) {
     mn_panic(loc, "%s by zero", what);
 }
@@ -1680,6 +1704,29 @@ void mn_sb_entity(MnBuilder *sb, MnEntity e) {
     sb->len += format_entity(e, sb_reserve(sb, MN_ENTITY_TEXT));
 }
 
+void mn_sb_image(MnBuilder *sb, MnImage img) {
+    uint32_t id = img.head & MN_IMAGE_ID_MASK;
+    if (id == 0 || id > mn_image_count) {
+        mn_sb_bytes(sb, "Image()", 7);
+        return;
+    }
+    const MnImageDecl *d = &mn_images[id - 1];
+    mn_sb_bytes(sb, d->name, (int64_t)strlen(d->name));
+    if (d->sheet) {
+        mn_sb_bytes(sb, "[", 1);
+        mn_sb_int(sb, (int64_t)img.frame);
+        mn_sb_bytes(sb, "]", 1);
+    }
+    if ((img.head & MN_IMAGE_FLIP_X) != 0) mn_sb_bytes(sb, ".flip_x", 7);
+    if ((img.head & MN_IMAGE_FLIP_Y) != 0) mn_sb_bytes(sb, ".flip_y", 7);
+}
+
+MnString mn_to_s_image(MnImage img) {
+    MnBuilder sb = {0};
+    mn_sb_image(&sb, img);
+    return mn_sb_finish(&sb);
+}
+
 static void sb_reset(MnBuilder *sb) {
     free(sb->bytes);
     sb->bytes = NULL;
@@ -1732,6 +1779,12 @@ void mn_out_bool(bool value) {
 void mn_out_entity(MnEntity e) {
     char text[MN_ENTITY_TEXT];
     mn_out_bytes(text, format_entity(e, text));
+}
+
+void mn_out_image(MnImage img) {
+    MnBuilder sb = {0};
+    mn_sb_image(&sb, img);
+    mn_sb_write(&sb);
 }
 
 void mn_out_newline(void) {

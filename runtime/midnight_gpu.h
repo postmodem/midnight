@@ -160,6 +160,9 @@ void mn_gpu_device_submit_commands(struct WGPUCommandBufferImpl *commands,
 /* The size of the largest buffer the device makes, in bytes. */
 uint64_t mn_gpu_largest_buffer(void);
 
+/* The size of the largest storage buffer binding the device allows, in bytes. */
+uint64_t mn_gpu_largest_binding(void);
+
 /* Submits the work recorded so far, and returns when the device has
  * finished everything submitted to it. */
 void mn_gpu_device_wait(void);

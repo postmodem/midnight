@@ -1,11 +1,35 @@
-error: `Draw.sprite` is not in this version of Midnight, which draws shapes and text
+error: `Draw` has no `sprite`
  --> tests/fail/draw_not_shapes.12am:6:8
   |
 6 |   Draw.sprite(0, 0, 3)
-  |        ^^^^^^
+  |        ^^^^^^ write `Draw.image(x, y, image, scale, color)`
 
-error: `Draw.image` is not in this version of Midnight, which draws shapes and text
+error: `Draw` has no `texture`
  --> tests/fail/draw_not_shapes.12am:7:8
   |
-7 |   Draw.image(0, 0)
-  |        ^^^^^
+7 |   Draw.texture(0, 0, 3)
+  |        ^^^^^^^ write `Draw.image(x, y, image, scale, color)`
+
+error: `Draw` has no `picture`
+ --> tests/fail/draw_not_shapes.12am:8:8
+  |
+8 |   Draw.picture(0, 0, 3)
+  |        ^^^^^^^ write `Draw.image(x, y, image, scale, color)`
+
+error: `Draw` has no `bitmap`
+ --> tests/fail/draw_not_shapes.12am:9:8
+  |
+9 |   Draw.bitmap(0, 0, 3)
+  |        ^^^^^^ write `Draw.image(x, y, image, scale, color)`
+
+error: `Draw` has no `blit`
+  --> tests/fail/draw_not_shapes.12am:10:8
+   |
+10 |   Draw.blit(0, 0, 3)
+   |        ^^^^ write `Draw.image(x, y, image, scale, color)`
+
+error: `Draw` has no `spr`
+  --> tests/fail/draw_not_shapes.12am:11:8
+   |
+11 |   Draw.spr(0, 0, 3)
+   |        ^^^ write `Draw.image(x, y, image, scale, color)`

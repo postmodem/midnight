@@ -22,7 +22,7 @@ const POOL_C: &str = include_str!("../runtime/midnight_pool.c");
 const FONT: &str = include_str!("../runtime/font.txt");
 
 /// What a program needs of the runtime besides `midnight_rt.c`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Parts {
     /// The program declares a GPU system.
     pub gpu: bool,
@@ -33,6 +33,8 @@ pub struct Parts {
     pub window: bool,
     /// The program draws text.
     pub text: bool,
+    /// Concatenated RGBA8 texels when the program has `Draw.image`.
+    pub images: Option<Vec<u8>>,
 }
 
 /// A message of the compiler's own, kept in parts so that it can be
@@ -226,7 +228,7 @@ pub fn build(
     c_source: &str,
     out: &Path,
     debug: bool,
-    parts: Parts,
+    parts: &Parts,
     format: Format,
 ) -> Result<(), Message> {
     let dir = make_build_dir()?;
@@ -245,7 +247,7 @@ pub fn build(
 pub fn run(
     c_source: &str,
     debug: bool,
-    parts: Parts,
+    parts: &Parts,
     format: Format,
     program_format: Option<Format>,
 ) -> Result<u8, Message> {
@@ -326,7 +328,7 @@ fn compile_in(
     c_source: &str,
     out: &Path,
     debug: bool,
-    parts: Parts,
+    parts: &Parts,
     format: Format,
 ) -> Result<(), Message> {
     let Parts {
@@ -334,13 +336,15 @@ fn compile_in(
         threads,
         window,
         text,
-    } = parts;
-    let write = |name: &str, text: &str| {
-        std::fs::write(dir.join(name), text).map_err(|error| Message::CantWrite {
+        ref images,
+    } = *parts;
+    let write_bytes = |name: &str, bytes: &[u8]| {
+        std::fs::write(dir.join(name), bytes).map_err(|error| Message::CantWrite {
             file: dir.join(name).display().to_string(),
             error: error.to_string(),
         })
     };
+    let write = |name: &str, text: &str| write_bytes(name, text.as_bytes());
     write("program.c", c_source)?;
     write("midnight_rt.h", RUNTIME_H)?;
     write("midnight_internal.h", INTERNAL_H)?;
@@ -363,6 +367,10 @@ fn compile_in(
         write("midnight_window.c", WINDOW_C)?;
         if text {
             write("midnight_font.h", &font_header(FONT))?;
+        }
+        if let Some(bytes) = images {
+            let data: &[u8] = if bytes.is_empty() { &[0u8; 4] } else { bytes };
+            write_bytes("midnight_images.bin", data)?;
         }
     }
     if threads {
@@ -401,6 +409,10 @@ fn compile_in(
         // midnight_window.c draws text with the font of midnight_font.h.
         if text {
             command.arg("-DMN_TEXT");
+        }
+        // midnight_window.c reads declared images from midnight_images.bin.
+        if images.is_some() {
+            command.arg("-DMN_IMAGES");
         }
     }
     // The runtime reads MIDNIGHT_THREADS and splits loops when the pool is

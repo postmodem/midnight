@@ -938,8 +938,12 @@ impl<'p> Walker<'p> {
             | ExprKind::Str(_)
             | ExprKind::EnumVariant(_)
             | ExprKind::EntityNone
+            | ExprKind::ImageEmpty
+            | ExprKind::ImageDecl(_)
+            | ExprKind::SheetFrame { .. }
             | ExprKind::WorldStop
             | ExprKind::WorldCount(_) => {}
+            ExprKind::SheetIndex { index, .. } => self.expr(index),
             ExprKind::WorldTick | ExprKind::WorldRun => self.ticked = true,
             ExprKind::Read(place)
             | ExprKind::ListPop { list: place }

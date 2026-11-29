@@ -10,7 +10,7 @@
  *       with fewer significant digits does both. `all` checks every finite
  *       pattern, `sample` every power of two, ±7.0385307e-26 and a fixed
  *       sample of a million patterns. Prints the number checked.
- *   lines gpu_error | window_error | out_of_memory | buffers_alive
+ *   lines gpu_error | window_error | pictures_limit | out_of_memory | buffers_alive
  *       Writes that line, in the format MIDNIGHT_FORMAT asks for, and ends
  *       as the runtime does. buffers_alive needs MN_DEBUG.
  */
@@ -159,6 +159,9 @@ int main(int argc, char **argv) {
     mn_start(&program);
     if (strcmp(mode, "gpu_error") == 0) device_fail(false, "lost the %s", "device");
     if (strcmp(mode, "window_error") == 0) device_fail(true, "lost the \"window\"");
+    if (strcmp(mode, "pictures_limit") == 0) {
+        device_fail(false, "the device can't hold the program's pictures");
+    }
     if (strcmp(mode, "out_of_memory") == 0) mn_out_of_memory();
     if (strcmp(mode, "buffers_alive") == 0) {
         MnString kept = mn_str_new("kept", 4);

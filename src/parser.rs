@@ -665,19 +665,19 @@ impl<'a> Parser<'a> {
         let T::Str(pieces) = &token.kind else {
             return Err(self.unexpected("expected a file name in quotes"));
         };
+        let path_span = token.span;
         let path = match pieces.as_slice() {
             [] => String::new(),
             [StrPiece::Lit(path)] => path.clone(),
             _ => {
-                return Err(
-                    Diagnostic::new("`require` takes a plain string", token.span)
-                        .label("interpolation is not allowed here"),
-                );
+                return Err(Diagnostic::new("`require` takes a plain string", path_span)
+                    .label("interpolation is not allowed here"));
             }
         };
         self.advance();
         Ok(Require {
             path,
+            path_span,
             span: self.span_from(keyword),
         })
     }

@@ -34,6 +34,7 @@ pub const TO_INT16: &str = "g32_to_int16";
 pub const TO_UINT8: &str = "g32_to_uint8";
 pub const TO_UINT16: &str = "g32_to_uint16";
 pub const EQ_ENTITY: &str = "g32_eq_entity";
+pub const EQ_IMAGE: &str = "g32_eq_image";
 pub const KEY: &str = "g32_key";
 pub const RAND: &str = "g32_rand";
 pub const RAND_BELOW: &str = "g32_rand_below";
@@ -689,6 +690,16 @@ fn define_in(name: &str, f: F) -> Func {
                 And,
                 binary(Eq, field(a(), "index"), field(b(), "index")),
                 binary(Eq, field(a(), "generation"), field(b(), "generation")),
+            ))],
+        ),
+        EQ_IMAGE => func(
+            name,
+            &[("a", Ty::Image), ("b", Ty::Image)],
+            Ty::Bool,
+            vec![ret(binary(
+                And,
+                binary(Eq, field(a(), "head"), field(b(), "head")),
+                binary(Eq, field(a(), "frame"), field(b(), "frame")),
             ))],
         ),
         // The lowbias32 integer hash.

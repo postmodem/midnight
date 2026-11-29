@@ -6,9 +6,10 @@ use crate::diag::Diagnostic;
 use crate::source::Span;
 use crate::tir::{self, BinOp, ExprKind, LocalId, StmtKind, Type};
 
+use super::images;
 use super::{
     BUILTIN_NAMES, BodyKind, Checker, FLOAT_TO_INT, Global, Mode, ReadOnly, Resolved, Ret, RetSite,
-    TypeUse, mk, util, walk,
+    TypeUse, is_number, mk, util, walk,
 };
 
 /// How a block ends.
@@ -239,6 +240,14 @@ impl Checker<'_> {
     ) -> Option<StmtKind> {
         self.plain_name("variable", &name.name, name.span);
         let ty = self.resolve_type(ty, TypeUse::Variable);
+        if let Some(kind) = images::is_decl_form(value) {
+            let top_level_var = self.cx.kind == BodyKind::Top && self.cx.scopes.len() == 1;
+            self.report_misplaced_decl(value, kind, Some(&name.name), top_level_var);
+            if self.cx.lookup(&name.name).is_none() && !self.is_self_field(&name.name) {
+                self.declare_local(&name.name, name.span, None, tir::LocalKind::Var, None);
+            }
+            return None;
+        }
         let init = self.store_opt(value, ty.as_ref());
         if let Some(existing) = self.cx.lookup(&name.name) {
             let first = self.cx.meta[existing.0].span;
@@ -277,6 +286,17 @@ impl Checker<'_> {
         value: &ast::Expr,
         span: Span,
     ) -> Option<StmtKind> {
+        if let ast::ExprKind::Var(name) = &target.kind
+            && op == ast::AssignOp::Set
+            && let Some(kind) = images::is_decl_form(value)
+        {
+            let top_level_var = self.cx.kind == BodyKind::Top && self.cx.scopes.len() == 1;
+            self.report_misplaced_decl(value, kind, Some(name), top_level_var);
+            if self.cx.lookup(name).is_none() && !self.is_self_field(name) {
+                self.declare_local(name, target.span, None, tir::LocalKind::Var, None);
+            }
+            return None;
+        }
         // The first assignment to a name creates the variable.
         if let ast::ExprKind::Var(name) = &target.kind
             && op == ast::AssignOp::Set
@@ -575,10 +595,26 @@ impl Checker<'_> {
             Some(Global::Record(id)) => Type::Record(id),
             _ => unreachable!("a program that names `Draw` has the built-in `Color`"),
         };
+        let named = args.iter().any(|arg| arg.name.is_some());
+        let mut sheet_args: Vec<Option<(String, tir::ImageId, Span)>> = vec![None; args.len()];
         let values: Vec<Option<tir::Expr>> = args
             .iter()
-            .map(|arg| self.value(&arg.value, None))
+            .enumerate()
+            .map(|(i, arg)| {
+                if shape == tir::Shape::Image
+                    && i <= 2
+                    && let Some((sheet_name, img_id)) = self.sheet_arg(&arg.value)
+                {
+                    sheet_args[i] = Some((sheet_name, img_id, arg.value.span));
+                    None
+                } else {
+                    self.value(&arg.value, None)
+                }
+            })
             .collect();
+        if shape == tir::Shape::Image && named {
+            return None;
+        }
         if let Some(Some(first)) = values.first()
             && first.ty == color
         {
@@ -589,13 +625,10 @@ impl Checker<'_> {
             );
             return None;
         }
-        if shape == tir::Shape::Text
-            && !self.text_form(
-                &values,
-                &color,
-                span,
-                args.iter().any(|arg| arg.name.is_some()),
-            )
+        if shape == tir::Shape::Text && !self.text_form(&values, &color, span, named) {
+            return None;
+        }
+        if shape == tir::Shape::Image && !self.image_form(args, &values, &sheet_args, &color, span)
         {
             return None;
         }
@@ -612,16 +645,44 @@ impl Checker<'_> {
             );
             return None;
         }
-        if args.iter().any(|arg| arg.name.is_some()) {
+        if named {
             return None;
         }
         let mut types = shape.param_types();
         types.push(color);
         let mut converted = Vec::new();
         let mut ok = true;
-        for (value, ty) in values.into_iter().zip(&types) {
+        for (index, (value, ty)) in values.into_iter().zip(&types).enumerate() {
             let value = match value {
+                None if shape == tir::Shape::Image && index == 2 => {
+                    if let Some((ref sheet_name, img_id, arg_span)) = sheet_args[2]
+                        && let Some((_, _, frames)) = self.image_decls[img_id.0].sheet_counts()
+                    {
+                        let noun = if frames == 1 { "frame" } else { "frames" };
+                        self.err_label(
+                            format!("`{sheet_name}` is a sheet of {frames} {noun}"),
+                            arg_span,
+                            format!("draw one: `{sheet_name}[i]`"),
+                        );
+                    }
+                    None
+                }
                 Some(value) if *ty == Type::String => self.text_value(value, &statement),
+                Some(value) if *ty == Type::Image => {
+                    self.image_draw_value(value, &args[index].value, &form)
+                }
+                Some(_)
+                    if shape == tir::Shape::Image
+                        && index == 3
+                        && images::is_negative_number_literal(&args[index].value) =>
+                {
+                    self.err_label(
+                        "a scale is greater than zero",
+                        args[index].value.span,
+                        "mirror with `image.flip_x` or `image.flip_y`",
+                    );
+                    None
+                }
                 Some(value) => self.convert(value, ty, Some(form.clone())),
                 None => None,
             };
@@ -635,6 +696,85 @@ impl Checker<'_> {
             args: converted,
             head,
         })
+    }
+
+    /// Rules 3 to 5 on the form of `Draw.image`'s arguments (after named args
+    /// and a `Color` first): an image, sheet or string first or second; four
+    /// arguments with a non-`Color` last; six arguments with two numbers for
+    /// scale. Reports the first that applies and returns false, or returns true.
+    fn image_form(
+        &mut self,
+        args: &[ast::Arg],
+        values: &[Option<tir::Expr>],
+        sheet_args: &[Option<(String, tir::ImageId, Span)>],
+        color: &Type,
+        span: Span,
+    ) -> bool {
+        let form = tir::Shape::Image.form();
+        for i in 0..args.len().min(2) {
+            let is_image_like = sheet_args[i].is_some()
+                || values[i]
+                    .as_ref()
+                    .is_some_and(|v| matches!(v.ty, Type::Image | Type::String));
+            if is_image_like {
+                self.err_label(
+                    "`Draw.image` takes its image third",
+                    args[i].value.span,
+                    format!("write `{form}`"),
+                );
+                return false;
+            }
+        }
+        if args.len() == 4 && values[3].as_ref().is_some_and(|last| last.ty != *color) {
+            self.err_label(
+                "`Draw.image` takes a color last",
+                span,
+                "`Color(255, 255, 255)` draws the image as it is",
+            );
+            return false;
+        }
+        if args.len() == 6
+            && values[3].as_ref().is_some_and(|v| is_number(&v.ty))
+            && values[4].as_ref().is_some_and(|v| is_number(&v.ty))
+        {
+            self.err_label(
+                "`Draw.image` takes one scale",
+                span,
+                "the size of a texel in points: an image 16 texels wide at a scale of 2 is 32 points wide",
+            );
+            return false;
+        }
+        true
+    }
+
+    /// The image argument of `Draw.image`, which must be an `Image`.
+    fn image_draw_value(
+        &mut self,
+        value: tir::Expr,
+        ast_arg: &ast::Expr,
+        form: &str,
+    ) -> Option<tir::Expr> {
+        if value.ty == Type::Image {
+            return Some(value);
+        }
+        if value.ty == Type::String {
+            let path = images::plain_string(ast_arg).unwrap_or_else(|| "…".to_string());
+            self.err_label(
+                "`Draw.image` takes an `Image` to draw",
+                value.span,
+                format!("declare the image at the top level, as `HERO = Image(\"{path}\")`, and draw `HERO`"),
+            );
+            return None;
+        }
+        if is_number(&value.ty) {
+            self.err_label(
+                "`Draw.image` takes an `Image` to draw",
+                value.span,
+                "a frame of a sheet is written `SHEET[n]`",
+            );
+            return None;
+        }
+        self.convert(value, &Type::Image, Some(form.to_string()))
     }
 
     /// The rules on the form of the arguments of `Draw.text` that come
@@ -701,21 +841,15 @@ impl Checker<'_> {
     /// Reports a member of `Draw` that is not one of its shapes.
     pub(super) fn draw_unknown(&mut self, name: &ast::Ident) {
         let member = name.name.as_str();
-        if matches!(member, "sprite" | "image") {
-            self.err(
-                format!(
-                    "`Draw.{member}` is not in this version of Midnight, which draws shapes and text"
-                ),
-                name.span,
-            );
-            return;
-        }
         let write = match member {
             "rectangle" | "square" | "box" => tir::Shape::Rect.form(),
             "ellipse" | "disc" => tir::Shape::Circle.form(),
             "point" | "pixel" => "Draw.rect(x, y, 1, 1, color)".to_string(),
             "print" | "puts" | "string" | "label" | "write" | "fill_text" => {
                 tir::Shape::Text.form()
+            }
+            "sprite" | "texture" | "picture" | "bitmap" | "blit" | "spr" => {
+                tir::Shape::Image.form()
             }
             _ => tir::Shape::ALL
                 .into_iter()

@@ -17,6 +17,8 @@ pub enum Ty {
     Bool,
     /// `MnEntity`: two `U32`s, `index` and `generation`.
     Entity,
+    /// `MnImage`: two `U32`s, `head` and `frame`.
+    Image,
     /// The 32-bit form of a record, by record id.
     Record(usize),
 }
@@ -90,6 +92,8 @@ pub enum Storage {
     Enum(u32),
     /// Two words: index, then generation.
     Entity,
+    /// Two words: head, then frame.
+    Image,
 }
 
 impl Storage {
@@ -99,7 +103,7 @@ impl Storage {
             Storage::I16 | Storage::U16 => 2,
             Storage::F32 | Storage::I32 | Storage::U32 => 4,
             Storage::Enum(bytes) => bytes,
-            Storage::Entity => 8,
+            Storage::Entity | Storage::Image => 8,
         }
     }
 
@@ -116,6 +120,7 @@ impl Storage {
             Storage::Bool => Ty::Bool,
             Storage::Enum(_) => Ty::U32,
             Storage::Entity => Ty::Entity,
+            Storage::Image => Ty::Image,
         }
     }
 }
@@ -251,6 +256,21 @@ impl Expr {
     }
 }
 
+/// One of the six 32-bit words of a draw record (`n[0..6]`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum DrawWord {
+    F32(Expr),
+    U32(Expr),
+}
+
+impl DrawWord {
+    pub fn expr(&self) -> &Expr {
+        match self {
+            DrawWord::F32(expr) | DrawWord::U32(expr) => expr,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Stmt {
     /// Declares a variable. Without `init` it starts as all zeros.
@@ -299,12 +319,12 @@ pub enum Stmt {
     /// statement `slot` of the block.
     Undraw(u32),
     /// Fills the run's record for draw statement `slot`: `kind`, the
-    /// shape's numbers (`F32`s, at most six; the rest are zero), and
-    /// `color`, a `Color` value that is a path.
+    /// shape's words (at most six; the rest are zero), and `color`, a
+    /// `Color` value that is a path.
     Draw {
         slot: u32,
         kind: u32,
-        nums: Vec<Expr>,
+        words: Vec<DrawWord>,
         color: Expr,
     },
 }
@@ -371,6 +391,7 @@ pub struct Uses {
     /// Record types it names.
     pub records: BTreeSet<usize>,
     pub entity: bool,
+    pub image: bool,
     /// Uniform words it reads.
     pub uniforms: BTreeSet<u32>,
     /// It reads or sets `Key` or `Draws`.
@@ -385,6 +406,7 @@ impl Uses {
         self.calls.extend(other.calls.iter().cloned());
         self.records.extend(&other.records);
         self.entity |= other.entity;
+        self.image |= other.image;
         self.uniforms.extend(&other.uniforms);
         self.rand_state |= other.rand_state;
         self.fails |= other.fails;
@@ -399,6 +421,7 @@ impl Uses {
     fn ty(&mut self, ty: Ty) {
         match ty {
             Ty::Entity => self.entity = true,
+            Ty::Image => self.image = true,
             Ty::Record(id) => {
                 self.records.insert(id);
             }
@@ -489,9 +512,9 @@ impl Uses {
                     self.expr(site);
                 }
                 Stmt::Undraw(_) => {}
-                Stmt::Draw { nums, color, .. } => {
-                    for num in nums {
-                        self.expr(num);
+                Stmt::Draw { words, color, .. } => {
+                    for word in words {
+                        self.expr(word.expr());
                     }
                     self.expr(color);
                 }

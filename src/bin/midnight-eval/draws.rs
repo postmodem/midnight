@@ -21,11 +21,17 @@ fn numbers_of(kind: &str) -> Option<usize> {
 }
 
 /// What a line of a `draws` answer draws: a shape read from its numbers,
-/// or any other line, `Draw.text` among them, as it is written.
+/// an image draw read from its numbers and image value, or any other line,
+/// `Draw.text` among them, as it is written.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Shape {
     Draw {
         kind: String,
+        numbers: Vec<u32>,
+        color: [u32; 4],
+    },
+    Image {
+        image: String,
         numbers: Vec<u32>,
         color: [u32; 4],
     },
@@ -36,6 +42,7 @@ impl Shape {
     fn kind(&self) -> &str {
         match self {
             Shape::Draw { kind, .. } => kind,
+            Shape::Image { .. } => "image",
             Shape::Other(_) => "other",
         }
     }
@@ -127,6 +134,40 @@ fn color(s: &str) -> Option<[u32; 4]> {
     Some(out)
 }
 
+/// Whether `s` is a valid image value as `draws` prints it: `Image()`, or
+/// `NAME`, optional `[frame]`, optional `.flip_x`, optional `.flip_y`.
+fn is_image(s: &str) -> bool {
+    if s == "Image()" {
+        return true;
+    }
+    let bytes = s.as_bytes();
+    if bytes.first().is_none_or(|b| !b.is_ascii_uppercase()) {
+        return false;
+    }
+    let name_len = bytes
+        .iter()
+        .take_while(|b| b.is_ascii_alphanumeric() || **b == b'_')
+        .count();
+    let mut rest = &s[name_len..];
+    if let Some(after_open) = rest.strip_prefix('[') {
+        let digits = after_open.bytes().take_while(u8::is_ascii_digit).count();
+        if digits == 0 {
+            return false;
+        }
+        let Some(after_close) = after_open[digits..].strip_prefix(']') else {
+            return false;
+        };
+        rest = after_close;
+    }
+    if let Some(after) = rest.strip_prefix(".flip_x") {
+        rest = after;
+    }
+    if let Some(after) = rest.strip_prefix(".flip_y") {
+        rest = after;
+    }
+    rest.is_empty()
+}
+
 /// What a line of a `draws` answer draws.
 pub fn shape(line: &str) -> Shape {
     let t = text::strip(line);
@@ -138,9 +179,10 @@ pub fn shape(line: &str) -> Shape {
         return other();
     };
     let kind = &rest[..open];
-    let Some(want) = numbers_of(kind) else {
+    let want = numbers_of(kind);
+    if want.is_none() && kind != "image" {
         return other();
-    };
+    }
     let Some(args) = rest[open + 1..].strip_suffix(')') else {
         return other();
     };
@@ -162,6 +204,21 @@ pub fn shape(line: &str) -> Shape {
     if items.iter().any(|i| i.is_empty() || i.contains(',')) {
         return other();
     }
+    if kind == "image" {
+        if items.len() != 4 || !is_image(items[2]) {
+            return other();
+        }
+        let (Some(x), Some(y), Some(scale)) = (bits(items[0]), bits(items[1]), bits(items[3]))
+        else {
+            return other();
+        };
+        return Shape::Image {
+            image: items[2].to_string(),
+            numbers: vec![x, y, scale],
+            color: c,
+        };
+    }
+    let want = want.expect("checked above");
     let numbers: Option<Vec<u32>> = items.iter().map(|n| bits(n)).collect();
     match numbers {
         Some(numbers) if numbers.len() == want => Shape::Draw {
@@ -364,6 +421,22 @@ fn likeness(a: &Shape, b: &Shape) -> i64 {
                 ..
             },
         ) => an.iter().zip(bn).filter(|(x, y)| x == y).count() as i64 + i64::from(ac == bc),
+        (
+            Shape::Image {
+                image: ai,
+                numbers: an,
+                color: ac,
+            },
+            Shape::Image {
+                image: bi,
+                numbers: bn,
+                color: bc,
+            },
+        ) => {
+            an.iter().zip(bn).filter(|(x, y)| x == y).count() as i64
+                + i64::from(ai == bi)
+                + i64::from(ac == bc)
+        }
         _ => 1,
     }
 }
@@ -398,24 +471,33 @@ fn set_difference(g: &Answer, w: &Answer) -> Option<Difference> {
 pub fn swapped(got: Option<&str>, want: Option<&str>) -> bool {
     let g = shape(got.unwrap_or(""));
     let w = shape(want.unwrap_or(""));
-    let (
-        Shape::Draw {
-            kind: gk,
-            numbers: gn,
-            color: gc,
-        },
-        Shape::Draw {
-            kind: wk,
-            numbers: wn,
-            color: wc,
-        },
-    ) = (&g, &w)
-    else {
-        return false;
+    let (gn, wn) = match (&g, &w) {
+        (
+            Shape::Draw {
+                kind: gk,
+                numbers: gn,
+                color: gc,
+            },
+            Shape::Draw {
+                kind: wk,
+                numbers: wn,
+                color: wc,
+            },
+        ) if gk == wk && gc == wc => (gn, wn),
+        (
+            Shape::Image {
+                image: gi,
+                numbers: gn,
+                color: gc,
+            },
+            Shape::Image {
+                image: wi,
+                numbers: wn,
+                color: wc,
+            },
+        ) if gi == wi && gc == wc => (gn, wn),
+        _ => return false,
     };
-    if gk != wk || gc != wc {
-        return false;
-    }
     let diff: Vec<usize> = (0..gn.len())
         .filter(|&i| wn.get(i) != Some(&gn[i]))
         .collect();
@@ -473,4 +555,57 @@ pub fn note(d: &Difference) -> String {
         parts.push(format!("want `{w}`"));
     }
     parts.join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_draw_image_variants() {
+        assert_eq!(
+            shape("Draw.image(40.0, 52.5, MOTH[2].flip_x, 2.0, Color(255, 255, 255, 255))"),
+            Shape::Image {
+                image: "MOTH[2].flip_x".to_string(),
+                numbers: [40.0f32, 52.5, 2.0].iter().map(|x| x.to_bits()).collect(),
+                color: [255, 255, 255, 255],
+            }
+        );
+        assert_eq!(
+            shape("Draw.image(40, 52.50, MOTH[2].flip_x, 2, Color(255, 255, 255, 255))"),
+            shape("Draw.image(40.0, 52.5, MOTH[2].flip_x, 2.0, Color(255, 255, 255, 255))")
+        );
+        assert_eq!(
+            shape("Draw.image(0.0, -0.0, Image(), 1.0, Color(1, 2, 3, 4))"),
+            Shape::Image {
+                image: "Image()".to_string(),
+                numbers: [0.0f32, -0.0, 1.0].iter().map(|x| x.to_bits()).collect(),
+                color: [1, 2, 3, 4],
+            }
+        );
+        assert!(matches!(
+            shape("Draw.image(1.0, 2.0, HERO.flip_x.flip_y, 3.0, Color(0, 0, 0, 255))"),
+            Shape::Image { .. }
+        ));
+        assert!(matches!(
+            shape("Draw.image(1.0, 2.0, hero, 3.0, Color(0, 0, 0, 255))"),
+            Shape::Other(_)
+        ));
+        assert!(matches!(
+            shape("Draw.image(1.0, 2.0, HERO.flip_y.flip_x, 3.0, Color(0, 0, 0, 255))"),
+            Shape::Other(_)
+        ));
+        assert!(matches!(
+            shape("Draw.image(1.0, 2.0, MOTH[], 3.0, Color(0, 0, 0, 255))"),
+            Shape::Other(_)
+        ));
+        assert!(swapped(
+            Some("Draw.image(52.5, 40.0, MOTH[2].flip_x, 2.0, Color(255, 255, 255, 255))"),
+            Some("Draw.image(40.0, 52.5, MOTH[2].flip_x, 2.0, Color(255, 255, 255, 255))"),
+        ));
+        assert!(!swapped(
+            Some("Draw.image(52.5, 40.0, MOTH[3].flip_x, 2.0, Color(255, 255, 255, 255))"),
+            Some("Draw.image(40.0, 52.5, MOTH[2].flip_x, 2.0, Color(255, 255, 255, 255))"),
+        ));
+    }
 }

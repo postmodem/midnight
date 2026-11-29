@@ -1,1 +1,3 @@
 *.12am linguist-language=Ruby linguist-detectable=false
+*.png binary
+*.gif binary

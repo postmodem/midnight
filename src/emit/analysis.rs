@@ -180,15 +180,43 @@ pub enum Folded {
     Int(i64),
     Float(f64),
     Bool(bool),
+    /// `(head, frame)` of an `MnImage`: low 16 bits of `head` are declaration
+    /// id from 1 (0 for empty), bit 16 `flip_x`, bit 17 `flip_y`.
+    Image(u32, u32),
 }
 
-/// Evaluates a constant expression made of number and `Bool` literals,
-/// arithmetic that can't fail, and constants already folded.
+/// Evaluates a constant expression made of number, `Bool` and `Image`
+/// literals, arithmetic that can't fail, and constants already folded.
 pub fn fold(expr: &Expr, known: &[Option<Folded>]) -> Option<Folded> {
     match &expr.kind {
         ExprKind::Int(value) => Some(Folded::Int(*value)),
         ExprKind::Float(value) => Some(Folded::Float(*value)),
         ExprKind::Bool(value) => Some(Folded::Bool(*value)),
+        ExprKind::ImageEmpty => Some(Folded::Image(0, 0)),
+        ExprKind::ImageDecl(id) => Some(Folded::Image((id.0 + 1) as u32, 0)),
+        ExprKind::SheetFrame { image, frame } => Some(Folded::Image((image.0 + 1) as u32, *frame)),
+        ExprKind::Builtin { op, args }
+            if matches!(
+                op,
+                crate::tir::Builtin::ImageFlipX | crate::tir::Builtin::ImageFlipY
+            ) =>
+        {
+            let [inner] = args.as_slice() else {
+                return None;
+            };
+            let Folded::Image(head, frame) = fold(inner, known)? else {
+                return None;
+            };
+            if head & 0xffff == 0 {
+                return Some(Folded::Image(0, 0));
+            }
+            let bit = if *op == crate::tir::Builtin::ImageFlipX {
+                1u32 << 16
+            } else {
+                1u32 << 17
+            };
+            Some(Folded::Image(head ^ bit, frame))
+        }
         ExprKind::Read(Place {
             kind: PlaceKind::Const(id),
             ..
@@ -277,5 +305,5 @@ pub fn block_leaves(block: &Block) -> bool {
 
 /// Whether a constant of this type can be folded.
 pub fn foldable_type(ty: &Type) -> bool {
-    matches!(ty, Type::Int | Type::Float | Type::Bool)
+    matches!(ty, Type::Int | Type::Float | Type::Bool | Type::Image)
 }

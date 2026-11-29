@@ -1,8 +1,12 @@
-# expect: `Draw.sprite` and `Draw.image` are not in this version, which draws shapes and text
-# at: lines 6 and 7
+# expect: the names other toolkits use under `Draw` for drawing an image say to write `Draw.image`
+# at: line 6, `sprite`; line 7, `texture`; line 8, `picture`; line 9, `bitmap`; line 10, `blit`; line 11, `spr`
 
-Window.open("Shapes", 64, 48)
+Window.open("Images", 64, 48)
 system show
   Draw.sprite(0, 0, 3)
-  Draw.image(0, 0)
+  Draw.texture(0, 0, 3)
+  Draw.picture(0, 0, 3)
+  Draw.bitmap(0, 0, 3)
+  Draw.blit(0, 0, 3)
+  Draw.spr(0, 0, 3)
 end

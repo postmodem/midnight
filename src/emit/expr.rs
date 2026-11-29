@@ -306,6 +306,26 @@ impl<'a> FnCx<'a, '_> {
             ExprKind::Str(text) => Val::atom(self.cx.str_lit(text)),
             ExprKind::EnumVariant(index) => Val::atom(index.to_string()),
             ExprKind::EntityNone => Val::atom("(MnEntity){0, 0}"),
+            ExprKind::ImageEmpty => Val::atom("MN_IMAGE_EMPTY"),
+            ExprKind::ImageDecl(id) => Val::atom(format!("(MnImage){{{}u, 0u}}", id.0 + 1)),
+            ExprKind::SheetFrame { image, frame } => {
+                Val::atom(format!("(MnImage){{{}u, {frame}u}}", image.0 + 1))
+            }
+            ExprKind::SheetIndex { image, index } => {
+                let index = self.expr(index, Mode::Peek);
+                let decl = &self.cx.prog.images[image.0];
+                let name = names::c_string(decl.name.as_bytes());
+                let frames = decl.frames;
+                let loc = self.cx.loc(expr.span);
+                Val::pending(
+                    format!(
+                        "mn_sheet_frame({}u, {}, {name}, {frames}u, {loc})",
+                        image.0 + 1,
+                        index.c
+                    ),
+                    Own::Free,
+                )
+            }
             ExprKind::Read(place) => self.read_place(place),
             ExprKind::Field { base, field } => {
                 let Type::Record(record) = &base.ty else {
@@ -1155,6 +1175,7 @@ impl<'a> FnCx<'a, '_> {
                     Type::Bool => format!("mn_out_bool({});", value.c),
                     Type::String => format!("mn_out_str({});", value.c),
                     Type::Entity => format!("mn_out_entity({});", value.c),
+                    Type::Image => format!("mn_out_image({});", value.c),
                     Type::Enum(id) => {
                         format!("mn_out_str({}[{}]);", self.cx.enum_names(*id), value.c)
                     }
@@ -1179,6 +1200,7 @@ impl<'a> FnCx<'a, '_> {
             Type::Float => "mn_float_to_s",
             Type::Bool => "mn_bool_to_s",
             Type::Entity => "mn_entity_to_s",
+            Type::Image => "mn_to_s_image",
             Type::Enum(id) => {
                 let value = self.expr(arg, Mode::Peek);
                 let table = self.cx.enum_names(*id);
@@ -1336,6 +1358,10 @@ impl<'a> FnCx<'a, '_> {
             Builtin::Clock => effect("mn_clock", Own::Free),
             Builtin::Sleep => effect("mn_sleep", Own::Free),
             Builtin::Exit => effect("mn_exit", Own::Free),
+            Builtin::ImageWidth => pure("mn_image_width"),
+            Builtin::ImageHeight => pure("mn_image_height"),
+            Builtin::ImageFlipX => pure("mn_image_flip_x"),
+            Builtin::ImageFlipY => pure("mn_image_flip_y"),
         }
     }
 }

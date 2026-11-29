@@ -51,6 +51,8 @@ pub enum Item {
 pub struct Require {
     /// The string as written, without `.12am`.
     pub path: String,
+    /// The string literal `"…"`.
+    pub path_span: Span,
     /// The whole `require "…"`.
     pub span: Span,
 }

@@ -76,6 +76,9 @@ impl SourceFile {
 #[derive(Default)]
 pub struct SourceMap {
     files: Vec<SourceFile>,
+    root: Option<FileId>,
+    program_dir: PathBuf,
+    program_dir_display: String,
 }
 
 impl SourceMap {
@@ -90,13 +93,38 @@ impl SourceMap {
                 line_starts.push(i as u32 + 1);
             }
         }
+        let is_first = self.files.is_empty();
         self.files.push(SourceFile {
             name,
             path,
             text,
             line_starts,
         });
-        FileId(self.files.len() as u32 - 1)
+        let id = FileId(self.files.len() as u32 - 1);
+        if is_first {
+            self.set_root(id);
+        }
+        id
+    }
+
+    /// Sets the root file and computes the program's directory from it.
+    pub fn set_root(&mut self, root: FileId) {
+        let dir = crate::path::program_dir(&self.files[root.0 as usize].path);
+        self.program_dir_display = dir.to_string_lossy().into_owned();
+        self.program_dir = dir;
+        self.root = Some(root);
+    }
+
+    pub fn root(&self) -> Option<FileId> {
+        self.root
+    }
+
+    pub fn program_dir(&self) -> &Path {
+        &self.program_dir
+    }
+
+    pub fn program_dir_display(&self) -> &str {
+        &self.program_dir_display
     }
 
     pub fn file(&self, id: FileId) -> &SourceFile {
@@ -112,6 +140,7 @@ impl SourceMap {
 /// Parses the root file and every file it requires, each once, and returns
 /// one program: a required file's items stand where its first `require` was.
 pub fn load(sources: &mut SourceMap, root: FileId) -> Result<ast::Program, Vec<Diagnostic>> {
+    sources.set_root(root);
     let mut loaded = HashSet::new();
     if let Ok(canonical) = sources.file(root).path.canonicalize() {
         loaded.insert(canonical);
@@ -327,32 +356,36 @@ fn load_file(
             out.push(item);
             continue;
         };
-        let file_name = format!("{}.12am", require.path);
-        let path = sibling(&sources.file(file).path, &file_name);
-        let name = sibling(Path::new(&sources.file(file).name), &file_name)
-            .to_string_lossy()
-            .into_owned();
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            errors.push(
-                Diagnostic::new(format!("can't find `{name}`"), require.span)
-                    .label(format!("required here as \"{}\"", require.path)),
-            );
-            continue;
+        let resolved = match crate::path::resolve_source_path(
+            sources,
+            file,
+            &require.path,
+            require.path_span,
+            crate::path::PathKind::Require {
+                stmt_span: require.span,
+            },
+        ) {
+            Ok(resolved) => resolved,
+            Err(error) => {
+                errors.push(error);
+                continue;
+            }
         };
-        let canonical = path.canonicalize().unwrap_or_else(|_| path.clone());
-        if !loaded.insert(canonical) {
+        if !loaded.insert(resolved.canonical) {
             continue;
         }
-        let id = sources.add(name, path, text);
+        let text = match std::fs::read_to_string(&resolved.disk) {
+            Ok(text) => text,
+            Err(err) => {
+                errors.push(Diagnostic::new(
+                    format!("can't read `{}`: {err}", resolved.display),
+                    require.path_span,
+                ));
+                continue;
+            }
+        };
+        let id = sources.add(resolved.display, resolved.disk, text);
         load_file(sources, id, loaded, out, errors);
-    }
-}
-
-/// `name` in the directory that holds `file`.
-fn sibling(file: &Path, name: &str) -> PathBuf {
-    match file.parent() {
-        Some(dir) if !dir.as_os_str().is_empty() => dir.join(name),
-        _ => PathBuf::from(name),
     }
 }
 

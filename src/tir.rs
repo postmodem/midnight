@@ -90,6 +90,9 @@ id! {
     /// in the source. Counted from 0 through the functions, then the
     /// systems, then the top level, each in source order.
     QueryId,
+    /// Index into [`Program::images`]. At run time declarations are numbered
+    /// from 1 (`id.0 + 1`), with 0 reserved for the empty image `Image()`.
+    ImageId,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -102,6 +105,9 @@ pub enum Type {
     Bool,
     String,
     Entity,
+    /// A picture value: a declared image, a frame of a sheet, either mirrored,
+    /// or the empty image `Image()`.
+    Image,
     /// Storage only. See the module documentation.
     Compact(Compact),
     /// The element is a storage type and may be compact.
@@ -185,8 +191,47 @@ pub struct Program {
     /// `WindowResized`, `WindowClosed`, `Keyboard`, `Mouse`, `Draw` or one
     /// of the events of the keyboard, the mouse and the focus.
     pub window: Option<Window>,
+    /// Declared images and sheets, in declaration order (files in the order
+    /// loaded). At run time they are numbered from 1 (`id.0 + 1`).
+    pub images: Vec<ImageDecl>,
     /// What runtime parts the program uses, computed once after checking.
     pub capabilities: Capabilities,
+}
+
+/// Whether an image declaration is a single picture or a sheet of frames.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageKind {
+    Image,
+    Sheet,
+}
+
+/// One top-level `Image(…)` or `Sheet(…)` declaration.
+#[derive(Clone, Debug)]
+pub struct ImageDecl {
+    /// The constant's name (what `draws`, `to_s` and `midnight assets` print).
+    pub name: String,
+    /// Where the constant is declared (its name's span, for `FILE:LINE`).
+    pub span: Span,
+    /// Single image or sheet.
+    pub kind: ImageKind,
+    /// Path as written in source, or `None` for a written picture.
+    pub path: Option<String>,
+    /// Full image width in texels (1..=8192).
+    pub width: u32,
+    /// Full image height in texels (1..=8192).
+    pub height: u32,
+    /// Width of one frame in texels (`width` for a single image).
+    pub cell_width: u32,
+    /// Height of one frame in texels (`height` for a single image).
+    pub cell_height: u32,
+    /// Frames per row (`1` for a single image).
+    pub columns: u32,
+    /// Total frames (`columns * rows`; `1` for a single image).
+    pub frames: u32,
+    /// Starting texel index in the concatenated texel buffer (`midnight_images.bin`).
+    pub offset: u32,
+    /// Decoded RGBA8 texels, rows from top (`width * height * 4` bytes).
+    pub rgba: Vec<u8>,
 }
 
 /// Which runtime capabilities a typed program uses.
@@ -203,6 +248,8 @@ pub struct Capabilities {
     pub draws: bool,
     /// The program has at least one `Draw.text` statement.
     pub text: bool,
+    /// The program has at least one `Draw.image` statement.
+    pub images: bool,
 }
 
 impl Capabilities {
@@ -215,6 +262,7 @@ impl Capabilities {
             window: program.window.is_some(),
             draws: false,
             text: false,
+            images: false,
         };
         visit::program(program, &mut |node| {
             if let visit::Node::Stmt(stmt) = node {
@@ -226,6 +274,9 @@ impl Capabilities {
                         caps.draws = true;
                         if *shape == Shape::Text {
                             caps.text = true;
+                        }
+                        if *shape == Shape::Image {
+                            caps.images = true;
                         }
                     }
                     _ => {}
@@ -560,15 +611,18 @@ pub enum Shape {
     Triangle,
     /// `Draw.text`, which takes a `String` third.
     Text,
+    /// `Draw.image`, which takes an `Image` third.
+    Image,
 }
 
 impl Shape {
-    pub const ALL: [Shape; 5] = [
+    pub const ALL: [Shape; 6] = [
         Shape::Rect,
         Shape::Circle,
         Shape::Line,
         Shape::Triangle,
         Shape::Text,
+        Shape::Image,
     ];
 
     /// The member of `Draw`.
@@ -579,6 +633,7 @@ impl Shape {
             Shape::Line => "line",
             Shape::Triangle => "triangle",
             Shape::Text => "text",
+            Shape::Image => "image",
         }
     }
 
@@ -590,16 +645,19 @@ impl Shape {
             Shape::Line => &["x1", "y1", "x2", "y2", "width"],
             Shape::Triangle => &["x1", "y1", "x2", "y2", "x3", "y3"],
             Shape::Text => &["x", "y", "text", "size"],
+            Shape::Image => &["x", "y", "image", "scale"],
         }
     }
 
     /// The types of its arguments before the color, in order: `Float`
-    /// but for the text of `Draw.text`, a `String`.
+    /// but for the text of `Draw.text` (`String`) and the image of
+    /// `Draw.image` (`Image`).
     pub fn param_types(self) -> Vec<Type> {
         self.params()
             .iter()
             .map(|&param| match (self, param) {
                 (Shape::Text, "text") => Type::String,
+                (Shape::Image, "image") => Type::Image,
                 _ => Type::Float,
             })
             .collect()
@@ -613,6 +671,7 @@ impl Shape {
             Shape::Line => 3,
             Shape::Triangle => 4,
             Shape::Text => 5,
+            Shape::Image => 7,
         }
     }
 
@@ -1013,6 +1072,22 @@ pub enum ExprKind {
     EnumVariant(usize),
     /// `Entity.none`
     EntityNone,
+    /// `Image()`, the empty image.
+    ImageEmpty,
+    /// A declared single image (`HERO`), unmirrored, frame 0.
+    ImageDecl(ImageId),
+    /// A frame of a sheet known at compile time (`WALK[2]`, `WALK.first`,
+    /// `WALK.last`), normalized to `0..frames`.
+    SheetFrame {
+        image: ImageId,
+        frame: u32,
+    },
+    /// `SHEET[i]` for a runtime `Int` index `i`: negative counts from the
+    /// end; out of range is a run-time error.
+    SheetIndex {
+        image: ImageId,
+        index: Box<Expr>,
+    },
 
     /// The current value of a place, as a copy. Any read whose base is a
     /// place is expressed this way, so `pos.x` on a query parameter is a
@@ -1296,6 +1371,16 @@ pub enum Builtin {
     Sleep,
     /// (Int status) -> Void; does not return
     Exit,
+
+    /// (Image) -> Int; width in texels (0 for empty). Only emitted for
+    /// runtime `Image` values; known images fold to `ExprKind::Int`.
+    ImageWidth,
+    /// (Image) -> Int; height in texels (0 for empty).
+    ImageHeight,
+    /// (Image) -> Image; mirrored left to right (empty stays empty).
+    ImageFlipX,
+    /// (Image) -> Image; mirrored top to bottom (empty stays empty).
+    ImageFlipY,
 }
 
 /// Shared immutable traversal over a typed program, parents first.
@@ -1422,10 +1507,14 @@ pub mod visit {
             | ExprKind::Str(_)
             | ExprKind::EnumVariant(_)
             | ExprKind::EntityNone
+            | ExprKind::ImageEmpty
+            | ExprKind::ImageDecl(_)
+            | ExprKind::SheetFrame { .. }
             | ExprKind::WorldTick
             | ExprKind::WorldRun
             | ExprKind::WorldStop
             | ExprKind::WorldCount(_) => {}
+            ExprKind::SheetIndex { index, .. } => expr_with_depth(index, depth, f),
             ExprKind::Read(place) => place_with_depth(place, Use::Read, depth, f),
             ExprKind::Field { base, .. } => expr_with_depth(base, depth, f),
             ExprKind::Index { base, index } => {

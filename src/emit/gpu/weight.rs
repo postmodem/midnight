@@ -201,10 +201,10 @@ impl Weigher<'_> {
             }
             Stmt::Return(Some(value)) | Stmt::Call(value) => Weight::of(self.expr(value)),
             Stmt::Fail(_) | Stmt::Undraw(_) => Weight::of(1),
-            Stmt::Draw { nums, color, .. } => {
-                let args = nums
-                    .iter()
-                    .fold(self.expr(color), |total, num| add(total, self.expr(num)));
+            Stmt::Draw { words, color, .. } => {
+                let args = words.iter().fold(self.expr(color), |total, word| {
+                    add(total, self.expr(word.expr()))
+                });
                 Weight::of(add(8, args))
             }
         }

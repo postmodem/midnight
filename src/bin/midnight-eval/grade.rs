@@ -1,13 +1,14 @@
 //! Grading one program against one task, and the self-test of every
 //! task's own programs.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 use crate::draws::{self, Difference};
 use crate::guard::{self, Config, Env};
-use crate::json::{Map, Value};
+use crate::json::{self, Map, Value};
 use crate::obj;
 use crate::proc;
 use crate::task::Task;
@@ -85,11 +86,14 @@ pub fn grade(task: &Task, src: &str, compiler: &str, keep: Option<&str>) -> Resu
     let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = proc::mktemp()?;
     let result = (|| {
-        if proc::is_dir(src) || !proc::exists(src) {
+        let orig_solution = if proc::is_dir(src) || !proc::exists(src) {
             crate::runner::keep_program(src, &dir)?;
+            join(&[src, "solution.12am"])
         } else {
             proc::copy(src, &join(&[&dir, "solution.12am"]))?;
-        }
+            src.to_string()
+        };
+        copy_assets(&orig_solution, &dir, compiler)?;
         if let Some(drive) = task.drive() {
             proc::copy(&drive, &join(&[&dir, "check.drive"]))?;
         }
@@ -105,6 +109,103 @@ pub fn grade(task: &Task, src: &str, compiler: &str, keep: Option<&str>) -> Resu
     })();
     proc::rm_rf(&dir);
     result
+}
+
+/// Whether `path` obeys Midnight's source path rules: relative, `/`-separated,
+/// no empty part, no `.` or `..`, allowed characters only, no leading/trailing
+/// space and no trailing `.`.
+fn valid_asset_path(path: &str) -> bool {
+    if path.is_empty() || path.starts_with('/') {
+        return false;
+    }
+    path.split('/').all(|part| {
+        !part.is_empty()
+            && part != "."
+            && part != ".."
+            && !part.starts_with(' ')
+            && !part.ends_with(' ')
+            && !part.ends_with('.')
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ' '))
+    })
+}
+
+/// Runs `midnight assets --format json` on `orig_solution` where it sits and
+/// copies each `path` it lists, confined to `orig_solution`'s directory, into
+/// `dest_dir`. Does nothing when `orig_solution` does not exist or fails to
+/// check.
+fn copy_assets(orig_solution: &str, dest_dir: &str, compiler: &str) -> Result<(), Failure> {
+    if !proc::is_file(orig_solution) {
+        return Ok(());
+    }
+    let Ok(orig_real) = proc::realpath(orig_solution) else {
+        return Ok(());
+    };
+    let orig_dir = text::dirname(&orig_real);
+    let orig_name = text::basename(&orig_real);
+    let env = environment(dest_dir)?;
+    let kill = tools::coreutils()?;
+    let r = proc::capture(
+        &env,
+        &[
+            compiler.into(),
+            "assets".into(),
+            "--format".into(),
+            "json".into(),
+            orig_name.into(),
+        ],
+        Path::new(&orig_dir),
+        LIMIT,
+        CAP,
+        false,
+        &kill,
+    )?;
+    if r.status != 0 || r.timeout {
+        return Ok(());
+    }
+    let out = text::scrub(&r.out);
+    let mut copied = HashSet::new();
+    for line in text::lines(&out) {
+        let Ok(value) = json::parse(text::chomp(line)) else {
+            continue;
+        };
+        if value.get("kind").as_str() != Some("asset") {
+            continue;
+        }
+        let Some(asset_path) = value.get("path").as_str() else {
+            continue;
+        };
+        if !valid_asset_path(asset_path) {
+            continue;
+        }
+        let rel = match value.get("file").as_str().map(text::dirname) {
+            Some(ref parent) if parent != "." => {
+                if !valid_asset_path(parent) {
+                    continue;
+                }
+                join(&[parent, asset_path])
+            }
+            _ => asset_path.to_string(),
+        };
+        if !copied.insert(rel.clone()) {
+            continue;
+        }
+        let source = join(&[&orig_dir, &rel]);
+        if !proc::is_file(&source) {
+            continue;
+        }
+        let Ok(real_source) = proc::realpath(&source) else {
+            continue;
+        };
+        if !text::inside(&real_source, &orig_dir) {
+            continue;
+        }
+        let dest = join(&[dest_dir, &rel]);
+        proc::mkdir_p(&text::dirname(&dest))?;
+        proc::copy(&source, &dest)?;
+    }
+    Ok(())
 }
 
 /// The grade of the program in dir, what it printed, and its `draws`
@@ -581,10 +682,9 @@ pub fn code_blocks(doc: &str) -> Vec<String> {
 fn runs_with(task: &Task, drive: &str, compiler: &str) -> Result<bool, Failure> {
     let dir = proc::mktemp()?;
     let result = (|| {
-        proc::copy(
-            &task.path(&["solution.12am"]),
-            &join(&[&dir, "solution.12am"]),
-        )?;
+        let orig = task.path(&["solution.12am"]);
+        proc::copy(&orig, &join(&[&dir, "solution.12am"]))?;
+        copy_assets(&orig, &dir, compiler)?;
         proc::copy(&task.path(&["given", drive]), &join(&[&dir, "try.drive"]))?;
         let mut env = environment(&dir)?;
         env.push(("MIDNIGHT_DRIVE".into(), "try.drive".into()));
@@ -740,4 +840,92 @@ pub fn self_test(
         }
     }
     Ok((tasks.len(), problems))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    use super::*;
+
+    #[test]
+    fn valid_asset_path_rules() {
+        assert!(valid_asset_path("hero.png"));
+        assert!(valid_asset_path("art/moth_01-a.png"));
+        assert!(valid_asset_path("art/my sprite.png"));
+        assert!(!valid_asset_path(""));
+        assert!(!valid_asset_path("/hero.png"));
+        assert!(!valid_asset_path("art\\hero.png"));
+        assert!(!valid_asset_path("art//hero.png"));
+        assert!(!valid_asset_path("art/"));
+        assert!(!valid_asset_path("."));
+        assert!(!valid_asset_path(".."));
+        assert!(!valid_asset_path("art/../hero.png"));
+        assert!(!valid_asset_path(" hero.png"));
+        assert!(!valid_asset_path("hero.png "));
+        assert!(!valid_asset_path("hero."));
+    }
+
+    #[test]
+    fn copy_assets_copies_confined_paths_and_ignores_unsafe_ones() {
+        let base = proc::mktemp().expect("temp dir");
+        let work = join(&[&base, "work"]);
+        let outside = join(&[&base, "outside"]);
+        let dest = join(&[&base, "dest"]);
+        proc::mkdir_p(&join(&[&work, "art"])).unwrap();
+        proc::mkdir_p(&join(&[&work, "sub"])).unwrap();
+        proc::mkdir_p(&outside).unwrap();
+        proc::mkdir_p(&dest).unwrap();
+
+        let sol = join(&[&work, "solution.12am"]);
+        proc::write(&sol, "puts 1\n").unwrap();
+        proc::write(&join(&[&work, "art", "moth.png"]), b"MOTH").unwrap();
+        proc::write(&join(&[&work, "sub", "tile.png"]), b"TILE").unwrap();
+        proc::write(&join(&[&outside, "secret.png"]), b"SECRET").unwrap();
+        symlink(
+            join(&[&outside, "secret.png"]),
+            join(&[&work, "escape.png"]),
+        )
+        .unwrap();
+
+        let sh = tools::which("sh").expect("sh");
+        let stub = join(&[&base, "stub"]);
+        let script = format!(
+            "#!{sh}\n\
+             if [ \"$1\" = assets ] && [ \"$2\" = --format ] && [ \"$3\" = json ]; then\n\
+               printf '%s\\n' '{{\"kind\":\"midnight\",\"format\":2,\"version\":\"0.12.0\"}}'\n\
+               printf '%s\\n' '{{\"kind\":\"asset\",\"file\":\"solution.12am\",\"line\":1,\"name\":\"MOTH\",\"type\":\"image\",\"width\":1,\"height\":1,\"crc\":\"00000000\",\"path\":\"art/moth.png\"}}'\n\
+               printf '%s\\n' '{{\"kind\":\"asset\",\"file\":\"sub/helper.12am\",\"line\":1,\"name\":\"TILE\",\"type\":\"image\",\"width\":1,\"height\":1,\"crc\":\"00000000\",\"path\":\"tile.png\"}}'\n\
+               printf '%s\\n' '{{\"kind\":\"asset\",\"file\":\"solution.12am\",\"line\":2,\"name\":\"WRITTEN\",\"type\":\"image\",\"width\":1,\"height\":1,\"crc\":\"00000000\"}}'\n\
+               printf '%s\\n' '{{\"kind\":\"asset\",\"file\":\"solution.12am\",\"line\":3,\"name\":\"BAD1\",\"type\":\"image\",\"width\":1,\"height\":1,\"crc\":\"00000000\",\"path\":\"../outside/secret.png\"}}'\n\
+               printf '%s\\n' '{{\"kind\":\"asset\",\"file\":\"solution.12am\",\"line\":4,\"name\":\"BAD2\",\"type\":\"image\",\"width\":1,\"height\":1,\"crc\":\"00000000\",\"path\":\"escape.png\"}}'\n\
+               printf '%s\\n' '{{\"kind\":\"assets\",\"count\":5,\"texels\":5,\"limit\":33554432}}'\n\
+               exit 0\n\
+             fi\n\
+             exit 1\n"
+        );
+        proc::write(&stub, script).unwrap();
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        copy_assets(&sol, &dest, &stub).unwrap();
+        assert_eq!(
+            proc::read_bytes(&join(&[&dest, "art", "moth.png"])).unwrap(),
+            b"MOTH"
+        );
+        assert_eq!(
+            proc::read_bytes(&join(&[&dest, "sub", "tile.png"])).unwrap(),
+            b"TILE"
+        );
+        assert!(!proc::exists(&join(&[&dest, "escape.png"])));
+        assert!(!proc::exists(&join(&[&dest, "secret.png"])));
+
+        // Nonexistent solution or failing compiler does not fail copy_assets.
+        copy_assets(&join(&[&work, "missing.12am"]), &dest, &stub).unwrap();
+        let fail_stub = join(&[&base, "fail"]);
+        proc::write(&fail_stub, format!("#!{sh}\nexit 1\n")).unwrap();
+        std::fs::set_permissions(&fail_stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        copy_assets(&sol, &dest, &fail_stub).unwrap();
+
+        proc::rm_rf(&base);
+    }
 }

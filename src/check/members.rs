@@ -4,10 +4,12 @@
 use crate::ast;
 use crate::diag::Diagnostic;
 use crate::source::Span;
-use crate::tir::{self, Builtin, ComponentId, ExprKind, RecordId, ResourceId, Type};
+use crate::tir::{self, Builtin, ComponentId, ExprKind, ImageId, RecordId, ResourceId, Type};
 
 use super::exprs::builtin;
-use super::{BUILTIN_NAMES, Checker, Global, Mode, PlaceRef, ReadOnly, Resolved, mk, util};
+use super::{
+    BUILTIN_NAMES, Checker, ConstUse, Global, Mode, PlaceRef, ReadOnly, Resolved, mk, util,
+};
 
 /// The types built-in methods take and return, apart from their receiver.
 #[derive(Clone, Copy)]
@@ -110,6 +112,7 @@ fn builtin_method_names(ty: &Type) -> &'static [&'static str] {
             "to_s",
         ],
         Type::Entity => &["has?", "add", "remove", "despawn", "alive?", "to_s"],
+        Type::Image => &["width", "height", "flip_x", "flip_y", "to_s"],
         _ => &["to_s"],
     }
 }
@@ -176,6 +179,17 @@ impl Checker<'_> {
                     self.draw_value(recv, name, args);
                     return None;
                 }
+                "Image" if matches!(name.name.as_str(), "load" | "open" | "new") => {
+                    self.err_label(
+                        format!("unknown method `{}` for `Image`", name.name),
+                        name.span,
+                        "images are read when the program is built: `HERO = Image(\"hero.png\")` at the top level",
+                    );
+                    for arg in args.unwrap_or(&[]) {
+                        self.probe(&arg.value);
+                    }
+                    return None;
+                }
                 _ => {}
             }
             match self.global(owner) {
@@ -186,6 +200,9 @@ impl Checker<'_> {
                     return self.mouse_member(id, name, args, span);
                 }
                 Some(Global::Resource(id)) => return self.resource_field(id, name, args, span),
+                Some(Global::Sheet(img_id)) => {
+                    return self.sheet_member(img_id, owner, recv.span, name, args, span);
+                }
                 Some(Global::Const(_)) | None => {}
                 Some(Global::Enum(id)) => {
                     let variants = &self.enums[id.0].variants;
@@ -226,6 +243,9 @@ impl Checker<'_> {
             Type::List(elem) => self
                 .list_method(base, recv, &elem, name, args, span)
                 .map(Resolved::Value),
+            Type::Image => self
+                .image_method(base.into_value(), recv, name, args, span)
+                .map(Resolved::Value),
             _ => self
                 .builtin_method(base.into_value(), name, args, span)
                 .map(Resolved::Value),
@@ -261,6 +281,10 @@ impl Checker<'_> {
         span: Span,
         mode: Mode,
     ) -> Option<Resolved> {
+        if self.cx.const_use().is_some() {
+            self.not_constant(span);
+            return None;
+        }
         let type_name = self.records[record.0].name.clone();
         if let Some(field) = self.field_index(record, &name.name) {
             if args.is_some() {
@@ -342,6 +366,10 @@ impl Checker<'_> {
         args: Option<&[ast::Arg]>,
         span: Span,
     ) -> Option<tir::Expr> {
+        if self.cx.const_use().is_some() {
+            self.not_constant(span);
+            return None;
+        }
         let args = args.unwrap_or(&[]);
         let method = name.name.as_str();
         self.no_keywords(method, args);
@@ -466,6 +494,10 @@ impl Checker<'_> {
         args: Option<&[ast::Arg]>,
         span: Span,
     ) -> Option<tir::Expr> {
+        if self.cx.const_use().is_some() {
+            self.not_constant(span);
+            return None;
+        }
         let args = args.unwrap_or(&[]);
         let method = name.name.as_str();
         let list_ty = Type::List(Box::new(elem.clone()));
@@ -1249,15 +1281,350 @@ impl Checker<'_> {
         None
     }
 
+    // ----- images and sheets -----
+
+    /// Checks `SHEET.member`: `first`, `last`, `frames`, `columns`, `rows`.
+    fn sheet_member(
+        &mut self,
+        img_id: ImageId,
+        owner: &str,
+        recv_span: Span,
+        name: &ast::Ident,
+        args: Option<&[ast::Arg]>,
+        span: Span,
+    ) -> Option<Resolved> {
+        if let Some(ConstUse::Constant(current)) = self.cx.const_use()
+            && self.image_decls[img_id.0].decl_order >= self.consts[current.0].decl_order
+        {
+            self.err_label(
+                format!("constant `{owner}` is used before it is defined"),
+                recv_span,
+                "a constant can use only the constants defined above it",
+            );
+            return None;
+        }
+        let args = args.unwrap_or(&[]);
+        let Some((columns, rows, frames)) = self.image_decls[img_id.0].sheet_counts() else {
+            for arg in args {
+                self.probe(&arg.value);
+            }
+            return None;
+        };
+        let member = name.name.as_str();
+        let full = format!("{owner}.{member}");
+        match member {
+            "first" | "last" => {
+                self.no_keywords(&full, args);
+                if !self.arity(&full, 0, args.len(), span) {
+                    for arg in args {
+                        self.probe(&arg.value);
+                    }
+                    return None;
+                }
+                let frame = if member == "first" { 0 } else { frames - 1 };
+                Some(Resolved::Value(mk(
+                    ExprKind::SheetFrame {
+                        image: img_id,
+                        frame,
+                    },
+                    Type::Image,
+                    span,
+                )))
+            }
+            "frames" | "columns" | "rows" => {
+                self.no_keywords(&full, args);
+                if !self.arity(&full, 0, args.len(), span) {
+                    for arg in args {
+                        self.probe(&arg.value);
+                    }
+                    return None;
+                }
+                let value = match member {
+                    "frames" => frames,
+                    "columns" => columns,
+                    _ => rows,
+                };
+                Some(Resolved::Value(mk(
+                    ExprKind::Int(i64::from(value)),
+                    Type::Int,
+                    span,
+                )))
+            }
+            "width" | "height" => {
+                self.err_label(
+                    "a sheet has `frames`, `columns` and `rows`",
+                    name.span,
+                    format!("the size of a frame is `{owner}[0].{member}`"),
+                );
+                None
+            }
+            "length" | "size" | "count" => {
+                self.err_label(
+                    "a sheet has `frames`, `columns` and `rows`",
+                    name.span,
+                    format!("the number of frames is `{owner}.frames`"),
+                );
+                None
+            }
+            "frame" | "cell" | "get" | "sub" => {
+                self.err_label(
+                    "a sheet has `frames`, `columns` and `rows`",
+                    name.span,
+                    format!("a frame is `{owner}[i]`"),
+                );
+                for arg in args {
+                    self.probe(&arg.value);
+                }
+                None
+            }
+            "next" | "prev" | "previous" => {
+                self.err_label(
+                    "a sheet has `frames`, `columns` and `rows`",
+                    name.span,
+                    format!("a frame is chosen by its number: `{owner}[i]`"),
+                );
+                for arg in args {
+                    self.probe(&arg.value);
+                }
+                None
+            }
+            _ => {
+                const CANDIDATES: [&str; 5] = ["frames", "columns", "rows", "first", "last"];
+                let label = match util::closest(member, CANDIDATES) {
+                    Some(close) => format!("did you mean `{close}`?"),
+                    None => format!(
+                        "hold a frame, `{owner}[i]`, which is an `Image`, or the frame's number"
+                    ),
+                };
+                self.err_label(
+                    "a sheet has `frames`, `columns` and `rows`",
+                    name.span,
+                    label,
+                );
+                for arg in args {
+                    self.probe(&arg.value);
+                }
+                None
+            }
+        }
+    }
+
+    /// Checks `SHEET[i]`, folding compile-time known indexes to `SheetFrame`.
+    fn sheet_index(
+        &mut self,
+        img_id: ImageId,
+        owner: &str,
+        recv_span: Span,
+        index: &ast::Expr,
+        span: Span,
+    ) -> Option<tir::Expr> {
+        if let Some(ConstUse::Constant(current)) = self.cx.const_use()
+            && self.image_decls[img_id.0].decl_order >= self.consts[current.0].decl_order
+        {
+            self.err_label(
+                format!("constant `{owner}` is used before it is defined"),
+                recv_span,
+                "a constant can use only the constants defined above it",
+            );
+            return None;
+        }
+        let Some((_, _, frames)) = self.image_decls[img_id.0].sheet_counts() else {
+            self.probe(index);
+            return None;
+        };
+        let checked_index = self.store(index, &Type::Int)?;
+        if let Some(i) = self.const_int(&checked_index) {
+            let frames_i64 = i64::from(frames);
+            if i < -frames_i64 || i >= frames_i64 {
+                let count = if frames == 1 {
+                    "1 frame".to_string()
+                } else {
+                    format!("{frames} frames")
+                };
+                let label = if frames == 1 {
+                    format!("its one frame is `{owner}[0]`")
+                } else if i >= frames_i64 {
+                    format!(
+                        "the last frame is `{owner}[{}]`, or `{owner}.last`",
+                        frames - 1
+                    )
+                } else {
+                    format!("the first frame is `{owner}[-{frames}]`, or `{owner}.first`")
+                };
+                self.err_label(
+                    format!("index {i} is out of range for `{owner}`, which has {count}"),
+                    span,
+                    label,
+                );
+                return None;
+            }
+            let norm = if i < 0 {
+                (i + frames_i64) as u32
+            } else {
+                i as u32
+            };
+            return Some(mk(
+                ExprKind::SheetFrame {
+                    image: img_id,
+                    frame: norm,
+                },
+                Type::Image,
+                span,
+            ));
+        }
+        Some(mk(
+            ExprKind::SheetIndex {
+                image: img_id,
+                index: Box::new(checked_index),
+            },
+            Type::Image,
+            span,
+        ))
+    }
+
+    /// Checks a member of an `Image` value: `width`, `height`, `flip_x`,
+    /// `flip_y`, `to_s`, and helpful errors for sheet/other-toolkit names.
+    fn image_method(
+        &mut self,
+        recv: tir::Expr,
+        recv_ast: &ast::Expr,
+        name: &ast::Ident,
+        args: Option<&[ast::Arg]>,
+        span: Span,
+    ) -> Option<tir::Expr> {
+        let args = args.unwrap_or(&[]);
+        let method = name.name.as_str();
+        match method {
+            "to_s" => self.builtin_method(recv, name, Some(args), span),
+            "flip_x" | "flip_y" => {
+                self.no_keywords(method, args);
+                if !self.arity(method, 0, args.len(), span) {
+                    for arg in args {
+                        self.probe(&arg.value);
+                    }
+                    return None;
+                }
+                let op = if method == "flip_x" {
+                    Builtin::ImageFlipX
+                } else {
+                    Builtin::ImageFlipY
+                };
+                Some(builtin(op, vec![recv], Type::Image, span))
+            }
+            "width" | "height" => {
+                self.no_keywords(method, args);
+                if !self.arity(method, 0, args.len(), span) {
+                    for arg in args {
+                        self.probe(&arg.value);
+                    }
+                    return None;
+                }
+                if let Some((w, h, has_side_effect)) = self.known_image_size(&recv) {
+                    let dim = i64::from(if method == "width" { w } else { h });
+                    let dim_expr = mk(ExprKind::Int(dim), Type::Int, span);
+                    if !has_side_effect {
+                        return Some(dim_expr);
+                    }
+                    let recv_span = recv.span;
+                    return Some(mk(
+                        ExprKind::Block(tir::Block {
+                            stmts: vec![tir::Stmt {
+                                kind: tir::StmtKind::Expr(recv),
+                                span: recv_span,
+                            }],
+                            value: Some(Box::new(dim_expr)),
+                        }),
+                        Type::Int,
+                        span,
+                    ));
+                }
+                if self.cx.const_use().is_some() {
+                    self.not_constant(span);
+                    return None;
+                }
+                let op = if method == "width" {
+                    Builtin::ImageWidth
+                } else {
+                    Builtin::ImageHeight
+                };
+                Some(builtin(op, vec![recv], Type::Int, span))
+            }
+            "frames" | "columns" | "rows" | "first" | "last" => {
+                let what = util::describe(recv_ast)
+                    .map_or_else(|| "this image".to_string(), |n| format!("`{n}`"));
+                self.err_label(
+                    format!("{what} is one image, not a sheet"),
+                    span,
+                    "declare it with `Sheet(path, cell_width, cell_height)`",
+                );
+                for arg in args {
+                    self.probe(&arg.value);
+                }
+                None
+            }
+            "flip_h" | "flip_v" | "flipped" | "mirror" | "flip" => {
+                self.err_label(
+                    format!("unknown method `{method}` for `Image`"),
+                    name.span,
+                    "`.flip_x` mirrors left to right and `.flip_y` top to bottom",
+                );
+                for arg in args {
+                    self.probe(&arg.value);
+                }
+                None
+            }
+            "next" | "prev" | "previous" => {
+                self.err_label(
+                    format!("unknown method `{method}` for `Image`"),
+                    name.span,
+                    "a frame is chosen by its number: `WALK[i]`",
+                );
+                for arg in args {
+                    self.probe(&arg.value);
+                }
+                None
+            }
+            "w" | "h" => {
+                self.err_label(
+                    format!("unknown method `{method}` for `Image`"),
+                    name.span,
+                    "`.width`, `.height`",
+                );
+                for arg in args {
+                    self.probe(&arg.value);
+                }
+                None
+            }
+            _ => {
+                let candidates: Vec<String> = builtin_method_names(&Type::Image)
+                    .iter()
+                    .map(|n| n.to_string())
+                    .collect();
+                self.unknown_method(&Type::Image, name, &candidates);
+                for arg in args {
+                    self.probe(&arg.value);
+                }
+                None
+            }
+        }
+    }
+
     // ----- indexing -----
 
-    /// `recv[index]`: an element of a list, or a component of an entity.
+    /// `recv[index]`: a frame of a sheet, an element of a list, or a component of an entity.
     pub(super) fn index(
         &mut self,
         recv: &ast::Expr,
         index: &ast::Expr,
         span: Span,
     ) -> Option<Resolved> {
+        if let ast::ExprKind::Const(owner) = &recv.kind
+            && let Some(Global::Sheet(img_id)) = self.global(owner)
+        {
+            return self
+                .sheet_index(img_id, owner, recv.span, index, span)
+                .map(Resolved::Value);
+        }
         let Some(base) = self.resolve(recv, Mode::Value) else {
             if !matches!(index.kind, ast::ExprKind::Const(_)) {
                 self.probe(index);
@@ -1324,6 +1691,17 @@ impl Checker<'_> {
                         span,
                     )),
                 })
+            }
+            Type::Image => {
+                let what = util::describe(recv)
+                    .map_or_else(|| "this image".to_string(), |n| format!("`{n}`"));
+                self.err_label(
+                    format!("{what} is one image, not a sheet"),
+                    span,
+                    "declare it with `Sheet(path, cell_width, cell_height)`",
+                );
+                self.probe(index);
+                None
             }
             Type::Void => {
                 self.err("this expression has no value", recv.span);

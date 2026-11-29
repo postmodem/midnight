@@ -238,6 +238,17 @@ void mn_draw_text(float x, float y, MnString text, float size, MnColor color) {
     record->color = color;
 }
 
+void mn_draw_image(float x, float y, MnImage image, float scale, MnColor color) {
+    MnDraw *record = mn_draw();
+    record->kind = MN_DRAW_IMAGE;
+    record->n[0] = x;
+    record->n[1] = y;
+    record->n[2] = scale;
+    uint32_t words[2] = {image.head, image.frame};
+    memcpy(&record->n[3], words, sizeof words);
+    record->color = color;
+}
+
 /* ---- The keyboard and the mouse ------------------------------------------ */
 
 /* Something that happened to the keyboard, the mouse or the focus. `which`
@@ -729,7 +740,8 @@ static void json_color(MnBuilder *b, MnColor color) {
 
 /* Whether `draws` lists a draw: every draw but those of nothing. */
 static bool draw_listed(const MnDraw *draw) {
-    return draw->kind != MN_DRAW_NOTHING && draw->kind <= MN_DRAW_TEXT;
+    return (draw->kind >= MN_DRAW_RECT && draw->kind <= MN_DRAW_TEXT) ||
+           draw->kind == MN_DRAW_IMAGE;
 }
 
 /* Answers `draws` with a JSON line: the frame, its background, the number
@@ -737,7 +749,8 @@ static bool draw_listed(const MnDraw *draw) {
  * `from`. */
 static void draws_json(const MnDraws *frame, const char *text, const char *command,
                        int64_t count, int64_t from) {
-    static const char *const shapes[] = {"", "rect", "circle", "line", "triangle", "text"};
+    static const char *const shapes[] = {"",         "rect", "circle", "line",
+                                         "triangle", "text", "",       "image"};
     static const char *const names[][6] = {
         {""},
         {"x", "y", "width", "height"},
@@ -745,8 +758,10 @@ static void draws_json(const MnDraws *frame, const char *text, const char *comma
         {"x1", "y1", "x2", "y2", "width"},
         {"x1", "y1", "x2", "y2", "x3", "y3"},
         {"x", "y", "size"},
+        {""},
+        {"x", "y", "scale"},
     };
-    static const int numbers[] = {0, 4, 3, 5, 6, 3};
+    static const int numbers[] = {0, 4, 3, 5, 6, 3, 0, 3};
     MnBuilder b = {0};
     mn_drive_answer_begin(&b, command, mn_drive_line());
     mn_j_int(&b, "frame_tick", win.frame_tick);
@@ -775,6 +790,12 @@ static void draws_json(const MnDraws *frame, const char *text, const char *comma
                 memcpy(place, &draw->n[3], sizeof place);
                 mn_j_key(&b, "text");
                 mn_json_bytes(&b, place[1] ? text + place[0] : "", place[1]);
+            } else if (draw->kind == MN_DRAW_IMAGE && n == 2) {
+                uint32_t words[2];
+                memcpy(words, &draw->n[3], sizeof words);
+                MnImage img = {words[0], words[1]};
+                mn_j_key(&b, "image");
+                mn_json_image(&b, img);
             }
             mn_j_key(&b, names[draw->kind][n]);
             mn_json_float32(&b, draw->n[n]);
@@ -896,6 +917,31 @@ static void window_draws(const char *text, int64_t from) {
                                      (unsigned)draw->color.b, (unsigned)draw->color.a);
             mn_sb_bytes(&line, color, color_len);
             mn_say(line.bytes, line.len);
+            free(line.bytes);
+            continue;
+        }
+        if (draw->kind == MN_DRAW_IMAGE) {
+            uint32_t words[2];
+            memcpy(words, &draw->n[3], sizeof words);
+            MnImage img = {words[0], words[1]};
+            MnBuilder line = {0};
+            char number[MN_FLOAT_TEXT];
+            mn_sb_bytes(&line, "midnight: drive:   Draw.image(", 30);
+            for (int n = 0; n < 2; n++) {
+                mn_sb_bytes(&line, number,
+                            mn_format_number((double)draw->n[n], true, number));
+                mn_sb_bytes(&line, ", ", 2);
+            }
+            mn_sb_image(&line, img);
+            mn_sb_bytes(&line, ", ", 2);
+            mn_sb_bytes(&line, number,
+                        mn_format_number((double)draw->n[2], true, number));
+            char color[64];
+            int color_len = snprintf(color, sizeof color, ", Color(%u, %u, %u, %u))\n",
+                                     (unsigned)draw->color.r, (unsigned)draw->color.g,
+                                     (unsigned)draw->color.b, (unsigned)draw->color.a);
+            mn_sb_bytes(&line, color, color_len);
+            mn_say(line.bytes, (size_t)line.len);
             free(line.bytes);
             continue;
         }

@@ -81,7 +81,7 @@ pub fn align_of(prog: &Program, wide: &[bool], ty: &Type) -> u32 {
     match ty {
         Type::Void | Type::Bool => 1,
         Type::Int | Type::Float | Type::String | Type::List(_) => 8,
-        Type::Entity => 4,
+        Type::Entity | Type::Image => 4,
         Type::Compact(compact) => match compact {
             Compact::Float32 | Compact::Int32 | Compact::UInt32 => 4,
             Compact::Int16 | Compact::UInt16 => 2,
@@ -122,6 +122,7 @@ impl Cx<'_> {
             Type::Bool => "bool".to_string(),
             Type::String => "MnString".to_string(),
             Type::Entity => "MnEntity".to_string(),
+            Type::Image => "MnImage".to_string(),
             Type::Compact(compact) => compact_cty(*compact).to_string(),
             Type::List(_) => "MnList".to_string(),
             Type::Record(id) => names::record(&self.prog.records[id.0].name),
@@ -138,14 +139,14 @@ impl Cx<'_> {
             Type::Compact(_) => "0",
             Type::Bool => "false",
             Type::String | Type::List(_) => "NULL",
-            Type::Entity | Type::Record(_) => "{0}",
+            Type::Entity | Type::Image | Type::Record(_) => "{0}",
         }
     }
 
     /// The all-zero value of this type as an expression.
     pub fn zero_expr(&self, ty: &Type) -> String {
         match ty {
-            Type::Entity | Type::Record(_) => format!("({}){{0}}", self.cty(ty)),
+            Type::Entity | Type::Image | Type::Record(_) => format!("({}){{0}}", self.cty(ty)),
             _ => self.zero(ty).to_string(),
         }
     }
@@ -367,6 +368,7 @@ impl Cx<'_> {
             Type::String if quoted => format!("mn_sb_quoted({sb}, {c});"),
             Type::String => format!("mn_sb_str({sb}, {c});"),
             Type::Entity => format!("mn_sb_entity({sb}, {c});"),
+            Type::Image => format!("mn_sb_image({sb}, {c});"),
             Type::Enum(id) => format!("mn_sb_str({sb}, {}[{c}]);", self.enum_names(*id)),
             Type::Record(_) => format!("{}({sb}, &{c});", self.fmt_fn(ty)),
             Type::List(_) => format!("{}({sb}, {c});", self.fmt_fn(ty)),
@@ -443,6 +445,7 @@ impl Cx<'_> {
             (Form::Json, Type::Bool) => format!("mn_sb_bool({sb}, {c});"),
             (Form::Json, Type::String) => format!("mn_json_str({sb}, {c});"),
             (Form::Json, Type::Entity) => format!("mn_json_entity({sb}, {c});"),
+            (Form::Json, Type::Image) => format!("mn_json_image({sb}, {c});"),
             (Form::Json, Type::Enum(id)) => {
                 format!("mn_json_str({sb}, {}[{c}]);", self.enum_names(*id))
             }
@@ -557,6 +560,7 @@ impl Cx<'_> {
                 }
                 format!("eq_entity({a}, {b})")
             }
+            Type::Image => format!("mn_image_eq({a}, {b})"),
             Type::Record(_) => format!("{}(&{a}, &{b})", self.eq_fn(ty)),
             Type::List(_) => format!("{}({a}, {b})", self.eq_fn(ty)),
             _ => format!("{a} == {b}"),
@@ -568,7 +572,7 @@ impl Cx<'_> {
     pub fn eq_is_call(ty: &Type) -> bool {
         matches!(
             ty,
-            Type::String | Type::Entity | Type::Record(_) | Type::List(_)
+            Type::String | Type::Entity | Type::Image | Type::Record(_) | Type::List(_)
         )
     }
 

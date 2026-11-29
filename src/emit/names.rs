@@ -176,6 +176,7 @@ pub fn mangle(prog: &Program, ty: &Type) -> String {
         Type::Bool => "Bool".to_string(),
         Type::String => "String".to_string(),
         Type::Entity => "Entity".to_string(),
+        Type::Image => "Image".to_string(),
         Type::Compact(compact) => compact.name().to_string(),
         Type::List(elem) => format!("L_{}", mangle(prog, elem)),
         Type::Record(id) => record(&prog.records[id.0].name),
@@ -242,5 +243,6 @@ pub fn draw_kind(shape: crate::tir::Shape) -> &'static str {
         crate::tir::Shape::Line => "MN_DRAW_LINE",
         crate::tir::Shape::Triangle => "MN_DRAW_TRIANGLE",
         crate::tir::Shape::Text => "MN_DRAW_TEXT",
+        crate::tir::Shape::Image => "MN_DRAW_IMAGE",
     }
 }

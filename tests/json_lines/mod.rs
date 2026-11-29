@@ -249,13 +249,74 @@ fn color_text(value: &Value) -> Result<String, String> {
     ))
 }
 
+/// Whether `name` is a declared constant's name: an ASCII uppercase letter
+/// followed by ASCII letters, digits or `_`.
+fn is_const_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    !bytes.is_empty()
+        && bytes[0].is_ascii_uppercase()
+        && bytes[1..]
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || *b == b'_')
+}
+
+/// An image value as the text writes it: `Image()`, or `NAME`, optional
+/// `[frame]`, optional `.flip_x`, optional `.flip_y`.
+pub fn image_text(value: &Value) -> Result<String, String> {
+    let members = value.members().ok_or("an image is an object")?;
+    if members.is_empty() {
+        return Ok("Image()".to_string());
+    }
+    let keys: Vec<&str> = members.iter().map(|(key, _)| key.as_str()).collect();
+    let (name, frame, flip_x, flip_y) = match keys.as_slice() {
+        ["name", "flip_x", "flip_y"] => (&members[0].1, None, &members[1].1, &members[2].1),
+        ["name", "frame", "flip_x", "flip_y"] => (
+            &members[0].1,
+            Some(&members[1].1),
+            &members[2].1,
+            &members[3].1,
+        ),
+        _ => return Err(format!("not an image: {}", value.text())),
+    };
+    let name = name
+        .as_str()
+        .filter(|name| is_const_name(name))
+        .ok_or_else(|| format!("not an image name: {}", value.text()))?;
+    let frame = match frame {
+        Some(f) => Some(
+            f.as_i64()
+                .filter(|&n| n >= 0)
+                .ok_or_else(|| format!("not a frame number: {}", value.text()))?,
+        ),
+        None => None,
+    };
+    let flip_x = flip_x
+        .as_bool()
+        .ok_or_else(|| format!("not a Boolean `flip_x`: {}", value.text()))?;
+    let flip_y = flip_y
+        .as_bool()
+        .ok_or_else(|| format!("not a Boolean `flip_y`: {}", value.text()))?;
+    let mut out = name.to_string();
+    if let Some(frame) = frame {
+        out.push_str(&format!("[{frame}]"));
+    }
+    if flip_x {
+        out.push_str(".flip_x");
+    }
+    if flip_y {
+        out.push_str(".flip_y");
+    }
+    Ok(out)
+}
+
 /// The argument names of each shape, in the order of its statement.
-const SHAPES: [(&str, &[&str]); 5] = [
+const SHAPES: [(&str, &[&str]); 6] = [
     ("rect", &["x", "y", "width", "height"]),
     ("circle", &["x", "y", "radius"]),
     ("line", &["x1", "y1", "x2", "y2", "width"]),
     ("triangle", &["x1", "y1", "x2", "y2", "x3", "y3"]),
     ("text", &["x", "y", "text", "size"]),
+    ("image", &["x", "y", "image", "scale"]),
 ];
 
 /// A string as the text form writes it inside a struct and in a draw of
@@ -283,10 +344,11 @@ fn quoted_text(text: &str) -> String {
 }
 
 /// The leaves of a value of the world in its text form, in order: numbers
-/// as written (`n:`), Booleans (`b:`), and as strings (`s:`) strings
-/// unescaped, entities, enum variants and non-finite numbers. Struct and
-/// field names and punctuation are left out, so that the JSON form, which
-/// has no struct names, gives the same leaves.
+/// as written (`n:`), Booleans (`b:`), empty objects/images (`{}`), and as
+/// strings (`s:`) strings unescaped, entities, enum variants, declared
+/// images and non-finite numbers. Struct and field names and punctuation are
+/// left out, so that the JSON form, which has no struct names, gives the
+/// same leaves.
 pub fn text_leaves(text: &str) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     let mut leaves = Vec::new();
@@ -338,9 +400,38 @@ pub fn text_leaves(text: &str) -> Vec<String> {
                     leaves.push(format!("s:{entity}"));
                     i = end;
                 }
+                Some('(') if chars.get(i + 1) == Some(&')') => {
+                    leaves.push("{}".to_string());
+                    i += 2;
+                }
                 Some('(') => {}
                 _ if word == "true" || word == "false" => leaves.push(format!("b:{word}")),
-                _ => leaves.push(format!("s:{word}")),
+                _ => {
+                    let mut out = word;
+                    if chars.get(i) == Some(&'[') {
+                        let mut j = i + 1;
+                        let digits = j;
+                        while j < chars.len() && chars[j].is_ascii_digit() {
+                            j += 1;
+                        }
+                        if j > digits && chars.get(j) == Some(&']') {
+                            out.extend(&chars[i..=j]);
+                            i = j + 1;
+                        }
+                    }
+                    for suffix in [".flip_x", ".flip_y"] {
+                        let need: Vec<char> = suffix.chars().collect();
+                        let after = i + need.len();
+                        let boundary = chars
+                            .get(after)
+                            .is_none_or(|c| !(c.is_alphanumeric() || *c == '_'));
+                        if chars[i..].starts_with(&need) && boundary {
+                            out.push_str(suffix);
+                            i = after;
+                        }
+                    }
+                    leaves.push(format!("s:{out}"));
+                }
             }
         } else if c == '-' && chars[i..].starts_with(&['-', 'I']) {
             leaves.push("s:-Infinity".to_string());
@@ -370,7 +461,15 @@ pub fn json_leaves(value: &Value, leaves: &mut Vec<String>) {
         Value::Number(text) => leaves.push(format!("n:{text}")),
         Value::Str(text) => leaves.push(format!("s:{text}")),
         Value::Array(items) => items.iter().for_each(|item| json_leaves(item, leaves)),
-        Value::Object(members) => members.iter().for_each(|(_, v)| json_leaves(v, leaves)),
+        Value::Object(members) => {
+            if members.is_empty() {
+                leaves.push("{}".to_string());
+            } else if let Ok(image) = image_text(value) {
+                leaves.push(format!("s:{image}"));
+            } else {
+                members.iter().for_each(|(_, v)| json_leaves(v, leaves));
+            }
+        }
     }
 }
 
@@ -486,6 +585,10 @@ fn answer_text(line: &Value) -> Result<Vec<String>, String> {
                 for name in names.iter() {
                     if *name == "text" {
                         args.push(quoted_text(draw.str("text")?));
+                        continue;
+                    }
+                    if *name == "image" {
+                        args.push(image_text(draw.get("image").ok_or("no `image`")?)?);
                         continue;
                     }
                     args.push(number_text(draw.get(name).ok_or(format!("no `{name}`"))?)?);
@@ -662,6 +765,157 @@ pub fn runtime_text(lines: &[Value]) -> Result<String, String> {
         out.push_str(&text);
         out.push('\n');
     }
+    Ok(out)
+}
+
+/// The text `midnight assets` prints for the JSON lines it wrote with
+/// `--format json`, its first line left out.
+pub fn assets_text(lines: &[Value]) -> Result<String, String> {
+    let (summary, asset_lines) = lines.split_last().ok_or("no `assets` line")?;
+    let mut rows: Vec<[String; 7]> = Vec::with_capacity(asset_lines.len());
+    let mut total_texels: i64 = 0;
+
+    for line in asset_lines {
+        if line.kind() != "asset" {
+            return Err(format!("expected `asset`, got {}", line.text()));
+        }
+        let keys: Vec<&str> = line
+            .members()
+            .unwrap_or_default()
+            .iter()
+            .map(|(key, _)| key.as_str())
+            .collect();
+        let asset_type = line.str("type")?;
+        let valid_keys = match asset_type {
+            "image" => {
+                keys == [
+                    "kind", "file", "line", "name", "type", "width", "height", "crc",
+                ] || keys
+                    == [
+                        "kind", "file", "line", "name", "type", "width", "height", "crc", "path",
+                    ]
+            }
+            "sheet" => {
+                keys == [
+                    "kind",
+                    "file",
+                    "line",
+                    "name",
+                    "type",
+                    "width",
+                    "height",
+                    "crc",
+                    "path",
+                    "cell_width",
+                    "cell_height",
+                    "frames",
+                    "columns",
+                ]
+            }
+            other => return Err(format!("unknown asset type `{other}` in {}", line.text())),
+        };
+        if !valid_keys {
+            return Err(format!("unexpected members in `asset`: {}", line.text()));
+        }
+
+        let file = line.str("file")?;
+        let line_no = line.int("line")?;
+        if line_no <= 0 {
+            return Err(format!("invalid `line` {line_no} in {}", line.text()));
+        }
+        let name = line.str("name")?;
+        let width = line.int("width")?;
+        let height = line.int("height")?;
+        if width <= 0 || height <= 0 {
+            return Err(format!("invalid size {width}x{height} in {}", line.text()));
+        }
+        let crc = line.str("crc")?;
+        if crc.len() != 8 || !crc.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            return Err(format!("invalid `crc` `{crc}` in {}", line.text()));
+        }
+        let source = match line.get("path") {
+            Some(path) => format!("\"{}\"", path.as_str().ok_or("no string `path`")?),
+            None => "written".to_string(),
+        };
+        let frames_col = if asset_type == "sheet" {
+            let cell_width = line.int("cell_width")?;
+            let cell_height = line.int("cell_height")?;
+            let frames = line.int("frames")?;
+            let columns = line.int("columns")?;
+            if cell_width <= 0 || cell_height <= 0 || frames <= 0 || columns <= 0 {
+                return Err(format!("invalid sheet metrics in {}", line.text()));
+            }
+            format!(
+                "{} of {cell_width}x{cell_height}, {columns} a row",
+                counted(frames, "frame")
+            )
+        } else {
+            String::new()
+        };
+
+        total_texels += width * height;
+        rows.push([
+            format!("{file}:{line_no}"),
+            name.to_string(),
+            asset_type.to_string(),
+            format!("{width}x{height}"),
+            source,
+            frames_col,
+            format!("crc {crc}"),
+        ]);
+    }
+
+    let summary_keys: Vec<&str> = summary
+        .members()
+        .unwrap_or_default()
+        .iter()
+        .map(|(key, _)| key.as_str())
+        .collect();
+    if summary.kind() != "assets" || summary_keys != ["kind", "count", "texels", "limit"] {
+        return Err(format!("not the `assets` line: {}", summary.text()));
+    }
+    let count = summary.int("count")?;
+    let texels = summary.int("texels")?;
+    let limit = summary.int("limit")?;
+    if count != asset_lines.len() as i64 {
+        return Err(format!(
+            "`assets` count {count} does not match {} `asset` lines",
+            asset_lines.len()
+        ));
+    }
+    if texels != total_texels {
+        return Err(format!(
+            "`assets` texels {texels} does not match total {total_texels}"
+        ));
+    }
+    if limit <= 0 {
+        return Err(format!("invalid `limit` {limit} in {}", summary.text()));
+    }
+
+    let width = |column: usize| {
+        rows.iter()
+            .map(|row| row[column].chars().count())
+            .max()
+            .unwrap_or(0)
+    };
+    let widths = [width(0), width(1), width(2), width(3), width(4), width(5)];
+    let mut out = String::new();
+    for [c0, c1, c2, c3, c4, c5, c6] in &rows {
+        out.push_str(&format!(
+            "{c0:w0$}  {c1:w1$}  {c2:w2$}  {c3:w3$}  {c4:w4$}  {c5:w5$}  {c6}\n",
+            w0 = widths[0],
+            w1 = widths[1],
+            w2 = widths[2],
+            w3 = widths[3],
+            w4 = widths[4],
+            w5 = widths[5],
+        ));
+    }
+    out.push_str(&format!(
+        "{}, {} of {limit}\n",
+        counted(count, "declaration"),
+        counted(texels, "texel"),
+    ));
     Ok(out)
 }
 
@@ -898,5 +1152,198 @@ mod tests {
         assert!(parse_form(&format!("{first}{{\"k\":1}}\n")).is_err());
         assert!(parse_form(first.trim_end()).is_err());
         assert!(parse_form("").is_err());
+    }
+
+    #[test]
+    fn formats_image_values_strictly() {
+        for (json, expected) in [
+            (r#"{}"#, "Image()"),
+            (r#"{"name":"HERO","flip_x":false,"flip_y":false}"#, "HERO"),
+            (
+                r#"{"name":"HERO","flip_x":true,"flip_y":false}"#,
+                "HERO.flip_x",
+            ),
+            (
+                r#"{"name":"HERO","flip_x":false,"flip_y":true}"#,
+                "HERO.flip_y",
+            ),
+            (
+                r#"{"name":"HERO","flip_x":true,"flip_y":true}"#,
+                "HERO.flip_x.flip_y",
+            ),
+            (
+                r#"{"name":"MOTH","frame":0,"flip_x":false,"flip_y":false}"#,
+                "MOTH[0]",
+            ),
+            (
+                r#"{"name":"MOTH","frame":2,"flip_x":true,"flip_y":false}"#,
+                "MOTH[2].flip_x",
+            ),
+            (
+                r#"{"name":"MOTH","frame":2,"flip_x":true,"flip_y":true}"#,
+                "MOTH[2].flip_x.flip_y",
+            ),
+        ] {
+            let value = parse_line(json).unwrap();
+            assert_eq!(image_text(&value).as_deref(), Ok(expected), "{json}");
+        }
+
+        for bad in [
+            r#"{"flip_x":false,"name":"HERO","flip_y":false}"#,
+            r#"{"name":"MOTH","flip_x":true,"frame":2,"flip_y":false}"#,
+            r#"{"name":"HERO","flip_x":false}"#,
+            r#"{"name":"HERO","flip_x":false,"flip_y":false,"extra":1}"#,
+            r#"{"name":"MOTH","frame":-1,"flip_x":false,"flip_y":false}"#,
+            r#"{"name":"MOTH","frame":2.0,"flip_x":false,"flip_y":false}"#,
+            r#"{"name":"hero","flip_x":false,"flip_y":false}"#,
+            r#"{"name":"HERO","flip_x":1,"flip_y":false}"#,
+        ] {
+            let value = parse_line(bad).unwrap();
+            assert!(image_text(&value).is_err(), "{bad}");
+        }
+        assert!(image_text(&Value::Null).is_err());
+    }
+
+    #[test]
+    fn draws_image_in_runtime_text() {
+        let line = parse_line(
+            r#"{"kind":"answer","name":"draws","command":"draws","line":2,"tick":1,"frame_tick":1,"width":320,"height":200,"background":[16,16,32,255],"count":2,"from":0,"draws":[{"shape":"image","x":40.0,"y":52.5,"image":{"name":"MOTH","frame":2,"flip_x":true,"flip_y":false},"scale":2.0,"color":[255,255,255,255]},{"shape":"image","x":0.0,"y":0.0,"image":{},"scale":1.0,"color":[10,20,30,40]}]}"#,
+        )
+        .unwrap();
+        let expected = concat!(
+            "midnight: drive: draws: 1 tick, 320x200, 2 draws\n",
+            "midnight: drive:   Window.background = Color(16, 16, 32, 255)\n",
+            "midnight: drive:   Draw.image(40.0, 52.5, MOTH[2].flip_x, 2.0, Color(255, 255, 255, 255))\n",
+            "midnight: drive:   Draw.image(0.0, 0.0, Image(), 1.0, Color(10, 20, 30, 40))\n",
+        );
+        assert_eq!(runtime_text(&[line]).unwrap(), expected);
+    }
+
+    #[test]
+    fn image_leaves_match_between_text_and_json() {
+        for (text, json) in [
+            ("Image()", r#"{}"#),
+            ("HERO", r#"{"name":"HERO","flip_x":false,"flip_y":false}"#),
+            (
+                "MOTH[2].flip_x.flip_y",
+                r#"{"name":"MOTH","frame":2,"flip_x":true,"flip_y":true}"#,
+            ),
+            (
+                "Moth(img: MOTH[2].flip_x, alt: Image(), plain: HERO, flip: HERO.flip_y, pics: [Image(), MOTH[0].flip_x.flip_y], x: 1.5)",
+                r#"{"img":{"name":"MOTH","frame":2,"flip_x":true,"flip_y":false},"alt":{},"plain":{"name":"HERO","flip_x":false,"flip_y":false},"flip":{"name":"HERO","flip_x":false,"flip_y":true},"pics":[{},{"name":"MOTH","frame":0,"flip_x":true,"flip_y":true}],"x":1.5}"#,
+            ),
+            ("Flags()", r#"{}"#),
+        ] {
+            let value = parse_line(json).unwrap();
+            let mut from_json = Vec::new();
+            json_leaves(&value, &mut from_json);
+            assert_eq!(text_leaves(text), from_json, "{text}");
+        }
+
+        let plain = concat!(
+            "midnight: drive: query Moth: 1 tick, 1 row\n",
+            "midnight: drive:   Entity(0v1) Moth(img: MOTH[2].flip_x.flip_y, alt: Image(), x: 1.5)\n",
+            "midnight: drive: resource Art: 1 tick, Art(hero: HERO, empty: Image())\n",
+            "midnight: drive: resource Flags: 1 tick, Flags()\n",
+        );
+        let json_lines = vec![
+            parse_line(
+                r#"{"kind":"answer","name":"query","command":"query Moth","line":1,"tick":1,"count":1,"from":0,"rows":[{"entity":"Entity(0v1)","Moth":{"img":{"name":"MOTH","frame":2,"flip_x":true,"flip_y":true},"alt":{},"x":1.5}}]}"#,
+            )
+            .unwrap(),
+            parse_line(
+                r#"{"kind":"answer","name":"resource","command":"resource Art","line":2,"tick":1,"resource":"Art","fields":{"hero":{"name":"HERO","flip_x":false,"flip_y":false},"empty":{}}}"#,
+            )
+            .unwrap(),
+            parse_line(
+                r#"{"kind":"answer","name":"resource","command":"resource Flags","line":3,"tick":1,"resource":"Flags","fields":{}}"#,
+            )
+            .unwrap(),
+        ];
+        assert_eq!(runtime_text(&json_lines).unwrap(), with_leaves(plain));
+    }
+
+    #[test]
+    fn assets_text_with_and_without_sheets() {
+        let with_sheet = vec![
+            parse_line(
+                r#"{"kind":"asset","file":"moths.12am","line":2,"name":"MOTH","type":"sheet","width":64,"height":16,"crc":"9a0c41d7","path":"art/moth.png","cell_width":16,"cell_height":16,"frames":4,"columns":4}"#,
+            )
+            .unwrap(),
+            parse_line(
+                r#"{"kind":"asset","file":"moths.12am","line":3,"name":"MOON","type":"image","width":24,"height":24,"crc":"0f3be2a1","path":"art/moon.png"}"#,
+            )
+            .unwrap(),
+            parse_line(
+                r#"{"kind":"asset","file":"moths.12am","line":6,"name":"LAMP","type":"image","width":8,"height":12,"crc":"51c7d09e"}"#,
+            )
+            .unwrap(),
+            parse_line(
+                r#"{"kind":"asset","file":"moths.12am","line":21,"name":"STAR","type":"image","width":5,"height":5,"crc":"77e0a6b2"}"#,
+            )
+            .unwrap(),
+            parse_line(r#"{"kind":"assets","count":4,"texels":1721,"limit":33554432}"#).unwrap(),
+        ];
+        let expected_with_sheet = concat!(
+            "moths.12am:2   MOTH  sheet  64x16  \"art/moth.png\"  4 frames of 16x16, 4 a row  crc 9a0c41d7\n",
+            "moths.12am:3   MOON  image  24x24  \"art/moon.png\"                              crc 0f3be2a1\n",
+            "moths.12am:6   LAMP  image  8x12   written                                     crc 51c7d09e\n",
+            "moths.12am:21  STAR  image  5x5    written                                     crc 77e0a6b2\n",
+            "4 declarations, 1721 texels of 33554432\n",
+        );
+        assert_eq!(assets_text(&with_sheet).unwrap(), expected_with_sheet);
+
+        let without_sheet = vec![
+            parse_line(
+                r#"{"kind":"asset","file":"a.12am","line":1,"name":"HERO","type":"image","width":16,"height":16,"crc":"01234567","path":"art/hero.png"}"#,
+            )
+            .unwrap(),
+            parse_line(
+                r#"{"kind":"asset","file":"a.12am","line":10,"name":"DOT","type":"image","width":2,"height":2,"crc":"89abcdef"}"#,
+            )
+            .unwrap(),
+            parse_line(r#"{"kind":"assets","count":2,"texels":260,"limit":33554432}"#).unwrap(),
+        ];
+        let expected_without_sheet = concat!(
+            "a.12am:1   HERO  image  16x16  \"art/hero.png\"    crc 01234567\n",
+            "a.12am:10  DOT   image  2x2    written           crc 89abcdef\n",
+            "2 declarations, 260 texels of 33554432\n",
+        );
+        assert_eq!(assets_text(&without_sheet).unwrap(), expected_without_sheet);
+
+        let zero =
+            vec![parse_line(r#"{"kind":"assets","count":0,"texels":0,"limit":33554432}"#).unwrap()];
+        assert_eq!(
+            assets_text(&zero).unwrap(),
+            "0 declarations, 0 texels of 33554432\n"
+        );
+
+        let one = vec![
+            parse_line(
+                r#"{"kind":"asset","file":"one.12am","line":1,"name":"ONE","type":"sheet","width":1,"height":1,"crc":"00000001","path":"one.png","cell_width":1,"cell_height":1,"frames":1,"columns":1}"#,
+            )
+            .unwrap(),
+            parse_line(r#"{"kind":"assets","count":1,"texels":1,"limit":33554432}"#).unwrap(),
+        ];
+        assert_eq!(
+            assets_text(&one).unwrap(),
+            concat!(
+                "one.12am:1  ONE  sheet  1x1  \"one.png\"  1 frame of 1x1, 1 a row  crc 00000001\n",
+                "1 declaration, 1 texel of 33554432\n",
+            )
+        );
+
+        assert!(assets_text(&[]).is_err());
+        let bad_count =
+            vec![parse_line(r#"{"kind":"assets","count":1,"texels":0,"limit":33554432}"#).unwrap()];
+        assert!(assets_text(&bad_count).is_err());
+        let bad_order = vec![
+            parse_line(
+                r#"{"kind":"asset","file":"a.12am","line":1,"name":"X","type":"image","path":"a.png","width":1,"height":1,"crc":"00000000"}"#,
+            )
+            .unwrap(),
+            parse_line(r#"{"kind":"assets","count":1,"texels":1,"limit":33554432}"#).unwrap(),
+        ];
+        assert!(assets_text(&bad_order).is_err());
     }
 }

@@ -22,9 +22,9 @@ use super::super::names;
 use super::check;
 use super::helpers;
 use super::ir::{
-    BinOp, Cell, Expr, Func, Library, MathFn, Param, Stmt, Storage, Ty, UnOp, Uses, assign, binary,
-    call, choose, closure, compare, field, float, float_arith, if_, int_arith, let_, logic, not,
-    unary, var,
+    BinOp, Cell, DrawWord, Expr, Func, Library, MathFn, Param, Stmt, Storage, Ty, UnOp, Uses,
+    assign, binary, call, cast, choose, closure, compare, field, float, float_arith, if_,
+    int_arith, let_, logic, not, unary, var,
 };
 use super::layout::{
     HEADER, Layouts, Leaf, Source, Uniforms, WORD_DT, WORD_ELAPSED, WORD_SNAPSHOT_ROWS, WORD_TICK,
@@ -407,6 +407,10 @@ impl<'a> Lower<'a> {
             Type::Entity => {
                 helpers::require(&mut self.library, helpers::EQ_ENTITY);
                 call(helpers::EQ_ENTITY, vec![a, b])
+            }
+            Type::Image => {
+                helpers::require(&mut self.library, helpers::EQ_IMAGE);
+                call(helpers::EQ_IMAGE, vec![a, b])
             }
             Type::Record(record) => {
                 let name = self.record_eq(record.0);
@@ -988,6 +992,27 @@ impl<'l, 'a> BodyCx<'l, 'a> {
                 if !color.e.is_path() {
                     color = self.temp(color);
                 }
+                let words = if *shape == Shape::Image {
+                    let scale = values.pop().expect("Draw.image has scale");
+                    let mut image = values.pop().expect("Draw.image has image");
+                    if !image.e.is_path() {
+                        image = self.temp(image);
+                    }
+                    let y = values.pop().expect("Draw.image has y");
+                    let x = values.pop().expect("Draw.image has x");
+                    vec![
+                        DrawWord::F32(x.e),
+                        DrawWord::F32(y.e),
+                        DrawWord::F32(scale.e),
+                        DrawWord::U32(field(image.e.clone(), "head")),
+                        DrawWord::U32(field(image.e, "frame")),
+                    ]
+                } else {
+                    values
+                        .into_iter()
+                        .map(|value| DrawWord::F32(value.e))
+                        .collect()
+                };
                 let block = self
                     .block
                     .as_mut()
@@ -997,7 +1022,7 @@ impl<'l, 'a> BodyCx<'l, 'a> {
                 self.out.push(Stmt::Draw {
                     slot,
                     kind: shape.kind(),
-                    nums: values.into_iter().map(|value| value.e).collect(),
+                    words,
                     color: color.e,
                 });
             }
@@ -1064,11 +1089,11 @@ impl<'l, 'a> BodyCx<'l, 'a> {
         })
     }
 
-    /// A record or entity value as a variable, so that its members can
-    /// be named.
+    /// A record, entity or image value as a variable, so that its members
+    /// can be named.
     fn settle(&mut self, value: Val) -> Val {
         match value.ty {
-            Ty::Entity | Ty::Record(_) if !value.e.is_path() => self.temp(value),
+            Ty::Entity | Ty::Image | Ty::Record(_) if !value.e.is_path() => self.temp(value),
             _ => value,
         }
     }
@@ -1092,6 +1117,11 @@ impl<'l, 'a> BodyCx<'l, 'a> {
                         )),
                         Folded::Float(value) => float(value as f32),
                         Folded::Bool(value) => Expr::Bool(value),
+                        Folded::Image(head, frame) => {
+                            let image =
+                                Expr::Construct(Ty::Image, vec![Expr::U32(head), Expr::U32(frame)]);
+                            return self.temp(Val::literal(image, ty));
+                        }
                     };
                     return Val::literal(e, ty);
                 }
@@ -1183,6 +1213,81 @@ impl<'l, 'a> BodyCx<'l, 'a> {
             ExprKind::Bool(value) => Val::literal(Expr::Bool(*value), ty),
             ExprKind::EnumVariant(index) => Val::literal(Expr::U32(*index as u32), ty),
             ExprKind::EntityNone => self.temp(Val::literal(zero(prog, Ty::Entity), ty)),
+            ExprKind::ImageEmpty => self.temp(Val::literal(zero(prog, Ty::Image), ty)),
+            ExprKind::ImageDecl(id) => self.temp(Val::literal(
+                Expr::Construct(Ty::Image, vec![Expr::U32((id.0 + 1) as u32), Expr::U32(0)]),
+                ty,
+            )),
+            ExprKind::SheetFrame { image, frame } => self.temp(Val::literal(
+                Expr::Construct(
+                    Ty::Image,
+                    vec![Expr::U32((image.0 + 1) as u32), Expr::U32(*frame)],
+                ),
+                ty,
+            )),
+            ExprKind::SheetIndex { image, index } => {
+                let decl = &prog.images[image.0];
+                let decl_id = (image.0 + 1) as u32;
+                let frames = i64::from(decl.frames);
+                let frames_i32 = decl.frames as i32;
+                let idx = self.expr(index);
+                let range = match idx.e {
+                    Expr::I32(literal) => (i64::from(literal), i64::from(literal)),
+                    _ => int_range(index, &self.lo.folded),
+                };
+                if -frames <= range.0 && range.1 < frames {
+                    let frame_i32 = if range.0 >= 0 {
+                        idx.e
+                    } else {
+                        let idx = self.once(idx);
+                        choose(
+                            compare(BinOp::Lt, idx.e.clone(), Expr::I32(0)),
+                            int_arith(BinOp::Add, idx.e.clone(), Expr::I32(frames_i32)),
+                            idx.e,
+                        )
+                    };
+                    let value = Expr::Construct(
+                        Ty::Image,
+                        vec![Expr::U32(decl_id), cast(Ty::U32, frame_i32)],
+                    );
+                    self.temp(Val::literal(value, ty))
+                } else {
+                    let idx = self.once(idx);
+                    let message = format!("index out of range for {}", decl.name);
+                    let site = self.lo.site(expr.span, &message);
+                    let out_of_range = logic(
+                        BinOp::Or,
+                        compare(BinOp::Lt, idx.e.clone(), Expr::I32(-frames_i32)),
+                        compare(BinOp::Ge, idx.e.clone(), Expr::I32(frames_i32)),
+                    );
+                    if out_of_range == Expr::Bool(true) {
+                        self.out.push(Stmt::Fail(site));
+                        return self.temp(Val::literal(zero(prog, Ty::Image), ty));
+                    }
+                    let name = self.fresh("t");
+                    self.out.push(Stmt::Let {
+                        name: name.clone(),
+                        ty,
+                        init: None,
+                        unused: false,
+                    });
+                    let normalized = choose(
+                        compare(BinOp::Lt, idx.e.clone(), Expr::I32(0)),
+                        int_arith(BinOp::Add, idx.e.clone(), Expr::I32(frames_i32)),
+                        idx.e,
+                    );
+                    let value = Expr::Construct(
+                        Ty::Image,
+                        vec![Expr::U32(decl_id), cast(Ty::U32, normalized)],
+                    );
+                    self.out.push(Stmt::If(
+                        out_of_range,
+                        vec![Stmt::Fail(site)],
+                        vec![assign(var(&name), value)],
+                    ));
+                    Val::literal(var(&name), ty)
+                }
+            }
             ExprKind::Read(place) => self.read(place),
             ExprKind::Field { base, field: index } => {
                 let Type::Record(record) = &base.ty else {
@@ -1303,7 +1408,7 @@ impl<'l, 'a> BodyCx<'l, 'a> {
                 // `if` whose sides both produce a value, need no statements
                 // and can't fail.
                 if let (Some(first), Some(second)) = (&first, &second) {
-                    let scalar = !matches!(ty, Ty::Entity | Ty::Record(_));
+                    let scalar = !matches!(ty, Ty::Entity | Ty::Image | Ty::Record(_));
                     let eager = !first.e.can_fail() && !second.e.can_fail();
                     if scalar && eager && then.is_empty() && else_.is_empty() {
                         return Val {
@@ -1407,7 +1512,9 @@ impl<'l, 'a> BodyCx<'l, 'a> {
                 let (left, right) = (self.settle(left), self.settle(right));
                 let e = match (op, ty) {
                     (TBinOp::Eq, _) => self.lo.equal(ty, left.e, right.e),
-                    (_, Type::Entity | Type::Record(_)) => not(self.lo.equal(ty, left.e, right.e)),
+                    (_, Type::Entity | Type::Image | Type::Record(_)) => {
+                        not(self.lo.equal(ty, left.e, right.e))
+                    }
                     _ => self.lo.compare(ty, BinOp::Ne, left.e, right.e),
                 };
                 Val {
@@ -1597,6 +1704,34 @@ impl<'l, 'a> BodyCx<'l, 'a> {
                     }
                 };
                 self.temp(value)
+            }
+            Builtin::ImageFlipX | Builtin::ImageFlipY => {
+                let img = self.once(values.remove(0));
+                let bit = if op == Builtin::ImageFlipX {
+                    1u32 << 16
+                } else {
+                    1u32 << 17
+                };
+                let head = field(img.e.clone(), "head");
+                let frame = field(img.e, "frame");
+                let empty = compare(
+                    BinOp::Eq,
+                    binary(BinOp::BitAnd, head.clone(), Expr::Hex(0xffff)),
+                    Expr::U32(0),
+                );
+                let flipped = choose(
+                    empty,
+                    Expr::U32(0),
+                    binary(BinOp::BitXor, head, Expr::Hex(bit)),
+                );
+                self.temp(Val {
+                    e: Expr::Construct(Ty::Image, vec![flipped, frame]),
+                    ty,
+                    fixed,
+                })
+            }
+            Builtin::ImageWidth | Builtin::ImageHeight => {
+                unreachable!("the checker keeps runtime image measurement out of GPU systems")
             }
             Builtin::ToS
             | Builtin::StrLength

@@ -579,7 +579,7 @@ fn begin(file: &str, name: &str, debug: bool, format: Format, idle: u64) -> Resu
         let _ = std::fs::remove_dir_all(&session);
         return Ok(1);
     };
-    if let Err(message) = crate::driver::build(&c_source, &program, debug, parts, format) {
+    if let Err(message) = crate::driver::build(&c_source, &program, debug, &parts, format) {
         eprint!("{}", message.render(format));
         let _ = std::fs::remove_dir_all(&session);
         return Ok(1);

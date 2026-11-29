@@ -410,6 +410,14 @@ impl<'a> Cx<'a> {
         } else {
             ""
         };
+        let images = if !prog.images.is_empty() {
+            format!(
+                "    mn_images = mn_image_table;\n    mn_image_count = {};\n",
+                prog.images.len()
+            )
+        } else {
+            String::new()
+        };
 
         let mut out = String::new();
         out.push_str("#include \"midnight_rt.h\"\n\n#include <math.h>\n\n");
@@ -453,6 +461,7 @@ impl<'a> Cx<'a> {
         out.push_str("int main(void) {\n");
         out.push_str(&check);
         out.push_str(window);
+        out.push_str(&images);
         out.push_str(
             "    mn_start(&program);\n    \
              init_globals();\n    \
@@ -698,6 +707,29 @@ impl<'a> Cx<'a> {
                 window.focused.0,
                 window.unfocused.0
             );
+        }
+        if !prog.images.is_empty() {
+            let _ = writeln!(
+                out,
+                "static const MnImageDecl mn_image_table[{}] = {{",
+                prog.images.len()
+            );
+            for decl in &prog.images {
+                let _ = writeln!(
+                    out,
+                    "    {{{}, {}u, {}u, {}u, {}u, {}u, {}u, {}u, {}}},",
+                    names::c_string(decl.name.as_bytes()),
+                    decl.width,
+                    decl.height,
+                    decl.cell_width,
+                    decl.cell_height,
+                    decl.columns,
+                    decl.frames,
+                    decl.offset,
+                    decl.kind == tir::ImageKind::Sheet,
+                );
+            }
+            out.push_str("};\n\n");
         }
         let _ = writeln!(
             out,

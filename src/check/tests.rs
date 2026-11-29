@@ -11,6 +11,7 @@ use crate::tir::{Expr, ExprKind, Place, PlaceKind, Stmt, StmtKind};
 mod diagnostics;
 mod effects;
 mod gpu;
+mod images;
 mod overwrite;
 mod typed;
 
@@ -108,6 +109,7 @@ impl Dump<'_> {
             Type::Bool => "Bool".to_string(),
             Type::String => "String".to_string(),
             Type::Entity => "Entity".to_string(),
+            Type::Image => "Image".to_string(),
             Type::Compact(c) => c.name().to_string(),
             Type::List(elem) => format!("[{}]", self.ty(elem)),
             Type::Record(id) => self.program.records[id.0].name.clone(),
@@ -257,6 +259,18 @@ impl Dump<'_> {
                 format!("{}::{}", info.name, info.variants[*index])
             }
             ExprKind::EntityNone => "Entity.none".to_string(),
+            ExprKind::ImageEmpty => "Image()".to_string(),
+            ExprKind::ImageDecl(id) => self.program.images[id.0].name.clone(),
+            ExprKind::SheetFrame { image, frame } => {
+                format!("{}[{frame}]", self.program.images[image.0].name)
+            }
+            ExprKind::SheetIndex { image, index } => {
+                format!(
+                    "{}[{}]",
+                    self.program.images[image.0].name,
+                    self.expr(index)
+                )
+            }
             ExprKind::Read(place) => self.place(place),
             ExprKind::Field { base, field } => {
                 let Type::Record(record) = base.ty else {

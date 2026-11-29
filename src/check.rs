@@ -20,6 +20,7 @@ mod decls;
 mod effects;
 mod exprs;
 mod gpu;
+mod images;
 mod members;
 mod overwrite;
 mod stmts;
@@ -79,12 +80,14 @@ const BUILTIN_NAMES: &[&str] = &[
     "WindowFocused",
     "WindowUnfocused",
     "Draw",
+    "Image",
+    "Sheet",
 ];
 
 /// The built-in names that are types.
 const BUILTIN_TYPES: &[&str] = &[
-    "Int", "Float", "Bool", "String", "Entity", "Float32", "Int8", "Int16", "Int32", "UInt8",
-    "UInt16", "UInt32",
+    "Int", "Float", "Bool", "String", "Entity", "Image", "Float32", "Int8", "Int16", "Int32",
+    "UInt8", "UInt16", "UInt32",
 ];
 
 /// Built-in functions, called as `name` or `name(…)`.
@@ -103,6 +106,14 @@ enum Global {
     Tag(ComponentId),
     Resource(ResourceId),
     Const(ConstId),
+    Sheet(tir::ImageId),
+}
+
+/// Top-level constant or sheet declaration in source order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ConstItem {
+    Const(ConstId),
+    Sheet(tir::ImageId),
 }
 
 /// What a lowercase name refers to outside any body.
@@ -151,6 +162,8 @@ struct ConstInfo<'a> {
     name: String,
     span: Span,
     value: &'a ast::Expr,
+    decl_order: usize,
+    image_decl: Option<tir::ImageId>,
     state: ConstState,
 }
 
@@ -468,6 +481,9 @@ struct Checker<'a> {
     resources: Vec<ResourceInfo<'a>>,
     events: Vec<tir::Event>,
     consts: Vec<ConstInfo<'a>>,
+    const_items: Vec<ConstItem>,
+    image_decls: Vec<images::ImageDeclInfo<'a>>,
+    image_decl_limit_reported: bool,
     funcs: Vec<FuncInfo<'a>>,
     systems: Vec<SystemInfo<'a>>,
     /// The top-level statements, in order.
@@ -486,9 +502,28 @@ struct Checker<'a> {
     opens_window: bool,
 }
 
-/// What to write for an unknown type or function that names a shape:
-/// `Circle`, `Rect`, `draw_circle`, `fill_rect` and the like.
+/// What to write for an unknown type or function that names a shape or an
+/// image operation from another toolkit: `Circle`, `Rect`, `draw_circle`,
+/// `fill_rect`, `draw_image`, `Sprite`, `load_image` and the like.
 fn draw_hint(name: &str) -> Option<String> {
+    match name {
+        "draw_image" | "draw_sprite" | "draw_texture" | "blit" | "spr" => {
+            return Some(format!("write `{}`", tir::Shape::Image.form()));
+        }
+        "Sprite" | "Texture" | "Bitmap" | "Surface" => {
+            return Some(format!(
+                "write `{}`: an image is drawn by a statement each tick",
+                tir::Shape::Image.form()
+            ));
+        }
+        "load_image" | "load_texture" | "load_sprite" => {
+            return Some(
+                "images are read when the program is built: `HERO = Image(\"hero.png\")` at the top level"
+                    .to_string(),
+            );
+        }
+        _ => {}
+    }
     let shape = match name {
         "Text" | "Label" | "print_text" => tir::Shape::Text,
         "Rect" | "Rectangle" => tir::Shape::Rect,
@@ -502,7 +537,7 @@ fn draw_hint(name: &str) -> Option<String> {
                 .unwrap_or(name);
             tir::Shape::ALL
                 .into_iter()
-                .find(|shape| shape.name() == bare)?
+                .find(|shape| *shape != tir::Shape::Image && shape.name() == bare)?
         }
     };
     let what = match shape {
@@ -511,6 +546,7 @@ fn draw_hint(name: &str) -> Option<String> {
         tir::Shape::Line => "a line",
         tir::Shape::Triangle => "a triangle",
         tir::Shape::Text => "text",
+        tir::Shape::Image => "an image",
     };
     Some(format!("{what} is drawn with `{}`", shape.form()))
 }
@@ -548,6 +584,9 @@ impl<'a> Checker<'a> {
             resources: Vec::new(),
             events: Vec::new(),
             consts: Vec::new(),
+            const_items: Vec::new(),
+            image_decls: Vec::new(),
+            image_decl_limit_reported: false,
             funcs: Vec::new(),
             systems: Vec::new(),
             top: Vec::new(),
@@ -689,6 +728,7 @@ impl<'a> Checker<'a> {
             Type::Bool => "Bool".to_string(),
             Type::String => "String".to_string(),
             Type::Entity => "Entity".to_string(),
+            Type::Image => "Image".to_string(),
             Type::Compact(c) => c.name().to_string(),
             Type::List(elem) => format!("[{}]", self.type_name(elem)),
             Type::Record(id) => self.records[id.0].name.clone(),
@@ -708,6 +748,7 @@ impl<'a> Checker<'a> {
             Global::Tag(_) => "a tag",
             Global::Resource(_) => "a resource",
             Global::Const(_) => "a constant",
+            Global::Sheet(_) => "a sheet",
         }
     }
 
@@ -913,6 +954,39 @@ impl<'a> Checker<'a> {
             })
             .collect();
 
+        let images = self
+            .image_decls
+            .into_iter()
+            .map(|decl| match decl.state {
+                images::ImageState::HeaderOk {
+                    path,
+                    width,
+                    height,
+                    cell_width,
+                    cell_height,
+                    columns,
+                    frames,
+                    offset,
+                    rgba,
+                    ..
+                } => tir::ImageDecl {
+                    name: decl.name,
+                    span: decl.span,
+                    kind: decl.kind,
+                    path,
+                    width,
+                    height,
+                    cell_width,
+                    cell_height,
+                    columns,
+                    frames,
+                    offset,
+                    rgba,
+                },
+                _ => panic!("{CHECKED}"),
+            })
+            .collect();
+
         let mut program = tir::Program {
             records,
             enums,
@@ -925,6 +999,7 @@ impl<'a> Checker<'a> {
             systems,
             main,
             window,
+            images,
             capabilities: tir::Capabilities::default(),
         };
         let errors = gpu::check(&mut program, &system_decls, &known_ints);

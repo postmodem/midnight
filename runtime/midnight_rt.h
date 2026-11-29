@@ -30,6 +30,7 @@
  *     Entity(7v1) has no Health                    mn_get, entity alive
  *     Entity(7v1) is not alive                     mn_get, entity dead
  *     index 5 out of range for a list of length 3  indexing, delete_at
+ *     index 24 out of range for WALK, which has 24 frames  sheet indexing
  *     pop on an empty list                         also first, last
  *     division by zero                             Int /
  *     modulo by zero                               Int %
@@ -991,6 +992,84 @@ bool mn_button_down(uint32_t button);
 bool mn_button_pressed(uint32_t button);
 bool mn_button_released(uint32_t button);
 
+/* ---- Images ------------------------------------------------------------------ */
+
+/* An image value: 8 bytes. All-zero is the empty image `Image()`.
+ * `head` holds the declaration number (1 to 65535, 0 for empty) in its low
+ * 16 bits, bit 16 for flip_x and bit 17 for flip_y, the rest zero.
+ * `frame` holds the frame number from 0 (0 for a single image or empty). */
+typedef struct MnImage {
+    uint32_t head;
+    uint32_t frame;
+} MnImage;
+
+#define MN_IMAGE_ID_MASK 0xffffu
+#define MN_IMAGE_FLIP_X (1u << 16)
+#define MN_IMAGE_FLIP_Y (1u << 17)
+#define MN_IMAGE_EMPTY ((MnImage){0, 0})
+
+typedef struct MnImageDecl {
+    const char *name;
+    uint32_t width;
+    uint32_t height;
+    uint32_t cell_width;
+    uint32_t cell_height;
+    uint32_t columns;
+    uint32_t frames;
+    uint32_t offset;
+    bool sheet;
+} MnImageDecl;
+
+/* Set by generated code before mn_start in a program that declares images. */
+extern const MnImageDecl *mn_images;
+extern uint32_t mn_image_count;
+
+static inline MnImage mn_image_flip_x(MnImage img) {
+    if ((img.head & MN_IMAGE_ID_MASK) == 0) return img;
+    img.head ^= MN_IMAGE_FLIP_X;
+    return img;
+}
+
+static inline MnImage mn_image_flip_y(MnImage img) {
+    if ((img.head & MN_IMAGE_ID_MASK) == 0) return img;
+    img.head ^= MN_IMAGE_FLIP_Y;
+    return img;
+}
+
+static inline bool mn_image_eq(MnImage a, MnImage b) {
+    return a.head == b.head && a.frame == b.frame;
+}
+
+static inline int64_t mn_image_width(MnImage img) {
+    uint32_t id = img.head & MN_IMAGE_ID_MASK;
+    return (id > 0 && id <= mn_image_count) ? (int64_t)mn_images[id - 1].cell_width : 0;
+}
+
+static inline int64_t mn_image_height(MnImage img) {
+    uint32_t id = img.head & MN_IMAGE_ID_MASK;
+    return (id > 0 && id <= mn_image_count) ? (int64_t)mn_images[id - 1].cell_height : 0;
+}
+
+_Noreturn void mn_sheet_index_failed(int64_t index, const char *name,
+                                     uint32_t frames, MnLoc loc)
+    __attribute__((cold));
+
+/* Checks a sheet frame index and returns the image value. A negative index
+ * counts from the end. */
+static inline MnImage mn_sheet_frame(uint32_t decl, int64_t index,
+                                     const char *name, uint32_t frames,
+                                     MnLoc loc) {
+    int64_t count = (int64_t)frames;
+    int64_t f = index < 0 ? index + count : index;
+    if (f < 0 || f >= count) mn_sheet_index_failed(index, name, frames, loc);
+    return (MnImage){decl, (uint32_t)f};
+}
+
+void mn_sb_image(MnBuilder *sb, MnImage img);
+MnString mn_to_s_image(MnImage img);
+void mn_out_image(MnImage img);
+void mn_json_image(MnBuilder *b, MnImage img);
+
 /* ---- Drawing ----------------------------------------------------------------- */
 
 /*
@@ -1022,6 +1101,10 @@ bool mn_button_released(uint32_t button);
  * belongs to; n[5] is zero. The list owns those bytes: they are copied
  * when the draw is made, cleared and swapped with the records, and a frame
  * has them beside its spans.
+ *
+ * A draw of an image, of kind MN_DRAW_IMAGE, holds x, y and scale in n[0]
+ * to n[2], and in the bytes of n[3] and n[4] the image's two words (head
+ * and frame, each a uint32_t); n[5] is zero.
  */
 
 enum {
@@ -1031,6 +1114,8 @@ enum {
     MN_DRAW_LINE,     /* x1, y1, x2, y2, width */
     MN_DRAW_TRIANGLE, /* x1, y1, x2, y2, x3, y3 */
     MN_DRAW_TEXT,     /* x, y, size, then where its text is (below) */
+    /* 6 is reserved for the renderer's own glyph record. */
+    MN_DRAW_IMAGE = 7, /* x, y, scale, then image.head and image.frame as u32 bits */
 };
 
 typedef struct MnDraw {
@@ -1051,6 +1136,11 @@ MnDraw *mn_draw(void);
  * a debug build stops if it is. A frame whose text would not fit in
  * 2^32 - 1 bytes stops the program as out of memory. */
 void mn_draw_text(float x, float y, MnString text, float size, MnColor color);
+
+/* Makes a draw of an image. While no window is open it keeps nothing. Code
+ * in a piece may call it (see "Several threads"); the draw is then kept
+ * with the piece. */
+void mn_draw_image(float x, float y, MnImage image, float scale, MnColor color);
 
 /* ---- GPU systems ------------------------------------------------------------- */
 
@@ -1373,12 +1463,14 @@ static inline void *mn_get_synced(MnEntity e, uint32_t component, size_t size,
  *       mn_alive, mn_has, mn_get, mn_get_failed, mn_column
  *       mn_query_update, mn_query_count, mn_query_rows, mn_entity_count,
  *           for queries listed in the MnLoop, which are up to date
- *       mn_add, mn_remove, mn_despawn, mn_emit and mn_draw, which keep
- *           what they are given with the piece
+ *       mn_add, mn_remove, mn_despawn, mn_emit, mn_draw and mn_draw_image,
+ *           which keep what they are given with the piece
  *       mn_defer_enter, mn_defer_leave
  *       mn_loop, which then runs the loop as part of the piece
  *       mn_key_down, mn_key_pressed, mn_key_released, mn_button_down,
  *           mn_button_pressed, mn_button_released
+ *       mn_image_width, mn_image_height, mn_image_flip_x, mn_image_flip_y,
+ *           mn_image_eq, mn_sheet_frame, mn_sheet_index_failed
  *       the functions under "Numbers", and mn_panic
  *
  *   and nothing else: no mn_spawn, no string or list function, no output,

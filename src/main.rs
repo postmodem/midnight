@@ -1,15 +1,21 @@
 //! The `midnight` command.
 
+mod assets;
 mod ast;
 mod check;
 mod diag;
 mod driver;
 mod emit;
+#[allow(dead_code)]
+mod inflate;
 mod json;
 mod lexer;
 mod loops;
 mod parser;
+mod path;
 mod plan;
+#[allow(dead_code)]
+mod png;
 mod session;
 mod source;
 mod tir;
@@ -28,6 +34,8 @@ Usage:
   midnight check FILE                      report errors without generating code
   midnight plan FILE                       print the CPU-GPU transfers of one tick
   midnight loops FILE                      print where each loop runs
+  midnight assets FILE [--write DIR [--scale N]]
+                                           list declared images and sheets
   midnight emit-c FILE                     print the generated C
   midnight emit-wgsl FILE                  print the shader of every GPU block
   midnight session start FILE [--name NAME] [--debug] [--idle MINUTES]
@@ -39,7 +47,7 @@ Usage:
                                            `-` each line of standard input
   midnight --version | --help
 
-Options of build, run, check, plan, loops, session and drive:
+Options of build, run, check, plan, loops, assets, session and drive:
   --format text|json   write diagnostics and output as text (the default) or
                        as JSON lines; `run --format json` and
                        `session start --format json` also set
@@ -67,6 +75,10 @@ struct Args {
     debug: bool,
     /// The format given with `--format`, if any.
     format: Option<Format>,
+    /// The directory given with `--write`, for `assets`.
+    write: Option<PathBuf>,
+    /// The texel scale given with `--scale`, for `assets --write`.
+    scale: Option<u32>,
 }
 
 impl Args {
@@ -112,7 +124,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
     let command = iter.next().ok_or("no command given")?.clone();
     if !matches!(
         command.as_str(),
-        "build" | "run" | "check" | "plan" | "loops" | "emit-c" | "emit-wgsl"
+        "build" | "run" | "check" | "plan" | "loops" | "assets" | "emit-c" | "emit-wgsl"
     ) {
         return Err(format!("unknown command `{command}`"));
     }
@@ -120,6 +132,8 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
     let mut out = None;
     let mut debug = false;
     let mut format = None;
+    let mut write = None;
+    let mut scale = None;
     while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--debug" if matches!(command.as_str(), "build" | "run") => debug = true,
@@ -127,10 +141,33 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
                 let path = iter.next().ok_or("`-o` needs a path")?;
                 out = Some(PathBuf::from(path));
             }
+            "--write" if command == "assets" => {
+                if write.is_some() {
+                    return Err("`--write` is given twice".to_string());
+                }
+                let dir = iter.next().ok_or("`--write` needs a directory")?;
+                write = Some(PathBuf::from(dir));
+            }
+            "--scale" if command == "assets" => {
+                if scale.is_some() {
+                    return Err("`--scale` is given twice".to_string());
+                }
+                let value = iter
+                    .next()
+                    .ok_or("`--scale` needs a whole number from 1 to 64")?;
+                let parsed = if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) {
+                    value.parse::<u32>().ok().filter(|n| (1..=64).contains(n))
+                } else {
+                    None
+                };
+                scale = Some(parsed.ok_or_else(|| {
+                    format!("`--scale` takes a whole number from 1 to 64, not `{value}`")
+                })?);
+            }
             "--format"
                 if matches!(
                     command.as_str(),
-                    "build" | "run" | "check" | "plan" | "loops"
+                    "build" | "run" | "check" | "plan" | "loops" | "assets"
                 ) =>
             {
                 if format.is_some() {
@@ -152,6 +189,9 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             extra => return Err(format!("unexpected argument `{extra}`")),
         }
     }
+    if scale.is_some() && write.is_none() {
+        return Err("`--scale` requires `--write`".to_string());
+    }
     let file = file.ok_or(format!("`{command}` needs a file"))?;
     Ok(Args {
         command,
@@ -159,24 +199,45 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
         out,
         debug,
         format,
+        write,
+        scale,
     })
 }
 
 fn run(args: &Args) -> u8 {
     let format = args.format();
     let json = format == Format::Json;
-    if matches!(args.command.as_str(), "plan" | "loops") {
+    if matches!(args.command.as_str(), "plan" | "loops" | "assets") {
         if json {
             print!("{}", json::first_line());
         }
         let Some((program, sources)) = check_file(&args.file, format, json) else {
             return FAILURE;
         };
+        if args.command == "assets"
+            && let Some(dir) = &args.write
+            && let Err(error) = assets::write_images(&program, dir, args.scale.unwrap_or(1))
+        {
+            if json {
+                eprint!("{}", json::first_line());
+                let message = driver::Message::CantWrite {
+                    file: dir.display().to_string(),
+                    error,
+                };
+                eprint!("{}", message.render(Format::Json));
+            } else {
+                eprintln!("midnight: {error}");
+            }
+            return FAILURE;
+        }
         let out = match (args.command.as_str(), format) {
             ("plan", Format::Text) => plan::render(&plan::plan(&program)),
             ("plan", Format::Json) => plan::render_json(&plan::plan(&program)),
-            (_, Format::Text) => loops::render(&program, &sources),
-            (_, Format::Json) => loops::render_json(&program, &sources),
+            ("loops", Format::Text) => loops::render(&program, &sources),
+            ("loops", Format::Json) => loops::render_json(&program, &sources),
+            ("assets", Format::Text) => assets::format_text(&program, &sources),
+            ("assets", Format::Json) => assets::format_json(&program, &sources),
+            _ => unreachable!(),
         };
         print!("{out}");
         return 0;
@@ -212,10 +273,10 @@ fn run(args: &Args) -> u8 {
                         .to_string(),
                 })
             } else {
-                driver::build(&c_source, &out, args.debug, parts, format).map(|()| 0)
+                driver::build(&c_source, &out, args.debug, &parts, format).map(|()| 0)
             }
         }
-        "run" => driver::run(&c_source, args.debug, parts, format, args.format),
+        "run" => driver::run(&c_source, args.debug, &parts, format, args.format),
         _ => unreachable!(),
     };
     match result {
@@ -235,11 +296,23 @@ fn compile(path: &Path, check_only: bool, format: Format) -> Option<(String, dri
     if check_only {
         return Some((String::new(), driver::Parts::default()));
     }
+    let images = program.capabilities.images.then(|| {
+        let total: usize = program.images.iter().map(|decl| decl.rgba.len()).sum();
+        if total == 0 {
+            return vec![0u8; 4];
+        }
+        let mut bytes = Vec::with_capacity(total);
+        for decl in &program.images {
+            bytes.extend_from_slice(&decl.rgba);
+        }
+        bytes
+    });
     let parts = driver::Parts {
         gpu: program.capabilities.gpu,
         threads: program.capabilities.threads,
         window: program.capabilities.window,
         text: program.capabilities.text,
+        images,
     };
     Some((emit::emit(&program, &sources), parts))
 }
@@ -296,5 +369,53 @@ fn same_path(a: &Path, b: &Path) -> bool {
     match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
         (Ok(a), Ok(b)) => a == b,
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(words: &[&str]) -> Result<Args, String> {
+        let args: Vec<String> = words.iter().map(|s| (*s).to_string()).collect();
+        parse_args(&args)
+    }
+
+    #[test]
+    fn assets_cli_options() {
+        let a = parse(&["assets", "moths.12am"]).unwrap();
+        assert_eq!(a.command, "assets");
+        assert_eq!(a.file, PathBuf::from("moths.12am"));
+        assert_eq!(a.write, None);
+        assert_eq!(a.scale, None);
+        assert_eq!(a.format, None);
+
+        let a = parse(&[
+            "assets",
+            "moths.12am",
+            "--format",
+            "json",
+            "--write",
+            "out",
+            "--scale",
+            "4",
+        ])
+        .unwrap();
+        assert_eq!(a.format, Some(Format::Json));
+        assert_eq!(a.write, Some(PathBuf::from("out")));
+        assert_eq!(a.scale, Some(4));
+
+        // --scale without --write is a usage error.
+        assert!(parse(&["assets", "moths.12am", "--scale", "2"]).is_err());
+        // --scale range is 1..=64.
+        assert!(parse(&["assets", "moths.12am", "--write", "out", "--scale", "0"]).is_err());
+        assert!(parse(&["assets", "moths.12am", "--write", "out", "--scale", "65"]).is_err());
+        assert!(parse(&["assets", "moths.12am", "--write", "out", "--scale", "-1"]).is_err());
+        assert!(parse(&["assets", "moths.12am", "--write", "out", "--scale", "+2"]).is_err());
+        assert!(parse(&["assets", "moths.12am", "--write", "out", "--scale", "1"]).is_ok());
+        assert!(parse(&["assets", "moths.12am", "--write", "out", "--scale", "64"]).is_ok());
+        // --write and --scale are rejected on other commands.
+        assert!(parse(&["check", "moths.12am", "--write", "out"]).is_err());
+        assert!(parse(&["build", "moths.12am", "--scale", "2"]).is_err());
     }
 }

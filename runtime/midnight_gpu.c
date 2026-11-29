@@ -389,6 +389,7 @@ void mn_gpu_device_submit_commands(WGPUCommandBuffer commands, bool counted) {
 }
 
 uint64_t mn_gpu_largest_buffer(void) { return gpu.max_buffer; }
+uint64_t mn_gpu_largest_binding(void) { return gpu.max_binding; }
 
 /* Writes `bytes` bytes, a multiple of 4, at `offset` in a buffer through
  * the queue. Such a write takes effect before every command of the next

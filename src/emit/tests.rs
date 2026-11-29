@@ -4,6 +4,7 @@
 
 mod build;
 mod gpu;
+mod images;
 
 use std::path::PathBuf;
 use std::process::Command;

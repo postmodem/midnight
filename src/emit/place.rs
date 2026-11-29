@@ -334,6 +334,7 @@ impl<'a> FnCx<'a, '_> {
                 Folded::Int(value) => Val::int(value),
                 Folded::Float(value) => Val::float(value),
                 Folded::Bool(value) => Val::atom(if value { "true" } else { "false" }),
+                Folded::Image(head, frame) => Val::atom(format!("(MnImage){{{head}u, {frame}u}}")),
             };
         }
         let prepared = self.prepare(place, false, true, true);

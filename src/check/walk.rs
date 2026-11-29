@@ -84,10 +84,14 @@ pub(super) fn expr(e: &mut Expr, f: Visit<'_>) {
         | ExprKind::Str(_)
         | ExprKind::EnumVariant(_)
         | ExprKind::EntityNone
+        | ExprKind::ImageEmpty
+        | ExprKind::ImageDecl(_)
+        | ExprKind::SheetFrame { .. }
         | ExprKind::WorldTick
         | ExprKind::WorldRun
         | ExprKind::WorldStop
         | ExprKind::WorldCount(_) => {}
+        ExprKind::SheetIndex { index, .. } => expr(index, f),
         ExprKind::Read(p) | ExprKind::ListPop { list: p } | ExprKind::ListClear { list: p } => {
             place(p, f)
         }

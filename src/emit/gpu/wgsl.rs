@@ -16,7 +16,9 @@
 use std::fmt::Write as _;
 
 use super::check;
-use super::ir::{BinOp, Cell, Expr, Func, MathFn, Stmt, Storage, Ty, UnOp, Uses, closure};
+use super::ir::{
+    BinOp, Cell, DrawWord, Expr, Func, MathFn, Stmt, Storage, Ty, UnOp, Uses, closure,
+};
 use super::layout::gpu_struct;
 use super::lower::{Block, INNER_ROW, Lowered, ROW};
 
@@ -41,16 +43,26 @@ pub fn listing(gpu: &Lowered) -> String {
 }
 
 /// The records a piece of code names, each after the records it holds,
-/// and whether any of it holds an entity.
-pub fn struct_order(gpu: &Lowered, records: impl Iterator<Item = usize>) -> (Vec<usize>, bool) {
-    fn visit(gpu: &Lowered, record: usize, order: &mut Vec<usize>, entity: &mut bool) {
+/// and whether any of it holds an entity or an image.
+pub fn struct_order(
+    gpu: &Lowered,
+    records: impl Iterator<Item = usize>,
+) -> (Vec<usize>, bool, bool) {
+    fn visit(
+        gpu: &Lowered,
+        record: usize,
+        order: &mut Vec<usize>,
+        entity: &mut bool,
+        image: &mut bool,
+    ) {
         if order.contains(&record) {
             return;
         }
         for (_, ty) in gpu_struct(gpu.prog, record).fields {
             match ty {
-                Ty::Record(inner) => visit(gpu, inner, order, entity),
+                Ty::Record(inner) => visit(gpu, inner, order, entity, image),
                 Ty::Entity => *entity = true,
+                Ty::Image => *image = true,
                 _ => {}
             }
         }
@@ -58,10 +70,11 @@ pub fn struct_order(gpu: &Lowered, records: impl Iterator<Item = usize>) -> (Vec
     }
     let mut order = Vec::new();
     let mut entity = false;
+    let mut image = false;
     for record in records {
-        visit(gpu, record, &mut order, &mut entity);
+        visit(gpu, record, &mut order, &mut entity, &mut image);
     }
-    (order, entity)
+    (order, entity, image)
 }
 
 /// The shader of one block.
@@ -80,11 +93,18 @@ pub fn module(gpu: &Lowered, block: &Block) -> String {
         p.line(&format!("    w{word}: {ty},"));
     }
     p.line("}");
-    let (records, holds_entity) = struct_order(gpu, block.uses.records.iter().copied());
+    let (records, holds_entity, holds_image) =
+        struct_order(gpu, block.uses.records.iter().copied());
     if block.uses.entity || holds_entity {
         p.line("struct MnEntity {");
         p.line("    index: u32,");
         p.line("    generation: u32,");
+        p.line("}");
+    }
+    if block.uses.image || holds_image {
+        p.line("struct MnImage {");
+        p.line("    head: u32,");
+        p.line("    frame: u32,");
         p.line("}");
     }
     for record in records {
@@ -297,6 +317,7 @@ impl Printer<'_, '_> {
             Ty::F32 => "f32".to_string(),
             Ty::Bool => "bool".to_string(),
             Ty::Entity => "MnEntity".to_string(),
+            Ty::Image => "MnImage".to_string(),
             Ty::Record(id) => gpu_struct(self.gpu.prog, id).name,
         }
     }
@@ -438,6 +459,10 @@ impl Printer<'_, '_> {
                 let (second, _) = self.locate(cell, 4);
                 format!("MnEntity({word}, {second})")
             }
+            Storage::Image => {
+                let (second, _) = self.locate(cell, 4);
+                format!("MnImage({word}, {second})")
+            }
         }
     }
 
@@ -463,6 +488,13 @@ impl Printer<'_, '_> {
                 let value = self.expr(value);
                 self.line(&format!("{word} = {value}.index;"));
                 self.line(&format!("{second} = {value}.generation;"));
+                return;
+            }
+            Storage::Image => {
+                let (second, _) = self.locate(cell, 4);
+                let value = self.expr(value);
+                self.line(&format!("{word} = {value}.head;"));
+                self.line(&format!("{second} = {value}.frame;"));
                 return;
             }
             Storage::I8 | Storage::U8 => (0xffu32, format!("bitcast<u32>({})", self.top(value))),
@@ -677,18 +709,19 @@ impl Printer<'_, '_> {
             Stmt::Draw {
                 slot,
                 kind,
-                nums,
+                words,
                 color,
             } => {
                 let word = self.record_word(*slot, 0);
                 self.line(&format!("{word} = {kind}u;"));
                 for index in 0..6 {
                     let word = self.record_word(*slot, 1 + index as u32);
-                    let num = match nums.get(index) {
-                        Some(num) => format!("bitcast<u32>({})", self.top(num)),
+                    let value = match words.get(index) {
+                        Some(DrawWord::F32(num)) => format!("bitcast<u32>({})", self.top(num)),
+                        Some(DrawWord::U32(num)) => self.top(num),
                         None => "0u".to_string(),
                     };
-                    self.line(&format!("{word} = {num};"));
+                    self.line(&format!("{word} = {value};"));
                 }
                 let word = self.record_word(*slot, 7);
                 let color = self.expr(color);

@@ -1,6 +1,6 @@
 # Lists with compact integer elements, as fields and as annotated variables:
 # literals, index, write, push, pop, `+`, iteration and to_s.
-struct Image
+struct Canvas
   pixels: [UInt8] = []
   deltas: [Int16] = [-300, 300]
 end
@@ -32,7 +32,7 @@ puts bytes[1]
 bytes[1] -= 228
 puts bytes
 
-img = Image()
+img = Canvas()
 puts img
 img.pixels.push(9)
 img.pixels.push(250)

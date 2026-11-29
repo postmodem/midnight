@@ -6,11 +6,12 @@ use crate::diag::Diagnostic;
 use crate::source::Span;
 use crate::tir::{self, Compact, ComponentId, ConstId, EnumId, EventId, FuncId, RecordId, Type};
 
+use super::images;
 use super::walk::{self, Node};
 use super::{
-    BUILTIN_NAMES, BUILTIN_TYPES, BodyKind, Checker, ConstInfo, ConstState, ConstUse, DefaultState,
-    EnumInfo, FieldInfo, FnCtx, FnSym, FuncInfo, FuncState, Global, Mode, ParamInfo, ReadOnly,
-    RecordInfo, ResourceInfo, Ret, RetState, SystemInfo, TypeUse, int_to_float, util,
+    BUILTIN_NAMES, BUILTIN_TYPES, BodyKind, Checker, ConstInfo, ConstItem, ConstState, ConstUse,
+    DefaultState, EnumInfo, FieldInfo, FnCtx, FnSym, FuncInfo, FuncState, Global, Mode, ParamInfo,
+    ReadOnly, RecordInfo, ResourceInfo, Ret, RetState, SystemInfo, TypeUse, int_to_float, util,
 };
 
 /// The default of a field, as a constructor that omits the field sees it.
@@ -74,17 +75,64 @@ impl<'a> Checker<'a> {
                         self.systems.push(SystemInfo { decl, body: None });
                     }
                 }
-                ast::Item::Const(decl) => {
-                    let id = ConstId(self.consts.len());
-                    if self.claim_global(&decl.name, Global::Const(id)) {
-                        self.consts.push(ConstInfo {
-                            name: decl.name.name.clone(),
-                            span: decl.name.span,
-                            value: &decl.value,
-                            state: ConstState::Pending,
-                        });
+                ast::Item::Const(decl) => match images::is_decl_form(&decl.value) {
+                    Some(tir::ImageKind::Sheet) => {
+                        let img_id = tir::ImageId(self.image_decls.len());
+                        if self.claim_global(&decl.name, Global::Sheet(img_id)) {
+                            let decl_order = self.const_items.len();
+                            self.image_decls.push(images::ImageDeclInfo {
+                                name: decl.name.name.clone(),
+                                span: decl.name.span,
+                                decl_span: decl.name.span.to(decl.value.span),
+                                kind: tir::ImageKind::Sheet,
+                                expr: &decl.value,
+                                decl_order,
+                                state: images::ImageState::Pending,
+                            });
+                            self.const_items.push(ConstItem::Sheet(img_id));
+                        }
                     }
-                }
+                    Some(tir::ImageKind::Image) => {
+                        let id = ConstId(self.consts.len());
+                        if self.claim_global(&decl.name, Global::Const(id)) {
+                            let img_id = tir::ImageId(self.image_decls.len());
+                            let decl_order = self.const_items.len();
+                            self.image_decls.push(images::ImageDeclInfo {
+                                name: decl.name.name.clone(),
+                                span: decl.name.span,
+                                decl_span: decl.name.span.to(decl.value.span),
+                                kind: tir::ImageKind::Image,
+                                expr: &decl.value,
+                                decl_order,
+                                state: images::ImageState::Pending,
+                            });
+                            self.consts.push(ConstInfo {
+                                name: decl.name.name.clone(),
+                                span: decl.name.span,
+                                value: &decl.value,
+                                decl_order,
+                                image_decl: Some(img_id),
+                                state: ConstState::Pending,
+                            });
+                            self.const_items.push(ConstItem::Const(id));
+                        }
+                    }
+                    None => {
+                        let id = ConstId(self.consts.len());
+                        if self.claim_global(&decl.name, Global::Const(id)) {
+                            let decl_order = self.const_items.len();
+                            self.consts.push(ConstInfo {
+                                name: decl.name.name.clone(),
+                                span: decl.name.span,
+                                value: &decl.value,
+                                decl_order,
+                                image_decl: None,
+                                state: ConstState::Pending,
+                            });
+                            self.const_items.push(ConstItem::Const(id));
+                        }
+                    }
+                },
                 ast::Item::Stmt(stmt) => {
                     match &stmt.kind {
                         ast::StmtKind::VarDecl { name, .. } => {
@@ -388,6 +436,15 @@ impl<'a> Checker<'a> {
             "Bool" => return Some(Type::Bool),
             "String" => return Some(Type::String),
             "Entity" => return Some(Type::Entity),
+            "Image" => return Some(Type::Image),
+            "Sheet" => {
+                self.err_label(
+                    "`Sheet` is not a type",
+                    ty.span,
+                    "hold a frame, `WALK[i]`, which is an `Image`, or the frame's number",
+                );
+                return None;
+            }
             "World" | "Time" | "Math" | "Keyboard" | "Draw" => {
                 self.err(format!("`{name}` is not a type"), ty.span);
                 return None;
@@ -438,6 +495,16 @@ impl<'a> Checker<'a> {
             }
             Some(Global::Const(_)) => {
                 self.err(format!("`{name}` is a constant, not a type"), ty.span);
+                None
+            }
+            Some(Global::Sheet(_)) => {
+                self.err_label(
+                    format!("`{name}` is a sheet, not a type"),
+                    ty.span,
+                    format!(
+                        "hold a frame, `{name}[i]`, which is an `Image`, or the frame's number"
+                    ),
+                );
                 None
             }
             None => {
@@ -527,9 +594,17 @@ impl<'a> Checker<'a> {
     // ----- pass 3: constants and defaults -----
 
     pub(super) fn check_constants(&mut self) {
-        for i in 0..self.consts.len() {
-            self.force_const(ConstId(i));
+        // Phase A1: check constants, image headers, and sheet headers in
+        // declaration order.
+        for i in 0..self.const_items.len() {
+            match self.const_items[i] {
+                ConstItem::Const(id) => self.force_const(id),
+                ConstItem::Sheet(img_id) => self.check_image_header(img_id),
+            }
         }
+        // Phase A2 + Phase B: check total texels across all declarations, then
+        // decode PNG image bodies.
+        self.check_texel_limit_and_decode();
         for record in 0..self.records.len() {
             for field in 0..self.records[record].fields.len() {
                 self.field_default(RecordId(record), field);
@@ -570,6 +645,15 @@ impl<'a> Checker<'a> {
             return;
         }
         self.consts[id.0].state = ConstState::InProgress;
+        if let Some(img_id) = self.consts[id.0].image_decl {
+            self.check_image_header(img_id);
+            let value_span = self.consts[id.0].value.span;
+            let init = self.image_decls[img_id.0]
+                .header_ok()
+                .then(|| self.image_decl_init(img_id, value_span));
+            self.consts[id.0].state = ConstState::Done { init, int: None };
+            return;
+        }
         let value = self.consts[id.0].value;
         let init = self.constant_expr(value, None, ConstUse::Constant(id));
         let init = init.filter(|init| self.reads_only_earlier(id, init));
@@ -581,31 +665,43 @@ impl<'a> Checker<'a> {
     /// A field default filled into a constructor can read any constant, so
     /// this looks at the finished expression.
     fn reads_only_earlier(&mut self, id: ConstId, init: &tir::Expr) -> bool {
-        let mut later: Option<(ConstId, Span)> = None;
+        let my_order = self.consts[id.0].decl_order;
+        let mut later: Option<(String, Span)> = None;
         let mut copy = init.clone();
         walk::expr(&mut copy, &mut |node| {
-            if let Node::Expr(expr) = node
-                && let tir::ExprKind::Read(place) = &expr.kind
-            {
-                let mut root = place;
-                while let tir::PlaceKind::Field { base, .. } | tir::PlaceKind::Index { base, .. } =
-                    &root.kind
-                {
-                    root = base;
+            let Node::Expr(expr) = node else {
+                return;
+            };
+            if later.is_some() {
+                return;
+            }
+            match &expr.kind {
+                tir::ExprKind::Read(place) => {
+                    let mut root = place;
+                    while let tir::PlaceKind::Field { base, .. }
+                    | tir::PlaceKind::Index { base, .. } = &root.kind
+                    {
+                        root = base;
+                    }
+                    if let tir::PlaceKind::Const(read) = root.kind
+                        && self.consts[read.0].decl_order >= my_order
+                    {
+                        later = Some((self.consts[read.0].name.clone(), root.span));
+                    }
                 }
-                if let tir::PlaceKind::Const(read) = root.kind
-                    && read.0 >= id.0
-                    && later.is_none()
+                tir::ExprKind::SheetFrame { image, .. }
+                | tir::ExprKind::SheetIndex { image, .. }
+                    if self.image_decls[image.0].decl_order >= my_order =>
                 {
-                    later = Some((read, root.span));
+                    later = Some((self.image_decls[image.0].name.clone(), expr.span));
                 }
+                _ => {}
             }
         });
         let Some((read, span)) = later else {
             return true;
         };
         let name = self.consts[id.0].name.clone();
-        let read = self.consts[read.0].name.clone();
         let decl = self.consts[id.0].span;
         self.error(
             Diagnostic::new(
@@ -732,6 +828,7 @@ impl<'a> Checker<'a> {
                 ConstState::Done { int, .. } => int,
                 _ => None,
             },
+            tir::ExprKind::Block(block) => block.value.as_deref().and_then(|v| self.const_int(v)),
             _ => None,
         }
     }

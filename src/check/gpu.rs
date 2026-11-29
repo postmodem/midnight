@@ -234,6 +234,7 @@ impl<'p> Pass<'p> {
             Type::Bool => "Bool".to_string(),
             Type::String => "String".to_string(),
             Type::Entity => "Entity".to_string(),
+            Type::Image => "Image".to_string(),
             Type::Compact(c) => c.name().to_string(),
             Type::List(elem) => format!("[{}]", self.type_name(elem)),
             Type::Record(id) => self.program.records[id.0].name.clone(),
@@ -971,7 +972,11 @@ impl<'a, 'p> Walk<'a, 'p> {
             | ExprKind::Bool(_)
             | ExprKind::Str(_)
             | ExprKind::EnumVariant(_)
-            | ExprKind::EntityNone => {}
+            | ExprKind::EntityNone
+            | ExprKind::ImageEmpty
+            | ExprKind::ImageDecl(_)
+            | ExprKind::SheetFrame { .. } => {}
+            ExprKind::SheetIndex { index, .. } => self.expr(index),
             ExprKind::Read(place) => {
                 if let PlaceKind::Field { base, field } = &place.kind {
                     self.read_unsigned(&base.ty, *field, place.span);
@@ -1160,6 +1165,14 @@ impl<'a, 'p> Walk<'a, 'p> {
     /// Reports a built-in function that needs the CPU, or, in a strict
     /// system, one whose result differs between devices.
     fn builtin(&mut self, op: Builtin, span: Span) {
+        if matches!(op, Builtin::ImageWidth | Builtin::ImageHeight) {
+            self.report(
+                "a GPU system can't measure an image it does not know",
+                span,
+                "keep the size in the component",
+            );
+            return;
+        }
         if self.strict {
             let name = match op {
                 Builtin::Sin => Some("Math.sin"),

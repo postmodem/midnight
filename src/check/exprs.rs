@@ -7,6 +7,7 @@ use crate::source::Span;
 use crate::tir::{self, BinOp, ExprKind, FuncId, RecordId, Type};
 
 use super::decls::DefaultValue;
+use super::images;
 use super::stmts::Tail;
 use super::{
     BUILTIN_FUNCTIONS, BUILTIN_NAMES, BodyKind, Checker, ConstUse, FnSym, FuncState, Global, Mode,
@@ -21,28 +22,6 @@ pub(super) struct Branch {
     pub(super) diverges: bool,
     /// Where to report that the branch has no value.
     pub(super) span: Span,
-}
-
-/// Whether an expression has one of the forms a constant expression may
-/// have. Its parts are judged when they are checked in turn.
-fn constant_form(expr: &ast::Expr) -> bool {
-    match &expr.kind {
-        ast::ExprKind::Int(_)
-        | ast::ExprKind::Float(_)
-        | ast::ExprKind::Bool(_)
-        | ast::ExprKind::Str(_)
-        | ast::ExprKind::List(_)
-        | ast::ExprKind::Const(_)
-        | ast::ExprKind::Construct { .. }
-        | ast::ExprKind::Path { .. }
-        | ast::ExprKind::Unary { .. }
-        | ast::ExprKind::Binary { .. }
-        | ast::ExprKind::Ternary { .. } => true,
-        ast::ExprKind::Member {
-            recv, block: None, ..
-        } => matches!(&recv.kind, ast::ExprKind::Const(name) if name == "Math" || name == "Entity"),
-        _ => false,
-    }
 }
 
 fn is_list_literal(expr: &ast::Expr) -> bool {
@@ -92,10 +71,21 @@ fn is_pure(expr: &tir::Expr) -> bool {
         | ExprKind::Bool(_)
         | ExprKind::Str(_)
         | ExprKind::EnumVariant(_)
-        | ExprKind::EntityNone => true,
+        | ExprKind::EntityNone
+        | ExprKind::ImageEmpty
+        | ExprKind::ImageDecl(_)
+        | ExprKind::SheetFrame { .. } => true,
         ExprKind::Read(place) => pure_place(place),
         ExprKind::IntToFloat(inner) | ExprKind::Unary { expr: inner, .. } => is_pure(inner),
         ExprKind::Field { base, .. } => is_pure(base),
+        ExprKind::Builtin {
+            op:
+                tir::Builtin::ImageFlipX
+                | tir::Builtin::ImageFlipY
+                | tir::Builtin::ImageWidth
+                | tir::Builtin::ImageHeight,
+            args,
+        } => args.iter().all(is_pure),
         ExprKind::ListLit(items) | ExprKind::Construct(items) | ExprKind::Concat(items) => {
             items.iter().all(is_pure)
         }
@@ -116,6 +106,43 @@ fn demote(mut block: tir::Block) -> tir::Block {
 }
 
 impl Checker<'_> {
+    /// Whether an expression has one of the forms a constant expression may
+    /// have. Its parts are judged when they are checked in turn.
+    fn constant_form(&self, expr: &ast::Expr) -> bool {
+        match &expr.kind {
+            ast::ExprKind::Int(_)
+            | ast::ExprKind::Float(_)
+            | ast::ExprKind::Bool(_)
+            | ast::ExprKind::Str(_)
+            | ast::ExprKind::List(_)
+            | ast::ExprKind::Const(_)
+            | ast::ExprKind::Construct { .. }
+            | ast::ExprKind::Path { .. }
+            | ast::ExprKind::Unary { .. }
+            | ast::ExprKind::Binary { .. }
+            | ast::ExprKind::Ternary { .. } => true,
+            ast::ExprKind::Member {
+                recv,
+                name,
+                block: None,
+                ..
+            } => {
+                matches!(&recv.kind, ast::ExprKind::Const(owner) if owner == "Math" || owner == "Entity" || matches!(self.global(owner), Some(Global::Sheet(_))))
+                    || matches!(name.name.as_str(), "flip_x" | "flip_y" | "width" | "height")
+                    || (matches!(
+                        name.name.as_str(),
+                        "frames" | "columns" | "rows" | "first" | "last"
+                    ) && matches!(&recv.kind, ast::ExprKind::Const(owner) if matches!(self.global(owner), Some(Global::Const(id)) if self.const_type(id) == Some(Type::Image))))
+                    || images::is_decl_form(recv).is_some()
+            }
+            ast::ExprKind::Index { recv, .. } => {
+                matches!(&recv.kind, ast::ExprKind::Const(owner) if matches!(self.global(owner), Some(Global::Sheet(_))) || matches!(self.global(owner), Some(Global::Const(id)) if self.const_type(id) == Some(Type::Image)))
+                    || images::is_decl_form(recv).is_some()
+            }
+            _ => false,
+        }
+    }
+
     /// Checks an expression. In `Value` mode the result may still be of
     /// type `Void`; use [`Checker::value`] where a value is required.
     /// `expected` is the type the result will be converted to, when the
@@ -127,7 +154,22 @@ impl Checker<'_> {
         mode: Mode,
         expected: Option<&Type>,
     ) -> Option<tir::Expr> {
-        if self.cx.const_use().is_some() && !constant_form(e) {
+        if self.cx.const_use().is_some() && !self.constant_form(e) {
+            if let ast::ExprKind::Index { recv, .. } = &e.kind
+                && let ast::ExprKind::Const(name) = &recv.kind
+                && let Some(Global::Const(id)) = self.global(name)
+                && matches!(self.const_type(id), Some(Type::List(elem)) if matches!(*elem, Type::Image))
+            {
+                if !self.cx.const_reported {
+                    self.cx.const_reported = true;
+                    self.err_label(
+                        "not a constant expression",
+                        e.span,
+                        "name the frame itself: `WALK[4]`",
+                    );
+                }
+                return None;
+            }
             let is_function = |name: &str| {
                 matches!(self.fn_names.get(name), Some((FnSym::Func(_), _)))
                     || BUILTIN_FUNCTIONS.contains(&name)
@@ -145,6 +187,10 @@ impl Checker<'_> {
                 _ => None,
             };
             self.not_constant_because(e.span, offender);
+            return None;
+        }
+        if let Some(kind) = images::is_decl_form(e) {
+            self.report_misplaced_decl(e, kind, None, false);
             return None;
         }
         let span = e.span;
@@ -677,6 +723,10 @@ impl Checker<'_> {
                             "draw with its members, like `Draw.rect(x, y, width, height, color)`"
                                 .to_string()
                         }
+                        "Sheet" => {
+                            "declare a sheet at the top level with `WALK = Sheet(path, cell_width, cell_height)`"
+                                .to_string()
+                        }
                         _ => "a type is not a value".to_string(),
                     };
                     self.err_label(format!("`{name}` is not a value"), span, label);
@@ -713,6 +763,10 @@ impl Checker<'_> {
                 format!("`{name}` is a tag and has no value"),
                 "a tag can be attached, removed, tested with `has?` and used to filter queries"
                     .to_string(),
+            ),
+            Global::Sheet(_) => (
+                format!("`{name}` is a sheet, not a value"),
+                format!("hold a frame, `{name}[i]`, which is an `Image`, or the frame's number"),
             ),
             _ => (
                 format!("resource `{name}` is not a value"),
@@ -1023,6 +1077,9 @@ impl Checker<'_> {
     }
 
     fn construct(&mut self, name: &ast::Ident, args: &[ast::Arg], span: Span) -> Option<tir::Expr> {
+        if name.name == "Image" && args.is_empty() {
+            return Some(mk(ExprKind::ImageEmpty, Type::Image, span));
+        }
         let record = match self.global(&name.name) {
             Some(Global::Record(record)) => record,
             other => {
@@ -1207,6 +1264,12 @@ impl Checker<'_> {
                     .map(|variant| format!("write a variant, like `{n}::{variant}`")),
             ),
             Some(Global::Const(_)) => (format!("`{n}` is a constant, not a type"), None),
+            Some(Global::Sheet(_)) => (
+                format!("`{n}` is a sheet, not a type"),
+                Some(format!(
+                    "hold a frame, `{n}[i]`, which is an `Image`, or the frame's number"
+                )),
+            ),
             Some(Global::Record(_)) => return,
             None if BUILTIN_NAMES.contains(&n.as_str()) => (
                 format!("`{n}` is built in and has no constructor"),

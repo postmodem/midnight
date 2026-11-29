@@ -9,8 +9,8 @@
 true
 228
 [200, 0, 255]
-Image(pixels: [], deltas: [-300, 300])
-Image(pixels: [9, 250], deltas: [-32768, 300, 32767])
+Canvas(pixels: [], deltas: [-300, 300])
+Canvas(pixels: [9, 250], deltas: [-32768, 300, 32767])
 -32769
 [9, 250]
 [10, 250]

@@ -409,7 +409,11 @@ impl<'p> Scan<'_, 'p> {
             | ExprKind::Str(_)
             | ExprKind::EnumVariant(_)
             | ExprKind::EntityNone
+            | ExprKind::ImageEmpty
+            | ExprKind::ImageDecl(_)
+            | ExprKind::SheetFrame { .. }
             | ExprKind::WorldCount(None) => {}
+            ExprKind::SheetIndex { index, .. } => self.expr(index, depth),
             ExprKind::Read(place) => {
                 self.read(place);
                 self.operands(place, depth);
@@ -642,7 +646,11 @@ fn builtin_weight(op: Builtin) -> u64 {
         | Builtin::ListLength
         | Builtin::ListEmpty
         | Builtin::ListFirst
-        | Builtin::ListLast => 1,
+        | Builtin::ListLast
+        | Builtin::ImageWidth
+        | Builtin::ImageHeight
+        | Builtin::ImageFlipX
+        | Builtin::ImageFlipY => 1,
         _ => 8,
     }
 }
@@ -788,7 +796,11 @@ impl Weigher<'_> {
             | ExprKind::Bool(_)
             | ExprKind::Str(_)
             | ExprKind::EnumVariant(_)
-            | ExprKind::EntityNone => Poly::default(),
+            | ExprKind::EntityNone
+            | ExprKind::ImageEmpty
+            | ExprKind::ImageDecl(_) => Poly::default(),
+            ExprKind::SheetFrame { .. } => Poly::constant(1),
+            ExprKind::SheetIndex { index, .. } => self.expr(index, locals).plus(1),
             ExprKind::Read(place) => self.place(place, locals).plus(load_weight(place)),
             ExprKind::Field { base, .. } => self.expr(base, locals).plus(1),
             ExprKind::Index { base, index } => {

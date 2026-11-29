@@ -1,7 +1,10 @@
 //! The reference renderer: the pixels a list of draws must give, by "Which
-//! pixels a shape covers" and "Color" in the reference, in 32-bit
-//! arithmetic. It states the rules apart from the runtime's shaders, so
-//! that each is a check on the other.
+//! pixels a shape covers", "Which pixels an image covers", "The color of a
+//! texel" and "Color" in the reference, in 32-bit arithmetic. It states the
+//! rules apart from the runtime's shaders, so that each is a check on the
+//! other.
+
+use std::collections::HashMap;
 
 /// The shape of a draw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,6 +14,7 @@ pub enum Shape {
     Line,
     Triangle,
     Text,
+    Image,
 }
 
 impl Shape {
@@ -21,20 +25,46 @@ impl Shape {
             "line" => (Shape::Line, 5),
             "triangle" => (Shape::Triangle, 6),
             "text" => (Shape::Text, 3),
+            "image" => (Shape::Image, 3),
             _ => return None,
         })
     }
 }
 
+/// A declared image or frame of a sheet and its mirrors, as `draws` writes
+/// it. `None` on a `Draw` of `Shape::Image` is the empty image `Image()`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImageRef {
+    pub name: String,
+    pub frame: Option<u32>,
+    pub flip_x: bool,
+    pub flip_y: bool,
+}
+
+/// The texels and sheet layout of one declared image or sheet, as the
+/// reference renderer draws it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImageAsset {
+    pub width: u32,
+    pub height: u32,
+    pub cell_width: u32,
+    pub cell_height: u32,
+    pub columns: u32,
+    pub frames: u32,
+    pub rgba: Vec<u8>,
+}
+
 /// One draw: its shape, its numbers in the order of the statement's
-/// arguments (unused ones zero; for text `x`, `y` and `size`), its color,
-/// and the text of a draw of text.
+/// arguments (unused ones zero; for text `x`, `y` and `size`; for an image
+/// `x`, `y` and `scale`), its color, the text of a draw of text, and the
+/// image of a draw of an image (`None` for other shapes and for `Image()`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Draw {
     pub shape: Shape,
     pub n: [f32; 6],
     pub color: [u8; 4],
     pub text: String,
+    pub image: Option<ImageRef>,
 }
 
 /// A frame as `draws` lists it: the window's size in points, its
@@ -153,6 +183,44 @@ pub fn parse(answer: &str) -> Result<Frame, String> {
     frame.ok_or_else(|| "an empty answer".to_string())
 }
 
+/// An image argument of `Draw.image`: `Image()` gives `Some(None)`, and a
+/// declared image or sheet frame with optional `.flip_x` and `.flip_y` (in
+/// that order) gives `Some(Some(ImageRef))`.
+fn parse_image_ref(text: &str) -> Option<Option<ImageRef>> {
+    if text == "Image()" {
+        return Some(None);
+    }
+    let (rest, flip_y) = match text.strip_suffix(".flip_y") {
+        Some(rest) => (rest, true),
+        None => (text, false),
+    };
+    let (rest, flip_x) = match rest.strip_suffix(".flip_x") {
+        Some(rest) => (rest, true),
+        None => (rest, false),
+    };
+    let (name, frame) = if let Some(without_close) = rest.strip_suffix(']') {
+        let (name, digits) = without_close.split_once('[')?;
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        (name, Some(digits.parse::<u32>().ok()?))
+    } else {
+        (rest, None)
+    };
+    let first = *name.as_bytes().first()?;
+    if !(first.is_ascii_alphabetic() || first == b'_')
+        || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    {
+        return None;
+    }
+    Some(Some(ImageRef {
+        name: name.to_string(),
+        frame,
+        flip_x,
+        flip_y,
+    }))
+}
+
 /// Reads one line of a `draws` answer that gives a draw.
 fn parse_draw(line: &str) -> Result<Draw, String> {
     let draw = (|| {
@@ -162,11 +230,16 @@ fn parse_draw(line: &str) -> Result<Draw, String> {
         let mut n = [0.0f32; 6];
         let mut rest = rest;
         let mut text = String::new();
+        let mut image = None;
         for (k, number) in n.iter_mut().take(count).enumerate() {
             if shape == Shape::Text && k == 2 {
                 let (string, after) = quoted(rest)?;
                 text = string;
                 rest = after.strip_prefix(", ")?;
+            } else if shape == Shape::Image && k == 2 {
+                let (arg, after) = rest.split_once(", ")?;
+                image = parse_image_ref(arg)?;
+                rest = after;
             }
             let (digits, after) = rest.split_once(", ")?;
             *number = digits.parse().ok()?;
@@ -178,6 +251,7 @@ fn parse_draw(line: &str) -> Result<Draw, String> {
             n,
             color,
             text,
+            image,
         })
     })();
     draw.ok_or_else(|| format!("not a draw: {line}"))
@@ -417,6 +491,7 @@ pub fn covers(draw: &Draw, px: f32, py: f32) -> bool {
             let c = (px, py);
             edge(p1, p2, c) && edge(p2, p3, c) && edge(p3, p1, c)
         }
+        Shape::Image => false,
     }
 }
 
@@ -434,6 +509,47 @@ pub struct Picture {
 pub fn over(a: u8, color: u8, under: u8) -> u8 {
     let (a, c, d) = (u32::from(a), u32::from(color), u32::from(under));
     ((a * c + (255 - a) * d + 127) / 255) as u8
+}
+
+/// Multiplies a texel `texel` by a draw's `color`, each of the four bytes
+/// on its own, rounded to the nearest.
+pub fn tint(texel: [u8; 4], color: [u8; 4]) -> [u8; 4] {
+    let channel = |t: u8, k: u8| ((u32::from(t) * u32::from(k) + 127) / 255) as u8;
+    [
+        channel(texel[0], color[0]),
+        channel(texel[1], color[1]),
+        channel(texel[2], color[2]),
+        channel(texel[3], color[3]),
+    ]
+}
+
+/// The bound before column or row `i` of an image drawn at `origin` with
+/// texel size `scale`, in 32-bit arithmetic.
+fn texel_bound(origin: f32, i: u32, scale: f32) -> f32 {
+    origin + (i as f32) * scale
+}
+
+/// The column or row in `0..count` whose interval `[bound(i), bound(i + 1))`
+/// holds `p`, or `None` when `p` lies outside `[bound(0), bound(count))`.
+fn texel_index(origin: f32, count: u32, scale: f32, p: f32) -> Option<u32> {
+    if count == 0 {
+        return None;
+    }
+    let first = texel_bound(origin, 0, scale);
+    let last = texel_bound(origin, count, scale);
+    if !(first <= p && p < last) {
+        return None;
+    }
+    let (mut lo, mut hi) = (0u32, count);
+    while lo + 1 < hi {
+        let mid = lo + (hi - lo) / 2;
+        if texel_bound(origin, mid, scale) <= p {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    (texel_bound(origin, lo, scale) <= p && p < texel_bound(origin, lo + 1, scale)).then_some(lo)
 }
 
 /// An upright rectangle in points, `(x0, x1)` and `(y0, y1)`, that holds
@@ -454,6 +570,7 @@ fn bounds(draw: &Draw) -> ((f32, f32), (f32, f32)) {
             span(&[n[1], n[3], n[5]], 0.0),
         ),
         Shape::Text => unreachable!("text is rendered by its cells"),
+        Shape::Image => unreachable!("images are rendered from their assets"),
     }
 }
 
@@ -472,17 +589,116 @@ fn pixel_span(low: f32, high: f32, step: f32, count: u32) -> std::ops::Range<u32
     first as u32..last.max(first) as u32
 }
 
+/// Draws one `Draw.image` statement onto `picture`.
+fn render_image(
+    draw: &Draw,
+    images: &HashMap<String, ImageAsset>,
+    step: (f32, f32),
+    picture: &mut Picture,
+) {
+    let [x, y, scale, ..] = draw.n;
+    if x.is_nan() || y.is_nan() || scale.is_nan() || scale <= 0.0 {
+        return;
+    }
+    let Some(image) = &draw.image else {
+        return;
+    };
+    let Some(asset) = images.get(&image.name) else {
+        return;
+    };
+    let (w, h) = (asset.cell_width, asset.cell_height);
+    if w == 0 || h == 0 || asset.columns == 0 || asset.frames == 0 {
+        return;
+    }
+    let f = image.frame.unwrap_or(0);
+    if f >= asset.frames {
+        return;
+    }
+    let ox = (f % asset.columns) * w;
+    let oy = (f / asset.columns) * h;
+    if ox.saturating_add(w) > asset.width || oy.saturating_add(h) > asset.height {
+        return;
+    }
+    let (step_x, step_y) = step;
+    let columns = pixel_span(
+        texel_bound(x, 0, scale),
+        texel_bound(x, w, scale),
+        step_x,
+        picture.width,
+    );
+    let rows = pixel_span(
+        texel_bound(y, 0, scale),
+        texel_bound(y, h, scale),
+        step_y,
+        picture.height,
+    );
+    for j in rows {
+        let py = (j as f32 + 0.5) * step_y;
+        let Some(r) = texel_index(y, h, scale, py) else {
+            continue;
+        };
+        let tr = if image.flip_y { h - 1 - r } else { r };
+        let row_offset = (oy + tr) as usize * asset.width as usize;
+        for i in columns.clone() {
+            let px = (i as f32 + 0.5) * step_x;
+            let Some(c) = texel_index(x, w, scale, px) else {
+                continue;
+            };
+            let tc = if image.flip_x { w - 1 - c } else { c };
+            let texel_at = (row_offset + (ox + tc) as usize) * 4;
+            let Some(t) = asset.rgba.get(texel_at..texel_at + 4) else {
+                continue;
+            };
+            let m = tint([t[0], t[1], t[2], t[3]], draw.color);
+            if m[3] == 0 {
+                continue;
+            }
+            let at = j as usize * picture.width as usize + i as usize;
+            let pixel = &mut picture.rgba[at * 4..at * 4 + 4];
+            if m[3] == 255 {
+                pixel[..3].copy_from_slice(&m[..3]);
+                pixel[3] = 255;
+                picture.layers[at] = 0;
+            } else {
+                for (byte, color) in pixel.iter_mut().zip(m).take(3) {
+                    *byte = over(m[3], color, *byte);
+                }
+                picture.layers[at] += 1;
+            }
+        }
+    }
+}
+
 /// Renders `frame` at `pixel_width` by `pixel_height` pixels.
 pub fn render(frame: &Frame, pixel_width: u32, pixel_height: u32) -> Picture {
+    render_with_images(frame, pixel_width, pixel_height, &HashMap::new())
+}
+
+/// Renders `frame` at `pixel_width` by `pixel_height` pixels, reading texels
+/// for `Draw.image` from `images`.
+pub fn render_with_images(
+    frame: &Frame,
+    pixel_width: u32,
+    pixel_height: u32,
+    images: &HashMap<String, ImageAsset>,
+) -> Picture {
     let count = pixel_width as usize * pixel_height as usize;
     let [r, g, b, _] = frame.background;
-    let mut rgba = [r, g, b, 255].repeat(count);
-    let mut layers = vec![0u32; count];
+    let mut picture = Picture {
+        width: pixel_width,
+        height: pixel_height,
+        rgba: [r, g, b, 255].repeat(count),
+        layers: vec![0u32; count],
+    };
     let step_x = frame.width as f32 / pixel_width as f32;
     let step_y = frame.height as f32 / pixel_height as f32;
     for draw in &frame.draws {
         let a = draw.color[3];
         if a == 0 {
+            continue;
+        }
+        if draw.shape == Shape::Image {
+            render_image(draw, images, (step_x, step_y), &mut picture);
             continue;
         }
         // A draw of text is the cells of its characters, which never
@@ -510,26 +726,21 @@ pub fn render(frame: &Frame, pixel_width: u32, pixel_height: u32) -> Picture {
                         continue;
                     }
                     let at = j as usize * pixel_width as usize + i as usize;
-                    let pixel = &mut rgba[at * 4..at * 4 + 4];
+                    let pixel = &mut picture.rgba[at * 4..at * 4 + 4];
                     if a == 255 {
                         pixel[..3].copy_from_slice(&draw.color[..3]);
-                        layers[at] = 0;
+                        picture.layers[at] = 0;
                     } else {
                         for (byte, color) in pixel.iter_mut().zip(draw.color).take(3) {
                             *byte = over(a, color, *byte);
                         }
-                        layers[at] += 1;
+                        picture.layers[at] += 1;
                     }
                 }
             }
         }
     }
-    Picture {
-        width: pixel_width,
-        height: pixel_height,
-        rgba,
-        layers,
-    }
+    picture
 }
 
 /// Whether `rgba`, a frame from a device, agrees with `picture`: every
@@ -582,6 +793,7 @@ mod tests {
             n,
             color: WHITE,
             text: String::new(),
+            image: None,
         }
     }
 
@@ -1208,6 +1420,787 @@ mod tests {
         });
         assert!(frame.draws[1].n[0].is_nan() && frame.draws[1].text.is_empty());
         assert!(parse("draws: 1 tick, 2x2, 1 draw\n  Window.background = Color(0, 0, 0, 255)\n  Draw.text(1.0, 1.0, \"open, 2.0, Color(0, 0, 0, 255))\n").is_err());
+    }
+
+    fn image_draw(x: f32, y: f32, image: Option<ImageRef>, scale: f32, color: [u8; 4]) -> Draw {
+        Draw {
+            color,
+            image,
+            ..draw(Shape::Image, &[x, y, scale])
+        }
+    }
+
+    fn image_ref(name: &str, frame: Option<u32>, flip_x: bool, flip_y: bool) -> ImageRef {
+        ImageRef {
+            name: name.to_string(),
+            frame,
+            flip_x,
+            flip_y,
+        }
+    }
+
+    fn single_asset(width: u32, height: u32, rgba: Vec<u8>) -> ImageAsset {
+        ImageAsset {
+            width,
+            height,
+            cell_width: width,
+            cell_height: height,
+            columns: 1,
+            frames: 1,
+            rgba,
+        }
+    }
+
+    /// Unique non-black opaque RGBA color encoding `(c, r)` for a texel grid
+    /// of up to 255 columns and 255 rows.
+    fn unique_texel(c: u32, r: u32) -> [u8; 4] {
+        [
+            (c as u8).wrapping_add(1),
+            (r as u8).wrapping_add(1),
+            200,
+            255,
+        ]
+    }
+
+    fn unique_image(width: u32, height: u32) -> ImageAsset {
+        let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+        for r in 0..height {
+            for c in 0..width {
+                rgba.extend_from_slice(&unique_texel(c, r));
+            }
+        }
+        single_asset(width, height, rgba)
+    }
+
+    /// Brute-force lookup of all texel indices `i in 0..count` with
+    /// `bound(i) <= p < bound(i + 1)`.
+    fn brute_indices(origin: f32, count: u32, scale: f32, p: f32) -> Vec<u32> {
+        (0..count)
+            .filter(|&i| {
+                texel_bound(origin, i, scale) <= p && p < texel_bound(origin, i + 1, scale)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn image_is_read() {
+        let frame = parse(
+            "draws: 1 tick, 320x200, 7 draws\n  Window.background = Color(0, 0, 0, 255)\n  \
+             Draw.image(10.0, 20.0, Image(), 1.0, Color(255, 255, 255, 255))\n  \
+             Draw.image(1.0, 2.0, HERO, 3.0, Color(10, 20, 30, 40))\n  \
+             Draw.image(40.0, 52.5, MOTH[2], 2.0, Color(255, 255, 255, 255))\n  \
+             Draw.image(40.0, 52.5, MOTH[2].flip_x, 2.0, Color(255, 255, 255, 255))\n  \
+             Draw.image(0.0, 0.0, HERO.flip_y, 1.0, Color(255, 255, 255, 255))\n  \
+             Draw.image(0.0, 0.0, MOTH[0].flip_x.flip_y, 0.5, Color(255, 255, 255, 255))\n  \
+             Draw.image(NaN, -0.0, HERO_2, -1.0, Color(0, 0, 0, 0))\n",
+        )
+        .unwrap();
+        assert_eq!(frame.draws[0], image_draw(10.0, 20.0, None, 1.0, WHITE));
+        assert_eq!(
+            frame.draws[1],
+            image_draw(
+                1.0,
+                2.0,
+                Some(image_ref("HERO", None, false, false)),
+                3.0,
+                [10, 20, 30, 40]
+            )
+        );
+        assert_eq!(
+            frame.draws[2],
+            image_draw(
+                40.0,
+                52.5,
+                Some(image_ref("MOTH", Some(2), false, false)),
+                2.0,
+                WHITE
+            )
+        );
+        assert_eq!(
+            frame.draws[3],
+            image_draw(
+                40.0,
+                52.5,
+                Some(image_ref("MOTH", Some(2), true, false)),
+                2.0,
+                WHITE
+            )
+        );
+        assert_eq!(
+            frame.draws[4],
+            image_draw(
+                0.0,
+                0.0,
+                Some(image_ref("HERO", None, false, true)),
+                1.0,
+                WHITE
+            )
+        );
+        assert_eq!(
+            frame.draws[5],
+            image_draw(
+                0.0,
+                0.0,
+                Some(image_ref("MOTH", Some(0), true, true)),
+                0.5,
+                WHITE
+            )
+        );
+        let special = &frame.draws[6];
+        assert!(special.n[0].is_nan());
+        assert!(special.n[1] == 0.0 && special.n[1].is_sign_negative());
+        assert_eq!(special.n[2], -1.0);
+        assert_eq!(special.image, Some(image_ref("HERO_2", None, false, false)));
+
+        for bad in [
+            "HERO.flip_y.flip_x",
+            "HERO.flip_x.flip_x",
+            "HERO.flip_y.flip_y",
+            "Image().flip_x",
+            "MOTH[]",
+            "MOTH[-1]",
+            "MOTH[1][2]",
+            "123",
+            "",
+        ] {
+            let answer = format!(
+                "draws: 1 tick, 2x2, 1 draw\n  Window.background = Color(0, 0, 0, 255)\n  \
+                 Draw.image(1.0, 1.0, {bad}, 1.0, Color(255, 255, 255, 255))\n"
+            );
+            assert!(parse(&answer).is_err(), "expected error for {bad:?}");
+        }
+    }
+
+    #[test]
+    fn texels_and_rows_share_their_bounds() {
+        let asset = unique_image(4, 3);
+        let mut images = HashMap::new();
+        images.insert("IMG".to_string(), asset);
+        for (x, y) in TEXT_PLACES {
+            for scale in [1.0f32, 2.0, 0.3, 1.3, 1.7, 0.75, 13.000_001] {
+                for c in 0..4 {
+                    assert!(texel_bound(x, c, scale) <= texel_bound(x, c + 1, scale));
+                }
+                for r in 0..3 {
+                    assert!(texel_bound(y, r, scale) <= texel_bound(y, r + 1, scale));
+                }
+                for pixels in SCALES.into_iter().chain([(333, 211)]) {
+                    let frame = Frame {
+                        width: 320,
+                        height: 200,
+                        background: [0, 0, 0, 255],
+                        draws: vec![image_draw(
+                            x,
+                            y,
+                            Some(image_ref("IMG", None, false, false)),
+                            scale,
+                            WHITE,
+                        )],
+                    };
+                    let picture = render_with_images(&frame, pixels.0, pixels.1, &images);
+                    let (step_x, step_y) = (320.0 / pixels.0 as f32, 200.0 / pixels.1 as f32);
+                    let (x0, x1) = (texel_bound(x, 0, scale), texel_bound(x, 4, scale));
+                    let (y0, y1) = (texel_bound(y, 0, scale), texel_bound(y, 3, scale));
+                    for j in pixel_span(y0, y1, step_y, pixels.1) {
+                        let py = (j as f32 + 0.5) * step_y;
+                        let rs = brute_indices(y, 3, scale, py);
+                        assert_eq!(rs.len(), usize::from(y0 <= py && py < y1));
+                        for i in pixel_span(x0, x1, step_x, pixels.0) {
+                            let px = (i as f32 + 0.5) * step_x;
+                            let cs = brute_indices(x, 4, scale, px);
+                            assert_eq!(cs.len(), usize::from(x0 <= px && px < x1));
+                            let at = (j * pixels.0 + i) as usize * 4;
+                            let want = match (cs.first(), rs.first()) {
+                                (Some(&c), Some(&r)) => unique_texel(c, r),
+                                _ => [0, 0, 0, 255],
+                            };
+                            assert_eq!(
+                                &picture.rgba[at..at + 4],
+                                &want,
+                                "{x} {y} {scale} {pixels:?} pixel ({i}, {j})"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn image_scale_of_one_puts_each_texel_on_a_pixel() {
+        let mut images = HashMap::new();
+        images.insert("HERO".to_string(), unique_image(16, 16));
+        let frame = Frame {
+            width: 64,
+            height: 64,
+            background: [0, 0, 0, 255],
+            draws: vec![image_draw(
+                10.0,
+                20.0,
+                Some(image_ref("HERO", None, false, false)),
+                1.0,
+                WHITE,
+            )],
+        };
+        let picture = render_with_images(&frame, 64, 64, &images);
+        for j in 0..64u32 {
+            for i in 0..64u32 {
+                let at = (j * 64 + i) as usize * 4;
+                let want = if (10..26).contains(&i) && (20..36).contains(&j) {
+                    unique_texel(i - 10, j - 20)
+                } else {
+                    [0, 0, 0, 255]
+                };
+                assert_eq!(&picture.rgba[at..at + 4], &want, "pixel ({i}, {j})");
+            }
+        }
+
+        // At scale 2, and at scale 1 on a window scale of 2, each texel is 2x2 pixels.
+        let frame_two = Frame {
+            width: 64,
+            height: 64,
+            background: [0, 0, 0, 255],
+            draws: vec![image_draw(
+                10.0,
+                20.0,
+                Some(image_ref("HERO", None, false, false)),
+                2.0,
+                WHITE,
+            )],
+        };
+        let pic_two = render_with_images(&frame_two, 64, 64, &images);
+        let pic_hidpi = render_with_images(&frame, 128, 128, &images);
+        for j in 0..64u32 {
+            for i in 0..64u32 {
+                let at = (j * 64 + i) as usize * 4;
+                let want = if (10..42).contains(&i) && (20..52).contains(&j) {
+                    unique_texel((i - 10) / 2, (j - 20) / 2)
+                } else {
+                    [0, 0, 0, 255]
+                };
+                assert_eq!(&pic_two.rgba[at..at + 4], &want, "scale 2 ({i}, {j})");
+            }
+        }
+        for j in 0..128u32 {
+            for i in 0..128u32 {
+                let at = (j * 128 + i) as usize * 4;
+                let want = if (20..52).contains(&i) && (40..72).contains(&j) {
+                    unique_texel((i - 20) / 2, (j - 40) / 2)
+                } else {
+                    [0, 0, 0, 255]
+                };
+                assert_eq!(&pic_hidpi.rgba[at..at + 4], &want, "hidpi ({i}, {j})");
+            }
+        }
+    }
+
+    #[test]
+    fn image_scales_that_make_bounds_inexact() {
+        let mut images = HashMap::new();
+        images.insert("IMG".to_string(), unique_image(8, 6));
+        let scales = [0.3f32, 1.3, 1.7, 1.0 / 3.0, 0.7, 13.000_001];
+        for scale in scales {
+            for (x, y) in TEXT_PLACES {
+                for pixels in SCALES.into_iter().chain([(333, 211)]) {
+                    let frame = Frame {
+                        width: 320,
+                        height: 200,
+                        background: [0, 0, 0, 255],
+                        draws: vec![image_draw(
+                            x,
+                            y,
+                            Some(image_ref("IMG", None, false, false)),
+                            scale,
+                            WHITE,
+                        )],
+                    };
+                    let picture = render_with_images(&frame, pixels.0, pixels.1, &images);
+                    let (step_x, step_y) = (320.0 / pixels.0 as f32, 200.0 / pixels.1 as f32);
+                    for j in 0..pixels.1 {
+                        let py = (j as f32 + 0.5) * step_y;
+                        let rs = brute_indices(y, 6, scale, py);
+                        assert!(rs.len() <= 1);
+                        for i in 0..pixels.0 {
+                            let px = (i as f32 + 0.5) * step_x;
+                            let cs = brute_indices(x, 8, scale, px);
+                            assert!(cs.len() <= 1);
+                            let at = (j * pixels.0 + i) as usize * 4;
+                            let want = match (cs.first(), rs.first()) {
+                                (Some(&c), Some(&r)) => unique_texel(c, r),
+                                _ => [0, 0, 0, 255],
+                            };
+                            assert_eq!(
+                                &picture.rgba[at..at + 4],
+                                &want,
+                                "{scale} {x} {y} {pixels:?} ({i}, {j})"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        // Bounds come from the image's corner (`x + c * u`), not repeated sums.
+        let mut stepped = 0.1f32;
+        for _ in 0..10 {
+            stepped += 0.3f32;
+        }
+        assert_ne!(texel_bound(0.1, 10, 0.3), stepped);
+    }
+
+    #[test]
+    fn image_whose_bounds_repeat() {
+        // 8192 texels wide at scale 0.00005 near x = 8000.3: adjacent bounds
+        // collapse to the same 32-bit float and cover nothing.
+        let width = 8192u32;
+        let encode = |c: u32| [(c & 0xff) as u8, ((c >> 8) & 0xff) as u8, 255, 255];
+        let mut rgba = Vec::with_capacity((width * 4) as usize);
+        for c in 0..width {
+            rgba.extend_from_slice(&encode(c));
+        }
+        let mut images = HashMap::new();
+        images.insert("WIDE".to_string(), single_asset(width, 1, rgba));
+
+        let (x, y, scale) = (8000.3f32, 0.49998f32, 0.00005f32);
+        assert!(texel_bound(y, 0, scale) <= 0.5 && 0.5 < texel_bound(y, 1, scale));
+        let repeated = (0..width)
+            .filter(|&c| texel_bound(x, c, scale) == texel_bound(x, c + 1, scale))
+            .count();
+        assert!(repeated > 7000, "expected repeating bounds, got {repeated}");
+
+        for pixel_width in [8002u32, 80020] {
+            let frame = Frame {
+                width: 8002,
+                height: 1,
+                background: [0, 0, 0, 255],
+                draws: vec![image_draw(
+                    x,
+                    y,
+                    Some(image_ref("WIDE", None, false, false)),
+                    scale,
+                    WHITE,
+                )],
+            };
+            let picture = render_with_images(&frame, pixel_width, 1, &images);
+            let step_x = 8002.0 / pixel_width as f32;
+            let mut covered_count = 0usize;
+            for i in pixel_span(
+                texel_bound(x, 0, scale) - 1.0,
+                texel_bound(x, width, scale) + 1.0,
+                step_x,
+                pixel_width,
+            ) {
+                let px = (i as f32 + 0.5) * step_x;
+                let matches = brute_indices(x, width, scale, px);
+                assert!(matches.len() <= 1);
+                let want = match matches.first() {
+                    Some(&c) => {
+                        covered_count += 1;
+                        encode(c)
+                    }
+                    None => [0, 0, 0, 255],
+                };
+                let at = i as usize * 4;
+                assert_eq!(&picture.rgba[at..at + 4], &want, "px={px}");
+            }
+            assert!(covered_count > 0);
+        }
+
+        // Large negative origin with scale 128 crossing the frame around 0..320.
+        let (neg_x, big_scale) = (-1_000_000.0f32, 128.0f32);
+        for pixel_width in [320u32, 480] {
+            let frame = Frame {
+                width: 320,
+                height: 2,
+                background: [0, 0, 0, 255],
+                draws: vec![image_draw(
+                    neg_x,
+                    0.0,
+                    Some(image_ref("WIDE", None, false, false)),
+                    big_scale,
+                    WHITE,
+                )],
+            };
+            let picture = render_with_images(&frame, pixel_width, 2, &images);
+            let step_x = 320.0 / pixel_width as f32;
+            for i in 0..pixel_width {
+                let px = (i as f32 + 0.5) * step_x;
+                let matches = brute_indices(neg_x, width, big_scale, px);
+                assert_eq!(matches.len(), 1);
+                let want = encode(matches[0]);
+                assert_eq!(&picture.rgba[i as usize * 4..i as usize * 4 + 4], &want);
+            }
+        }
+
+        // Direct check of texel_index on long repeating runs at x = 1_000_000.
+        let (far_x, small_scale) = (1_000_000.0f32, 0.01f32);
+        let mut distinct = 0usize;
+        for c in 0..width {
+            let lo = texel_bound(far_x, c, small_scale);
+            let hi = texel_bound(far_x, c + 1, small_scale);
+            if lo < hi {
+                distinct += 1;
+                assert_eq!(texel_index(far_x, width, small_scale, lo), Some(c));
+                let mid = lo + (hi - lo) * 0.5;
+                if lo <= mid && mid < hi {
+                    assert_eq!(texel_index(far_x, width, small_scale, mid), Some(c));
+                }
+            }
+        }
+        assert!(distinct > 100 && distinct < width as usize / 2);
+    }
+
+    #[test]
+    fn image_mirrors_do_not_move_the_rectangle() {
+        let (w, h) = (5u32, 3u32);
+        let mut images = HashMap::new();
+        images.insert("ASYM".to_string(), unique_image(w, h));
+
+        for (size, pixels, x, y, scale) in [
+            ((64u32, 64u32), (64u32, 64u32), 10.0f32, 20.0f32, 1.0f32),
+            ((320, 200), (480, 300), 10.3, 20.7, 1.7),
+        ] {
+            let (step_x, step_y) = (
+                size.0 as f32 / pixels.0 as f32,
+                size.1 as f32 / pixels.1 as f32,
+            );
+            let mut covered_sets = Vec::new();
+            for (flip_x, flip_y) in [(false, false), (true, false), (false, true), (true, true)] {
+                let frame = Frame {
+                    width: size.0,
+                    height: size.1,
+                    background: [0, 0, 0, 255],
+                    draws: vec![image_draw(
+                        x,
+                        y,
+                        Some(image_ref("ASYM", None, flip_x, flip_y)),
+                        scale,
+                        WHITE,
+                    )],
+                };
+                let picture = render_with_images(&frame, pixels.0, pixels.1, &images);
+                let mut covered_pixels = Vec::new();
+                for j in 0..pixels.1 {
+                    let py = (j as f32 + 0.5) * step_y;
+                    let r = texel_index(y, h, scale, py);
+                    for i in 0..pixels.0 {
+                        let px = (i as f32 + 0.5) * step_x;
+                        let c = texel_index(x, w, scale, px);
+                        let at = (j * pixels.0 + i) as usize * 4;
+                        let got = &picture.rgba[at..at + 4];
+                        match (c, r) {
+                            (Some(c), Some(r)) => {
+                                covered_pixels.push((i, j));
+                                let tc = if flip_x { w - 1 - c } else { c };
+                                let tr = if flip_y { h - 1 - r } else { r };
+                                assert_eq!(
+                                    got,
+                                    &unique_texel(tc, tr),
+                                    "flip=({flip_x},{flip_y}) ({i},{j})"
+                                );
+                            }
+                            _ => assert_eq!(got, &[0, 0, 0, 255]),
+                        }
+                    }
+                }
+                assert!(!covered_pixels.is_empty());
+                covered_sets.push(covered_pixels);
+            }
+            for other in &covered_sets[1..] {
+                assert_eq!(&covered_sets[0], other);
+            }
+        }
+    }
+
+    #[test]
+    fn sheet_frame_in_last_column_and_last_row() {
+        let (cell_w, cell_h, columns, rows) = (5u32, 4u32, 4u32, 3u32);
+        let (sheet_w, sheet_h, frames) = (cell_w * columns, cell_h * rows, columns * rows);
+        let cell_color = |f: u32, tc: u32, tr: u32| -> [u8; 4] {
+            [
+                (f * 20 + 10) as u8,
+                (tc * 40 + 15) as u8,
+                (tr * 50 + 25) as u8,
+                255,
+            ]
+        };
+        let mut rgba = vec![0u8; (sheet_w * sheet_h * 4) as usize];
+        for f in 0..frames {
+            let ox = (f % columns) * cell_w;
+            let oy = (f / columns) * cell_h;
+            for tr in 0..cell_h {
+                for tc in 0..cell_w {
+                    let at = ((oy + tr) * sheet_w + (ox + tc)) as usize * 4;
+                    rgba[at..at + 4].copy_from_slice(&cell_color(f, tc, tr));
+                }
+            }
+        }
+        let mut images = HashMap::new();
+        images.insert(
+            "SHEET".to_string(),
+            ImageAsset {
+                width: sheet_w,
+                height: sheet_h,
+                cell_width: cell_w,
+                cell_height: cell_h,
+                columns,
+                frames,
+                rgba,
+            },
+        );
+
+        // Test first frame (0), middle frame (6), and last frame (11 = col 3, row 2),
+        // including mirroring on the last frame.
+        for (f, flip_x, flip_y) in [
+            (0u32, false, false),
+            (6, false, false),
+            (11, false, false),
+            (11, true, true),
+        ] {
+            let frame = Frame {
+                width: 16,
+                height: 16,
+                background: [0, 0, 0, 255],
+                draws: vec![image_draw(
+                    3.0,
+                    4.0,
+                    Some(image_ref("SHEET", Some(f), flip_x, flip_y)),
+                    1.0,
+                    WHITE,
+                )],
+            };
+            let picture = render_with_images(&frame, 16, 16, &images);
+            for j in 0..16u32 {
+                for i in 0..16u32 {
+                    let at = (j * 16 + i) as usize * 4;
+                    let want = if (3..3 + cell_w).contains(&i) && (4..4 + cell_h).contains(&j) {
+                        let c = i - 3;
+                        let r = j - 4;
+                        let tc = if flip_x { cell_w - 1 - c } else { c };
+                        let tr = if flip_y { cell_h - 1 - r } else { r };
+                        cell_color(f, tc, tr)
+                    } else {
+                        [0, 0, 0, 255]
+                    };
+                    assert_eq!(&picture.rgba[at..at + 4], &want, "frame {f} ({i},{j})");
+                }
+            }
+        }
+
+        // Frame index equal to frame count draws nothing.
+        let oob = Frame {
+            width: 16,
+            height: 16,
+            background: [0, 0, 0, 255],
+            draws: vec![image_draw(
+                0.0,
+                0.0,
+                Some(image_ref("SHEET", Some(frames), false, false)),
+                1.0,
+                WHITE,
+            )],
+        };
+        assert!(
+            render_with_images(&oob, 16, 16, &images)
+                .rgba
+                .chunks(4)
+                .all(|p| p == [0, 0, 0, 255])
+        );
+    }
+
+    #[test]
+    fn texel_alpha_under_color_alpha() {
+        for v in 0..=255u8 {
+            assert_eq!(tint([v, v, v, v], WHITE), [v, v, v, v]);
+        }
+
+        // Four texels: alpha 0, 128, 255, and 1 (to check non-zero product rounding to 0).
+        let texels = [
+            [200u8, 100, 50, 0],
+            [200, 100, 50, 128],
+            [200, 100, 50, 255],
+            [200, 100, 50, 1],
+        ];
+        let mut rgba = Vec::new();
+        for t in texels {
+            rgba.extend_from_slice(&t);
+        }
+        let mut images = HashMap::new();
+        images.insert("ALPHA".to_string(), single_asset(4, 1, rgba));
+
+        // Draw a translucent rect first so every pixel starts at layers = 1.
+        let bg = [40u8, 80, 120, 255];
+        let under_rect = [200u8, 150, 100, 100];
+        let base = [
+            over(100, 200, 40),
+            over(100, 150, 80),
+            over(100, 100, 120),
+            255,
+        ];
+
+        for ka in [0u8, 1, 128, 255] {
+            let color = [128, 255, 64, ka];
+            let frame = Frame {
+                width: 4,
+                height: 1,
+                background: bg,
+                draws: vec![
+                    Draw {
+                        color: under_rect,
+                        ..draw(Shape::Rect, &[0.0, 0.0, 4.0, 1.0])
+                    },
+                    image_draw(
+                        0.0,
+                        0.0,
+                        Some(image_ref("ALPHA", None, false, false)),
+                        1.0,
+                        color,
+                    ),
+                ],
+            };
+            let picture = render_with_images(&frame, 4, 1, &images);
+            for (i, t) in texels.iter().enumerate() {
+                let m = tint(*t, color);
+                let (want_rgb, want_layers) = if m[3] == 0 {
+                    (base, 1u32)
+                } else if m[3] == 255 {
+                    ([m[0], m[1], m[2], 255], 0u32)
+                } else {
+                    (
+                        [
+                            over(m[3], m[0], base[0]),
+                            over(m[3], m[1], base[1]),
+                            over(m[3], m[2], base[2]),
+                            255,
+                        ],
+                        2u32,
+                    )
+                };
+                assert_eq!(
+                    &picture.rgba[i * 4..i * 4 + 4],
+                    &want_rgb,
+                    "ta={} ka={ka}",
+                    t[3]
+                );
+                assert_eq!(picture.layers[i], want_layers, "ta={} ka={ka}", t[3]);
+            }
+        }
+    }
+
+    #[test]
+    fn images_that_cover_nothing() {
+        let mut images = HashMap::new();
+        images.insert("HERO".to_string(), unique_image(4, 4));
+        let hero = Some(image_ref("HERO", None, false, false));
+
+        for d in [
+            image_draw(0.0, 0.0, None, 1.0, WHITE),
+            image_draw(f32::NAN, 0.0, hero.clone(), 1.0, WHITE),
+            image_draw(0.0, f32::NAN, hero.clone(), 1.0, WHITE),
+            image_draw(0.0, 0.0, hero.clone(), f32::NAN, WHITE),
+            image_draw(0.0, 0.0, hero.clone(), 0.0, WHITE),
+            image_draw(0.0, 0.0, hero.clone(), -0.0, WHITE),
+            image_draw(0.0, 0.0, hero.clone(), -1.0, WHITE),
+            image_draw(0.0, 0.0, hero.clone(), f32::NEG_INFINITY, WHITE),
+            image_draw(
+                0.0,
+                0.0,
+                Some(image_ref("MISSING", None, false, false)),
+                1.0,
+                WHITE,
+            ),
+            image_draw(
+                0.0,
+                0.0,
+                Some(image_ref("HERO", Some(1), false, false)),
+                1.0,
+                WHITE,
+            ),
+        ] {
+            let frame = Frame {
+                width: 16,
+                height: 16,
+                background: [12, 34, 56, 255],
+                draws: vec![d.clone()],
+            };
+            let picture = render_with_images(&frame, 16, 16, &images);
+            assert!(
+                picture.rgba.chunks(4).all(|p| p == [12, 34, 56, 255]),
+                "{d:?}"
+            );
+            assert!(picture.layers.iter().all(|&l| l == 0), "{d:?}");
+        }
+
+        // Control: a valid draw of the same asset paints pixels.
+        let valid = Frame {
+            width: 16,
+            height: 16,
+            background: [12, 34, 56, 255],
+            draws: vec![image_draw(0.0, 0.0, hero, 1.0, WHITE)],
+        };
+        assert!(
+            render_with_images(&valid, 16, 16, &images)
+                .rgba
+                .chunks(4)
+                .any(|p| p != [12, 34, 56, 255])
+        );
+    }
+
+    #[test]
+    fn even_texels_at_each_named_scale() {
+        // Window widths named in the spec, scaled the way the runtime rounds
+        // `points * num / den` (halves rounded up).
+        let scaled_by = |points: u32, num: u32, den: u32| (points * num * 2 + den) / (den * 2);
+        let encode = |c: u32| [(c & 0xff) as u8, ((c >> 8) & 0xff) as u8, 255, 255];
+
+        let cases: &[(u32, &[(u32, u32)])] = &[
+            (1, &[(1, 1), (2, 1)]),
+            (2, &[(1, 1), (3, 2), (2, 1)]),
+            (4, &[(1, 1), (5, 4), (3, 2), (2, 1)]),
+        ];
+
+        for &window_width in &[320u32, 333, 401, 1280] {
+            for &(image_scale, window_scales) in cases {
+                let cols = window_width / image_scale;
+                let mut rgba = Vec::with_capacity((cols * 4) as usize);
+                for c in 0..cols {
+                    rgba.extend_from_slice(&encode(c));
+                }
+                let mut images = HashMap::new();
+                images.insert("STRIP".to_string(), single_asset(cols, 1, rgba));
+
+                for &(num, den) in window_scales {
+                    let pixel_width = scaled_by(window_width, num, den);
+                    let expected = image_scale * num / den;
+                    let frame = Frame {
+                        width: window_width,
+                        height: image_scale,
+                        background: [0, 0, 0, 255],
+                        draws: vec![image_draw(
+                            0.0,
+                            0.0,
+                            Some(image_ref("STRIP", None, false, false)),
+                            image_scale as f32,
+                            WHITE,
+                        )],
+                    };
+                    let picture = render_with_images(&frame, pixel_width, 1, &images);
+                    let mut counts = vec![0u32; cols as usize];
+                    for p in picture.rgba.chunks_exact(4) {
+                        if p[2] == 255 {
+                            let c = u32::from(p[0]) | (u32::from(p[1]) << 8);
+                            counts[c as usize] += 1;
+                        }
+                    }
+                    for (c, &got) in counts.iter().enumerate() {
+                        assert_eq!(
+                            got, expected,
+                            "window {window_width}pt ({pixel_width}px), image scale {image_scale}, \
+                             window scale {num}/{den}, column {c}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     impl Draw {

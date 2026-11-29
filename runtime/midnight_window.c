@@ -33,6 +33,19 @@
 #define FONT_COUNT(n) FONT_STRING(n)
 #endif
 
+#ifdef MN_IMAGES
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wc23-extensions"
+#endif
+static const uint8_t mn_image_bytes[] = {
+#embed "midnight_images.bin"
+};
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
+#endif
+
 static struct {
     /* The frame texture and the number of the frame it holds, when
      * `holds`. */
@@ -55,6 +68,11 @@ static struct {
      * of glyphs are made before they are sent. */
     WGPUBuffer font;
     MnDraw *glyphs;
+#endif
+#ifdef MN_IMAGES
+    /* The image texels and declaration table, bound in the shape pipeline. */
+    WGPUBuffer image_texels;
+    WGPUBuffer image_table;
 #endif
     /* Where the frame is copied to be read back, and its size in bytes. */
     WGPUBuffer readback;
@@ -94,6 +112,17 @@ static _Noreturn void window_fail(const char *format, ...) {
     mn_device_fail(true, format, args);
 }
 
+#ifdef MN_IMAGES
+static _Noreturn void gpu_fail(const char *format, ...)
+    __attribute__((format(printf, 1, 2)));
+
+static _Noreturn void gpu_fail(const char *format, ...) {
+    va_list args;
+    va_start(args, format);
+    mn_device_fail(false, format, args);
+}
+#endif
+
 static WGPUStringView view(const char *text) {
     return (WGPUStringView){text, WGPU_STRLEN};
 }
@@ -119,6 +148,20 @@ static const char *SHAPE_WGSL =
     "@group(0) @binding(0) var<uniform> u: U;\n"
 #ifdef MN_TEXT
     "@group(0) @binding(1) var<uniform> font: array<vec4<u32>, " FONT_COUNT(MN_FONT_GLYPHS) ">;\n"
+#endif
+#ifdef MN_IMAGES
+    "struct ImageInfo {\n"
+    "  width: u32,\n"
+    "  cell_w: u32,\n"
+    "  cell_h: u32,\n"
+    "  columns: u32,\n"
+    "  frames: u32,\n"
+    "  offset: u32,\n"
+    "  pad0: u32,\n"
+    "  pad1: u32,\n"
+    "};\n"
+    "@group(0) @binding(2) var<storage, read> texels: array<u32>;\n"
+    "@group(0) @binding(3) var<storage, read> images: array<ImageInfo>;\n"
 #endif
     "\n"
     "struct V {\n"
@@ -171,6 +214,21 @@ static const char *SHAPE_WGSL =
     "      let r0 = i32(b.z);\n"
     "      lo = vec2<f32>(text_edge(p[0], c0, p[2]), text_edge(p[1], r0, p[2]));\n"
     "      hi = vec2<f32>(text_edge(p[0], c0 + 6, p[2]), text_edge(p[1], r0 + 12, p[2]));\n"
+    "    }\n"
+#endif
+#ifdef MN_IMAGES
+    "    case 7u: {\n"
+    "      let id = b.x & 0xffffu;\n"
+    "      if (!(is_nan(a.y) || is_nan(a.z) || is_nan(a.w)) && p[2] > 0.0 &&\n"
+    "          id > 0u && id < arrayLength(&images)) {\n"
+    "        let info = images[id];\n"
+    "        if (b.y < info.frames && info.cell_w > 0u && info.cell_h > 0u) {\n"
+    "          shown = true;\n"
+    "          lo = vec2<f32>(image_edge(p[0], 0u, p[2]), image_edge(p[1], 0u, p[2]));\n"
+    "          hi = vec2<f32>(image_edge(p[0], info.cell_w, p[2]),\n"
+    "                         image_edge(p[1], info.cell_h, p[2]));\n"
+    "        }\n"
+    "      }\n"
     "    }\n"
 #endif
     "    default: {\n"
@@ -243,6 +301,53 @@ static const char *SHAPE_WGSL =
     "}\n"
     "\n"
 #endif
+#ifdef MN_IMAGES
+    "fn add(x: f32, y: f32) -> f32 {\n"
+    "  return bitcast<f32>(bitcast<u32>(x + y) ^ u.zbits);\n"
+    "}\n"
+    "\n"
+    "fn image_edge(o: f32, i: u32, s: f32) -> f32 {\n"
+    "  return add(o, mul(f32(i), s));\n"
+    "}\n"
+    "\n"
+    "fn image_locate(o: f32, s: f32, p: f32, n: u32) -> i32 {\n"
+    "  if (p < image_edge(o, 0u, s) || !(p < image_edge(o, n, s))) {\n"
+    "    return -1;\n"
+    "  }\n"
+    "  let guess = clamp(floor((p - o) / s), 0.0, f32(n - 1u));\n"
+    "  var e = clamp(i32(guess), 0, i32(n) - 1);\n"
+    "  for (var k = 0; k < 4; k = k + 1) {\n"
+    "    if (e > 0 && image_edge(o, u32(e), s) > p) {\n"
+    "      e = e - 1;\n"
+    "    } else if (e + 1 < i32(n) && image_edge(o, u32(e + 1), s) <= p) {\n"
+    "      e = e + 1;\n"
+    "    } else {\n"
+    "      break;\n"
+    "    }\n"
+    "  }\n"
+    "  if (image_edge(o, u32(e), s) <= p && p < image_edge(o, u32(e + 1), s)) {\n"
+    "    return e;\n"
+    "  }\n"
+    "  var a = 0u;\n"
+    "  var b = n;\n"
+    "  for (var k = 0; k < 14; k = k + 1) {\n"
+    "    if (b - a <= 1u) {\n"
+    "      break;\n"
+    "    }\n"
+    "    let m = (a + b) >> 1u;\n"
+    "    if (image_edge(o, m, s) <= p) {\n"
+    "      a = m;\n"
+    "    } else {\n"
+    "      b = m;\n"
+    "    }\n"
+    "  }\n"
+    "  if (image_edge(o, a, s) <= p && p < image_edge(o, a + 1u, s)) {\n"
+    "    return i32(a);\n"
+    "  }\n"
+    "  return -1;\n"
+    "}\n"
+    "\n"
+#endif
     "@fragment\n"
     "fn fs(v: V) -> @location(0) vec4<f32> {\n"
     "  let c = vec2<f32>(mul(v.pos.x, u.inv.x), mul(v.pos.y, u.inv.y));\n"
@@ -253,6 +358,9 @@ static const char *SHAPE_WGSL =
     "  let n4 = bitcast<f32>(v.b.y);\n"
     "  let n5 = bitcast<f32>(v.b.z);\n"
     "  var inside = false;\n"
+#ifdef MN_IMAGES
+    "  var color = v.b.w;\n"
+#endif
     "  switch v.a.x {\n"
     "    case 1u: {\n"
     "      inside = n0 <= c.x && c.x < n0 + n2 && n1 <= c.y && c.y < n1 + n3;\n"
@@ -315,13 +423,55 @@ static const char *SHAPE_WGSL =
     "      }\n"
     "    }\n"
 #endif
+#ifdef MN_IMAGES
+    "    case 7u: {\n"
+    "      let id = v.b.x & 0xffffu;\n"
+    "      if (id > 0u && id < arrayLength(&images)) {\n"
+    "        let info = images[id];\n"
+    "        let frame = v.b.y;\n"
+    "        if (frame < info.frames && info.cell_w > 0u && info.cell_h > 0u && info.columns > 0u) {\n"
+    "          let col = image_locate(n0, n2, c.x, info.cell_w);\n"
+    "          let row = image_locate(n1, n2, c.y, info.cell_h);\n"
+    "          if (col >= 0 && row >= 0) {\n"
+    "            var tc = u32(col);\n"
+    "            var tr = u32(row);\n"
+    "            if ((v.b.x & 0x10000u) != 0u) {\n"
+    "              tc = info.cell_w - 1u - tc;\n"
+    "            }\n"
+    "            if ((v.b.x & 0x20000u) != 0u) {\n"
+    "              tr = info.cell_h - 1u - tr;\n"
+    "            }\n"
+    "            let ox = (frame % info.columns) * info.cell_w;\n"
+    "            let oy = (frame / info.columns) * info.cell_h;\n"
+    "            let idx = info.offset + (oy + tr) * info.width + (ox + tc);\n"
+    "            if (idx < arrayLength(&texels)) {\n"
+    "              let t = texels[idx];\n"
+    "              let k = v.b.w;\n"
+    "              let r = (((t & 0xffu) * (k & 0xffu) + 127u) / 255u);\n"
+    "              let g = ((((t >> 8u) & 0xffu) * ((k >> 8u) & 0xffu) + 127u) / 255u);\n"
+    "              let bl = ((((t >> 16u) & 0xffu) * ((k >> 16u) & 0xffu) + 127u) / 255u);\n"
+    "              let a = ((((t >> 24u) & 0xffu) * ((k >> 24u) & 0xffu) + 127u) / 255u);\n"
+    "              if (a != 0u) {\n"
+    "                color = r | (g << 8u) | (bl << 16u) | (a << 24u);\n"
+    "                inside = true;\n"
+    "              }\n"
+    "            }\n"
+    "          }\n"
+    "        }\n"
+    "      }\n"
+    "    }\n"
+#endif
     "    default: {\n"
     "    }\n"
     "  }\n"
     "  if (!inside) {\n"
     "    discard;\n"
     "  }\n"
+#ifdef MN_IMAGES
+    "  return unpack4x8unorm(color);\n"
+#else
     "  return unpack4x8unorm(v.b.w);\n"
+#endif
     "}\n";
 
 static WGPUShaderModule shader_module(const char *code) {
@@ -346,8 +496,16 @@ static void shapes_make(void) {
     win.shape_uniform = wgpuDeviceCreateBuffer(device, &uniform_descriptor);
     if (!win.shape_uniform) window_fail("can't make a buffer of 32 bytes");
 
-#ifdef MN_TEXT
+#if defined(MN_TEXT) && defined(MN_IMAGES)
+    enum { BINDINGS = 4 };
+#elif defined(MN_IMAGES)
+    enum { BINDINGS = 3 };
+#elif defined(MN_TEXT)
     enum { BINDINGS = 2 };
+#else
+    enum { BINDINGS = 1 };
+#endif
+#ifdef MN_TEXT
     WGPUBufferDescriptor font_descriptor = {0};
     font_descriptor.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
     font_descriptor.size = sizeof mn_font_bits;
@@ -357,22 +515,74 @@ static void shapes_make(void) {
                     (unsigned long long)font_descriptor.size);
     }
     wgpuQueueWriteBuffer(mn_gpu_queue(), win.font, 0, mn_font_bits, sizeof mn_font_bits);
-#else
-    enum { BINDINGS = 1 };
+#endif
+#ifdef MN_IMAGES
+    uint64_t texels_size = sizeof mn_image_bytes;
+    uint64_t table_entries = (uint64_t)mn_image_count + 1;
+    uint64_t table_size = table_entries * 8 * sizeof(uint32_t);
+    uint64_t limit = mn_gpu_largest_binding();
+    if (texels_size > limit || table_size > limit) {
+        gpu_fail("the device can't hold the program's pictures");
+    }
+    WGPUBufferDescriptor texels_descriptor = {0};
+    texels_descriptor.usage = WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst;
+    texels_descriptor.size = texels_size;
+    win.image_texels = wgpuDeviceCreateBuffer(device, &texels_descriptor);
+    if (!win.image_texels) {
+        gpu_fail("the device can't hold the program's pictures");
+    }
+    wgpuQueueWriteBuffer(mn_gpu_queue(), win.image_texels, 0, mn_image_bytes,
+                         (size_t)texels_size);
+    uint32_t *table_data = mn_calloc((size_t)table_entries * 8, sizeof(uint32_t));
+    for (uint32_t i = 0; i < mn_image_count; i++) {
+        uint32_t *row = table_data + (size_t)(i + 1) * 8;
+        row[0] = mn_images[i].width;
+        row[1] = mn_images[i].cell_width;
+        row[2] = mn_images[i].cell_height;
+        row[3] = mn_images[i].columns;
+        row[4] = mn_images[i].frames;
+        row[5] = mn_images[i].offset;
+    }
+    WGPUBufferDescriptor table_descriptor = {0};
+    table_descriptor.usage = WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst;
+    table_descriptor.size = table_size;
+    win.image_table = wgpuDeviceCreateBuffer(device, &table_descriptor);
+    if (!win.image_table) {
+        free(table_data);
+        gpu_fail("the device can't hold the program's pictures");
+    }
+    wgpuQueueWriteBuffer(mn_gpu_queue(), win.image_table, 0, table_data,
+                         (size_t)table_size);
+    free(table_data);
 #endif
     WGPUBindGroupLayoutEntry entries[BINDINGS] = {0};
-    entries[0].binding = 0;
-    entries[0].visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment;
-    entries[0].buffer.type = WGPUBufferBindingType_Uniform;
-    entries[0].buffer.minBindingSize = 32;
+    uint32_t entry_count = 0;
+    entries[entry_count].binding = 0;
+    entries[entry_count].visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment;
+    entries[entry_count].buffer.type = WGPUBufferBindingType_Uniform;
+    entries[entry_count].buffer.minBindingSize = 32;
+    entry_count++;
 #ifdef MN_TEXT
-    entries[1].binding = 1;
-    entries[1].visibility = WGPUShaderStage_Fragment;
-    entries[1].buffer.type = WGPUBufferBindingType_Uniform;
-    entries[1].buffer.minBindingSize = sizeof mn_font_bits;
+    entries[entry_count].binding = 1;
+    entries[entry_count].visibility = WGPUShaderStage_Fragment;
+    entries[entry_count].buffer.type = WGPUBufferBindingType_Uniform;
+    entries[entry_count].buffer.minBindingSize = sizeof mn_font_bits;
+    entry_count++;
+#endif
+#ifdef MN_IMAGES
+    entries[entry_count].binding = 2;
+    entries[entry_count].visibility = WGPUShaderStage_Fragment;
+    entries[entry_count].buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
+    entries[entry_count].buffer.minBindingSize = 4;
+    entry_count++;
+    entries[entry_count].binding = 3;
+    entries[entry_count].visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment;
+    entries[entry_count].buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
+    entries[entry_count].buffer.minBindingSize = 32;
+    entry_count++;
 #endif
     WGPUBindGroupLayoutDescriptor layout_descriptor = {0};
-    layout_descriptor.entryCount = BINDINGS;
+    layout_descriptor.entryCount = entry_count;
     layout_descriptor.entries = entries;
     WGPUBindGroupLayout layout = wgpuDeviceCreateBindGroupLayout(device, &layout_descriptor);
     if (!layout) window_fail("can't build the pipeline that draws shapes");
@@ -384,17 +594,30 @@ static void shapes_make(void) {
     if (!pipeline_layout) window_fail("can't build the pipeline that draws shapes");
 
     WGPUBindGroupEntry binds[BINDINGS] = {0};
-    binds[0].binding = 0;
-    binds[0].buffer = win.shape_uniform;
-    binds[0].size = 32;
+    uint32_t bind_count = 0;
+    binds[bind_count].binding = 0;
+    binds[bind_count].buffer = win.shape_uniform;
+    binds[bind_count].size = 32;
+    bind_count++;
 #ifdef MN_TEXT
-    binds[1].binding = 1;
-    binds[1].buffer = win.font;
-    binds[1].size = sizeof mn_font_bits;
+    binds[bind_count].binding = 1;
+    binds[bind_count].buffer = win.font;
+    binds[bind_count].size = sizeof mn_font_bits;
+    bind_count++;
+#endif
+#ifdef MN_IMAGES
+    binds[bind_count].binding = 2;
+    binds[bind_count].buffer = win.image_texels;
+    binds[bind_count].size = texels_size;
+    bind_count++;
+    binds[bind_count].binding = 3;
+    binds[bind_count].buffer = win.image_table;
+    binds[bind_count].size = table_size;
+    bind_count++;
 #endif
     WGPUBindGroupDescriptor group_descriptor = {0};
     group_descriptor.layout = layout;
-    group_descriptor.entryCount = BINDINGS;
+    group_descriptor.entryCount = bind_count;
     group_descriptor.entries = binds;
     win.shape_group = wgpuDeviceCreateBindGroup(device, &group_descriptor);
     if (!win.shape_group) window_fail("can't build the pipeline that draws shapes");
@@ -473,6 +696,18 @@ static void shapes_drop(void) {
     win.font = NULL;
     free(win.glyphs);
     win.glyphs = NULL;
+#endif
+#ifdef MN_IMAGES
+    if (win.image_texels) {
+        wgpuBufferDestroy(win.image_texels);
+        wgpuBufferRelease(win.image_texels);
+    }
+    if (win.image_table) {
+        wgpuBufferDestroy(win.image_table);
+        wgpuBufferRelease(win.image_table);
+    }
+    win.image_texels = NULL;
+    win.image_table = NULL;
 #endif
 }
 

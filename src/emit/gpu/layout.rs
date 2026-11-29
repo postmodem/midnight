@@ -60,7 +60,9 @@ impl Layouts<'_> {
         match ty {
             Type::Void => 0,
             Type::Bool => 1,
-            Type::Int | Type::Float | Type::String | Type::List(_) | Type::Entity => 8,
+            Type::Int | Type::Float | Type::String | Type::List(_) | Type::Entity | Type::Image => {
+                8
+            }
             Type::Compact(compact) => match compact {
                 Compact::Float32 | Compact::Int32 | Compact::UInt32 => 4,
                 Compact::Int16 | Compact::UInt16 => 2,
@@ -131,6 +133,7 @@ impl Layouts<'_> {
         match ty {
             Type::Bool => Storage::Bool,
             Type::Entity => Storage::Entity,
+            Type::Image => Storage::Image,
             Type::Enum(id) => Storage::Enum(types::enum_bytes(self.prog, *id)),
             Type::Compact(Compact::Float32) => Storage::F32,
             Type::Compact(Compact::Int8) => Storage::I8,
@@ -160,6 +163,7 @@ pub fn value_ty(ty: &Type) -> Ty {
         Type::Compact(_) => Ty::I32,
         Type::Bool => Ty::Bool,
         Type::Entity => Ty::Entity,
+        Type::Image => Ty::Image,
         Type::Enum(_) => Ty::U32,
         Type::Record(id) => Ty::Record(id.0),
         Type::String | Type::List(_) => {
@@ -194,6 +198,7 @@ pub fn zero(prog: &Program, ty: Ty) -> Expr {
         Ty::F32 => Expr::F32(0.0),
         Ty::Bool => Expr::Bool(false),
         Ty::Entity => Expr::Construct(Ty::Entity, vec![Expr::U32(0), Expr::U32(0)]),
+        Ty::Image => Expr::Construct(Ty::Image, vec![Expr::U32(0), Expr::U32(0)]),
         Ty::Record(id) => {
             let fields = gpu_struct(prog, id).fields;
             Expr::Construct(ty, fields.iter().map(|(_, ty)| zero(prog, *ty)).collect())
@@ -304,7 +309,7 @@ fn word_types(prog: &Program, ty: &Type, out: &mut Vec<Ty>) {
         Type::Float | Type::Compact(Compact::Float32) => out.push(Ty::F32),
         Type::Int | Type::Compact(_) => out.push(Ty::I32),
         Type::Bool | Type::Enum(_) => out.push(Ty::U32),
-        Type::Entity => out.extend([Ty::U32, Ty::U32]),
+        Type::Entity | Type::Image => out.extend([Ty::U32, Ty::U32]),
         Type::Record(id) => {
             for field in &prog.records[id.0].fields {
                 word_types(prog, &field.ty, out);
@@ -331,6 +336,13 @@ fn value(prog: &Program, ty: &Type, word: u32) -> Expr {
         Type::Enum(_) => Expr::Uniform(word, Ty::U32),
         Type::Entity => Expr::Construct(
             Ty::Entity,
+            vec![
+                Expr::Uniform(word, Ty::U32),
+                Expr::Uniform(word + 1, Ty::U32),
+            ],
+        ),
+        Type::Image => Expr::Construct(
+            Ty::Image,
             vec![
                 Expr::Uniform(word, Ty::U32),
                 Expr::Uniform(word + 1, Ty::U32),

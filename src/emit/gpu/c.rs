@@ -23,7 +23,9 @@ use super::super::Cx;
 use super::super::names;
 use super::check;
 use super::helpers;
-use super::ir::{BinOp, Cell, Expr, Func, MathFn, Stmt, Storage, Ty, UnOp, Uses, closure};
+use super::ir::{
+    BinOp, Cell, DrawWord, Expr, Func, MathFn, Stmt, Storage, Ty, UnOp, Uses, closure,
+};
 use super::layout::{Source, gpu_struct};
 use super::lower::{Block, Column, INNER_ROW, Lowered, ROW};
 use super::weight;
@@ -109,7 +111,7 @@ pub fn section(gpu: &Lowered, cx: &mut Cx) -> String {
     for block in &gpu.blocks {
         all.merge(&block.uses);
     }
-    let (records, _) = wgsl::struct_order(gpu, all.records.iter().copied());
+    let (records, _, _) = wgsl::struct_order(gpu, all.records.iter().copied());
     for &record in &records {
         let item = gpu_struct(prog, record);
         let _ = writeln!(out, "typedef struct {} {{", item.name);
@@ -354,6 +356,7 @@ fn cty(gpu: &Lowered, ty: Ty) -> String {
         Ty::F32 => "float".to_string(),
         Ty::Bool => "bool".to_string(),
         Ty::Entity => "MnEntity".to_string(),
+        Ty::Image => "MnImage".to_string(),
         Ty::Record(id) => gpu_struct(gpu.prog, id).name,
     }
 }
@@ -473,6 +476,10 @@ fn fill(cx: &mut Cx, gpu: &Lowered, block: &Block) -> String {
             Type::Entity => {
                 put(out, format!("{value}.index"));
                 put(out, format!("{value}.generation"));
+            }
+            Type::Image => {
+                put(out, format!("{value}.head"));
+                put(out, format!("{value}.frame"));
             }
             Type::Record(id) => {
                 for field in &prog.records[id.0].fields {
@@ -633,7 +640,11 @@ impl Printer<'_, '_> {
                         format!("(int32_t){place}")
                     }
                     Storage::Enum(_) => format!("(uint32_t){place}"),
-                    Storage::F32 | Storage::I32 | Storage::Bool | Storage::Entity => place,
+                    Storage::F32
+                    | Storage::I32
+                    | Storage::Bool
+                    | Storage::Entity
+                    | Storage::Image => place,
                 }
             }
             Expr::Unary(op, inner) => {
@@ -731,7 +742,7 @@ impl Printer<'_, '_> {
             } => {
                 let init = match (init, ty) {
                     (Some(init), _) => self.top(init),
-                    (None, Ty::Entity | Ty::Record(_)) => "{0}".to_string(),
+                    (None, Ty::Entity | Ty::Image | Ty::Record(_)) => "{0}".to_string(),
                     (None, Ty::F32) => "0.0f".to_string(),
                     (None, Ty::Bool) => "false".to_string(),
                     (None, _) => "0".to_string(),
@@ -759,7 +770,8 @@ impl Printer<'_, '_> {
                     | Storage::I32
                     | Storage::Bool
                     | Storage::Enum(_)
-                    | Storage::Entity => "",
+                    | Storage::Entity
+                    | Storage::Image => "",
                 };
                 let line = format!("{} = {cast}{};", self.cell(cell), self.expr(value));
                 self.line(&line);
@@ -870,17 +882,27 @@ impl Printer<'_, '_> {
             Stmt::Draw {
                 slot,
                 kind,
-                nums,
+                words,
                 color,
             } => {
                 let record = self.record(*slot);
                 self.line(&format!("{record}.kind = {kind};"));
                 for index in 0..6 {
-                    let num = match nums.get(index) {
-                        Some(num) => self.top(num),
-                        None => "0.0f".to_string(),
-                    };
-                    self.line(&format!("{record}.n[{index}] = {num};"));
+                    match words.get(index) {
+                        Some(DrawWord::F32(num)) => {
+                            let num = self.top(num);
+                            self.line(&format!("{record}.n[{index}] = {num};"));
+                        }
+                        Some(DrawWord::U32(num)) => {
+                            let num = self.top(num);
+                            self.line(&format!(
+                                "memcpy(&{record}.n[{index}], &(uint32_t){{{num}}}, sizeof(uint32_t));"
+                            ));
+                        }
+                        None => {
+                            self.line(&format!("{record}.n[{index}] = 0.0f;"));
+                        }
+                    }
                 }
                 let color = self.expr(color);
                 self.line(&format!(

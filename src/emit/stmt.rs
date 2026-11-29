@@ -966,8 +966,7 @@ impl<'a> FnCx<'a, '_> {
     }
 
     /// A draw: its arguments in order, then its record, filled at once; a
-    /// draw of text hands its arguments to the runtime, which copies the
-    /// text.
+    /// draw of text or an image hands its arguments to the runtime.
     fn draw(&mut self, shape: Shape, args: &'a [Expr]) {
         let exprs: Vec<&'a Expr> = args.iter().collect();
         let values = self.operands(&exprs, Want::Peek);
@@ -984,6 +983,19 @@ impl<'a> FnCx<'a, '_> {
             self.line(&format!(
                 "mn_draw_text((float)({}), (float)({}), {}, (float)({}), {color});",
                 x.c, y.c, text.c, size.c
+            ));
+            return;
+        }
+        if shape == Shape::Image {
+            let [x, y, image, scale] = nums else {
+                unreachable!("a draw of an image has five arguments")
+            };
+            let color = self.tmp();
+            self.line(&format!("MnColor {color};"));
+            self.line(&format!("memcpy(&{color}, &{color_name}, sizeof {color});"));
+            self.line(&format!(
+                "mn_draw_image((float)({}), (float)({}), {}, (float)({}), {color});",
+                x.c, y.c, image.c, scale.c
             ));
             return;
         }
