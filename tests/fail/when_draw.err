@@ -1,0 +1,33 @@
+error: `Draw.rect` cannot be used in a `when:` guard
+  --> tests/fail/when_draw.12am:20:3
+   |
+20 |   Draw.rect(0, 0, 2, 2, Color(255, 255, 255))
+   |   ^^^^^^^^^ move drawing into the body of a `render system`
+
+error: `wrap_draw` draws and cannot be called from a `when:` guard
+  --> tests/fail/when_draw.12am:21:3
+   |
+21 |   wrap_draw
+   |   ^^^^^^^^^ called from a `when:` guard here
+note: `wrap_draw` calls `leaf_draw`, which draws here
+ --> tests/fail/when_draw.12am:5:3
+  |
+5 |   Draw.rect(0, 0, 2, 2, Color(255, 255, 255))
+  |   ---------
+
+error: `Draw.line` cannot be used in a `when:` guard
+  --> tests/fail/when_draw.12am:28:3
+   |
+28 |   Draw.line(0, 0, 1, 1, 1, Color(255, 255, 255))
+   |   ^^^^^^^^^ move drawing into the body of a `render system`
+
+error: `alpha_and_draw` draws and cannot be called from a `when:` guard
+  --> tests/fail/when_draw.12am:29:3
+   |
+29 |   alpha_and_draw
+   |   ^^^^^^^^^^^^^^ called from a `when:` guard here
+note: `alpha_and_draw` draws here
+  --> tests/fail/when_draw.12am:15:3
+   |
+15 |   Draw.circle(a, 0, 2, Color(255, 255, 255))
+   |   -----------

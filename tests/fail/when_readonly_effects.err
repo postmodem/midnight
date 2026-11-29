@@ -1,0 +1,118 @@
+error: `rand` cannot be used in a `when:` guard
+  --> tests/fail/when_readonly_effects.12am:15:3
+   |
+15 |   rand
+   |   ^^^^ system guards must not advance random state
+note: `when:` guard of `a` calls `helper_rand` here
+  --> tests/fail/when_readonly_effects.12am:29:8
+   |
+29 |   r3 = helper_rand
+   |        -----------
+
+error: `spawn` cannot be used in a `when:` guard
+  --> tests/fail/when_readonly_effects.12am:19:7
+   |
+19 |   e = spawn Pos(1.0)
+   |       ^^^^^^^^^^^^^^ system guards are read-only; make structural changes in a system body
+
+error: `add` cannot be used in a `when:` guard
+  --> tests/fail/when_readonly_effects.12am:20:3
+   |
+20 |   e.add(Mark)
+   |   ^^^^^^^^^^^ system guards are read-only; make structural changes in a system body
+
+error: `remove` cannot be used in a `when:` guard
+  --> tests/fail/when_readonly_effects.12am:21:3
+   |
+21 |   e.remove(Mark)
+   |   ^^^^^^^^^^^^^^ system guards are read-only; make structural changes in a system body
+
+error: `despawn` cannot be used in a `when:` guard
+  --> tests/fail/when_readonly_effects.12am:22:3
+   |
+22 |   e.despawn
+   |   ^^^^^^^^^ system guards are read-only; make structural changes in a system body
+
+error: `emit` cannot be used in a `when:` guard
+  --> tests/fail/when_readonly_effects.12am:23:3
+   |
+23 |   emit Ping(1)
+   |   ^^^^^^^^^^^^ system guards are read-only; handle events in a system body
+
+error: `on` cannot be used in a `when:` guard
+  --> tests/fail/when_readonly_effects.12am:24:3
+   |
+24 |   on Ping do |p|
+   |   ^^^^^^^^^^^^^^ system guards are read-only; handle events in a system body
+
+error: `rand` cannot be used in a `when:` guard
+  --> tests/fail/when_readonly_effects.12am:27:8
+   |
+27 |   r1 = rand
+   |        ^^^^ system guards must not advance random state
+
+error: `rand` cannot be used in a `when:` guard
+  --> tests/fail/when_readonly_effects.12am:28:8
+   |
+28 |   r2 = rand(10)
+   |        ^^^^^^^^ system guards must not advance random state
+
+error: `srand` cannot be used in a `when:` guard
+  --> tests/fail/when_readonly_effects.12am:30:3
+   |
+30 |   srand(1)
+   |   ^^^^^^^^ system guards must not advance random state
+
+error: `puts` cannot be used in a `when:` guard
+  --> tests/fail/when_readonly_effects.12am:31:3
+   |
+31 |   puts 1
+   |   ^^^^^^ system guards must be read-only
+
+error: `print` cannot be used in a `when:` guard
+  --> tests/fail/when_readonly_effects.12am:32:3
+   |
+32 |   print 2
+   |   ^^^^^^^ system guards must be read-only
+
+error: `clock` cannot be used in a `when:` guard
+  --> tests/fail/when_readonly_effects.12am:33:7
+   |
+33 |   t = clock
+   |       ^^^^^ system guards must be read-only
+
+error: `sleep` cannot be used in a `when:` guard
+  --> tests/fail/when_readonly_effects.12am:34:3
+   |
+34 |   sleep(0.01)
+   |   ^^^^^^^^^^^ system guards must be read-only
+
+error: `World.stop` cannot be used in a `when:` guard
+  --> tests/fail/when_readonly_effects.12am:35:3
+   |
+35 |   World.stop
+   |   ^^^^^^^^^^ system guards must be read-only
+
+error: `World.tick` cannot be used in a `when:` guard
+  --> tests/fail/when_readonly_effects.12am:36:3
+   |
+36 |   World.tick
+   |   ^^^^^^^^^^ system guards must be read-only
+
+error: `World.run` cannot be used in a `when:` guard
+  --> tests/fail/when_readonly_effects.12am:37:3
+   |
+37 |   World.run
+   |   ^^^^^^^^^ system guards must be read-only
+
+error: `Window.open` cannot be used in a `when:` guard
+  --> tests/fail/when_readonly_effects.12am:38:3
+   |
+38 |   Window.open("X", 10, 10)
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^ system guards must be read-only
+
+error: `exit` cannot be used in a `when:` guard
+  --> tests/fail/when_readonly_effects.12am:39:3
+   |
+39 |   exit(0)
+   |   ^^^^^^^ system guards must be read-only

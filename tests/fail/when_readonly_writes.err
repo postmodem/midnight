@@ -1,0 +1,117 @@
+error: a `when:` guard cannot modify resource `Score`
+ --> tests/fail/when_readonly_writes.12am:8:5
+  |
+8 |     Score.points = 1
+  |     ^^^^^^^^^^^^^^^^ system guards are read-only; move state changes into a system body
+note: `when:` guard of `a` calls `V.+` here
+  --> tests/fail/when_readonly_writes.12am:56:3
+   |
+56 |   v += V(2.0)
+   |   -----------
+
+error: a `when:` guard cannot modify resource `Score`
+  --> tests/fail/when_readonly_writes.12am:28:3
+   |
+28 |   Score.points += 1
+   |   ^^^^^^^^^^^^^^^^^ system guards are read-only; move state changes into a system body
+note: `when:` guard of `a` reaches `mutate_res` from here, through `wrap_mutate`
+  --> tests/fail/when_readonly_writes.12am:57:3
+   |
+57 |   wrap_mutate
+   |   -----------
+
+error: a `when:` guard cannot modify component `Pos`
+  --> tests/fail/when_readonly_writes.12am:38:5
+   |
+38 |     p.x = 1.0
+   |     ^^^^^^^^^ system guards are read-only; move state changes into a system body
+
+error: a `when:` guard cannot modify component `Pos`
+  --> tests/fail/when_readonly_writes.12am:39:5
+   |
+39 |     p.x += 1.0
+   |     ^^^^^^^^^^ system guards are read-only; move state changes into a system body
+
+error: a `when:` guard cannot modify component `Pos`
+  --> tests/fail/when_readonly_writes.12am:40:5
+   |
+40 |     p.xs.push(1)
+   |     ^^^^^^^^^^^^ system guards are read-only; move state changes into a system body
+
+error: a `when:` guard cannot modify component `Pos`
+  --> tests/fail/when_readonly_writes.12am:41:5
+   |
+41 |     p.xs.pop
+   |     ^^^^^^^^ system guards are read-only; move state changes into a system body
+
+error: a `when:` guard cannot modify component `Pos`
+  --> tests/fail/when_readonly_writes.12am:42:5
+   |
+42 |     p.xs.delete_at(0)
+   |     ^^^^^^^^^^^^^^^^^ system guards are read-only; move state changes into a system body
+
+error: a `when:` guard cannot modify component `Pos`
+  --> tests/fail/when_readonly_writes.12am:43:5
+   |
+43 |     p.xs.clear
+   |     ^^^^^^^^^^ system guards are read-only; move state changes into a system body
+
+error: a `when:` guard cannot modify component `Pos`
+  --> tests/fail/when_readonly_writes.12am:44:5
+   |
+44 |     p += Pos(1.0, [])
+   |     ^^^^^^^^^^^^^^^^^ system guards are read-only; move state changes into a system body
+
+error: a `when:` guard cannot modify component `Pos`
+  --> tests/fail/when_readonly_writes.12am:45:5
+   |
+45 |     e[Pos] = Pos(1.0, [])
+   |     ^^^^^^^^^^^^^^^^^^^^^ system guards are read-only; move state changes into a system body
+
+error: a `when:` guard cannot modify component `Pos`
+  --> tests/fail/when_readonly_writes.12am:46:5
+   |
+46 |     e[Pos].x = 2.0
+   |     ^^^^^^^^^^^^^^ system guards are read-only; move state changes into a system body
+
+error: a `when:` guard cannot modify component `Pos`
+  --> tests/fail/when_readonly_writes.12am:47:5
+   |
+47 |     e[Pos].xs.push(1)
+   |     ^^^^^^^^^^^^^^^^^ system guards are read-only; move state changes into a system body
+
+error: a `when:` guard cannot modify resource `Score`
+  --> tests/fail/when_readonly_writes.12am:49:3
+   |
+49 |   Score.points = 1
+   |   ^^^^^^^^^^^^^^^^ system guards are read-only; move state changes into a system body
+
+error: a `when:` guard cannot modify resource `Score`
+  --> tests/fail/when_readonly_writes.12am:50:3
+   |
+50 |   Score.points += 1
+   |   ^^^^^^^^^^^^^^^^^ system guards are read-only; move state changes into a system body
+
+error: a `when:` guard cannot modify resource `Score`
+  --> tests/fail/when_readonly_writes.12am:51:3
+   |
+51 |   Score.xs.push(1)
+   |   ^^^^^^^^^^^^^^^^ system guards are read-only; move state changes into a system body
+
+error: a `when:` guard cannot modify resource `Score`
+  --> tests/fail/when_readonly_writes.12am:52:3
+   |
+52 |   Score.xs[0] = 2
+   |   ^^^^^^^^^^^^^^^ system guards are read-only; move state changes into a system body
+
+error: a `when:` guard cannot modify resource `Window`
+  --> tests/fail/when_readonly_writes.12am:53:3
+   |
+53 |   Window.background = Color(1, 2, 3)
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ system guards are read-only; move state changes into a system body
+
+error: a `when:` guard cannot modify `Time.dt`
+  --> tests/fail/when_readonly_writes.12am:54:3
+   |
+54 |   Time.dt = 0.01
+   |   ^^^^^^^^^^^^^^ system guards are read-only; move state changes into a system body

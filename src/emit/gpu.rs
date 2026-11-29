@@ -380,6 +380,7 @@ mod tests {
             gpu: true,
             strict: false,
             render: false,
+            guard: None,
             body: Body {
                 locals: vec![Local {
                     name: "s".to_string(),
@@ -611,6 +612,7 @@ mod tests {
             gpu: true,
             strict: false,
             render: false,
+            guard: None,
             body: Body {
                 locals: vec![Local {
                     name: "a".to_string(),
@@ -725,6 +727,7 @@ mod tests {
             gpu: true,
             strict: false,
             render: false,
+            guard: None,
             body: Body {
                 locals: vec![Local {
                     name: "a".to_string(),
@@ -943,6 +946,7 @@ mod tests {
             gpu: true,
             strict: false,
             render: false,
+            guard: None,
             body: Body {
                 locals: vec![Local {
                     name: "s".to_string(),
@@ -1050,6 +1054,7 @@ mod tests {
             gpu: true,
             strict: false,
             render: false,
+            guard: None,
             body: Body {
                 locals: vec![Local {
                     name: "p".to_string(),

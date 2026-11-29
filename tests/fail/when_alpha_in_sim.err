@@ -1,0 +1,22 @@
+error: `Time.alpha` can only be read in a `render system`
+  --> tests/fail/when_alpha_in_sim.12am:12:18
+   |
+12 | system sim when: Time.alpha >= 0.5
+   |                  ^^^^^^^^^^ interpolation `Time.alpha` is only available during rendering
+
+error: `read_alpha` reads `Time.alpha` and can only be called from a `render system`
+  --> tests/fail/when_alpha_in_sim.12am:15:25
+   |
+15 | system sim_helper when: read_alpha
+   |                         ^^^^^^^^^^ called from simulation code here
+note: `read_alpha` reads `Time.alpha` here
+ --> tests/fail/when_alpha_in_sim.12am:9:3
+  |
+9 |   Time.alpha >= 0.5
+  |   ----------
+
+error: `Time.alpha` can only be read in a `render system`
+  --> tests/fail/when_alpha_in_sim.12am:18:23
+   |
+18 | gpu system gsim when: Time.alpha >= 0.5
+   |                       ^^^^^^^^^^ interpolation `Time.alpha` is only available during rendering

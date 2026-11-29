@@ -1,0 +1,63 @@
+# expect: `when:` guards cannot modify resources, components, `e[C]`, `Window.background`, or `Time.dt`, directly or through helper functions or operator methods
+# at: lines 8, 28, 38 through 47, 49 through 54
+
+struct V
+  x: Float = 0.0
+
+  def +(other: V) -> V
+    Score.points = 1
+    V(x + other.x)
+  end
+end
+
+component Pos
+  x: Float = 0.0
+  xs: [Int] = []
+
+  def +(other: Pos) -> Pos
+    Pos(x + other.x, [])
+  end
+end
+
+resource Score
+  points: Int = 0
+  xs: [Int] = []
+end
+
+def mutate_res -> Bool
+  Score.points += 1
+  true
+end
+
+def wrap_mutate -> Bool
+  mutate_res
+end
+
+system a when: if true
+  every Entity, Pos do |e, p|
+    p.x = 1.0
+    p.x += 1.0
+    p.xs.push(1)
+    p.xs.pop
+    p.xs.delete_at(0)
+    p.xs.clear
+    p += Pos(1.0, [])
+    e[Pos] = Pos(1.0, [])
+    e[Pos].x = 2.0
+    e[Pos].xs.push(1)
+  end
+  Score.points = 1
+  Score.points += 1
+  Score.xs.push(1)
+  Score.xs[0] = 2
+  Window.background = Color(1, 2, 3)
+  Time.dt = 0.01
+  v = V(1.0)
+  v += V(2.0)
+  wrap_mutate
+else
+  false
+end
+end
+
+Window.open("T", 64, 64)

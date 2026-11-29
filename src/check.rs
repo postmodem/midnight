@@ -220,6 +220,7 @@ enum FuncState {
 
 struct SystemInfo<'a> {
     decl: &'a ast::SystemDecl,
+    guard: Option<tir::Body>,
     body: Option<tir::Body>,
 }
 
@@ -340,6 +341,7 @@ enum ConstUse {
 enum BodyKind {
     Top,
     System,
+    Guard,
     Func(FuncId),
     Const(ConstUse),
 }
@@ -871,6 +873,11 @@ impl<'a> Checker<'a> {
                 gpu: s.decl.gpu,
                 strict: s.decl.gpu && s.decl.strict.is_some(),
                 render: s.decl.render,
+                guard: if s.decl.guard.is_some() {
+                    Some(s.guard.expect(CHECKED))
+                } else {
+                    None
+                },
                 body: s.body.expect(CHECKED),
                 span: s.decl.span,
             })
@@ -889,6 +896,9 @@ impl<'a> Checker<'a> {
                 walk::block(&mut func.body.block, &mut set_call_type);
             }
             for system in &mut systems {
+                if let Some(guard) = &mut system.guard {
+                    walk::block(&mut guard.block, &mut set_call_type);
+                }
                 walk::block(&mut system.body.block, &mut set_call_type);
             }
             walk::block(&mut main.block, &mut set_call_type);

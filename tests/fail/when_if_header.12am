@@ -1,0 +1,9 @@
+# expect: `if:` on a system header directs the user to `when:`
+# at: line 8
+
+resource Game
+  playing: Bool = true
+end
+
+gpu system sim if: Game.playing
+end

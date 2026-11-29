@@ -1,0 +1,5 @@
+error: system guards use `when:`
+ --> tests/fail/when_if_header.12am:8:16
+  |
+8 | gpu system sim if: Game.playing
+  |                ^^ write `gpu system sim when: …`

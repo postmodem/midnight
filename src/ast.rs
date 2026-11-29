@@ -125,6 +125,8 @@ pub struct SystemDecl {
     /// Declared `render system`, `gpu render system` or `strict gpu render system`.
     pub render: bool,
     pub name: Ident,
+    /// Optional `when: EXPR` guard clause.
+    pub guard: Option<Expr>,
     pub body: Block,
     pub span: Span,
 }

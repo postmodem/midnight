@@ -680,6 +680,18 @@ fn steps(program: &Program) -> (Vec<Step>, Shapes) {
                 continue;
             }
             if system.gpu {
+                if let Some(guard) = &system.guard {
+                    let mut walker = Walker::new(program, &on_gpu, true);
+                    walker.block(&guard.block);
+                    walker.shapes_into(&mut shapes);
+                    if !walker.uses.is_empty() {
+                        steps.push(Step {
+                            who,
+                            gpu: false,
+                            uses: walker.uses,
+                        });
+                    }
+                }
                 for block in gpu_blocks(&system.body.block) {
                     let mut uses = Vec::new();
                     for term in block {
@@ -696,6 +708,9 @@ fn steps(program: &Program) -> (Vec<Step>, Shapes) {
                 }
             } else {
                 let mut walker = Walker::new(program, &on_gpu, true);
+                if let Some(guard) = &system.guard {
+                    walker.block(&guard.block);
+                }
                 walker.block(&system.body.block);
                 walker.shapes_into(&mut shapes);
                 steps.push(Step {

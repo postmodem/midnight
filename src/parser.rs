@@ -933,6 +933,51 @@ impl<'a> Parser<'a> {
                     .label("systems read what they need from resources and queries"),
             );
         }
+        let header = match (strict.is_some(), gpu, render) {
+            (true, _, true) => "strict gpu render system",
+            (true, _, false) => "strict gpu system",
+            (false, true, true) => "gpu render system",
+            (false, true, false) => "gpu system",
+            (false, false, true) => "render system",
+            (false, false, false) => "system",
+        };
+        let guard = if self.at_kw(Kw::When) {
+            let when_span = self.advance().span;
+            if !self.at(T::Colon) {
+                return Err(Diagnostic::new("expected `:` after `when`", when_span)
+                    .label(format!("write `{header} {} when: …`", name.name)));
+            }
+            let colon_span = self.advance().span;
+            if self.at(T::Newline) || self.at_closer() {
+                return Err(Diagnostic::new(
+                    "expected a condition after `when:`",
+                    when_span.to(colon_span),
+                )
+                .label("write a `Bool` expression on the same line, or wrap it in parentheses"));
+            }
+            let expr = self.condition()?;
+            self.check_no_do_block(&expr)?;
+            if self.at_kw(Kw::When) {
+                return Err(Diagnostic::new(
+                    "a system can have only one `when:` guard",
+                    self.peek().span,
+                )
+                .label("combine conditions with `&&`"));
+            }
+            Some(expr)
+        } else if self.at_kw(Kw::If) {
+            return Err(
+                Diagnostic::new("system guards use `when:`", self.peek().span)
+                    .label(format!("write `{header} {} when: …`", name.name)),
+            );
+        } else if self.at_kw(Kw::Unless) {
+            return Err(
+                Diagnostic::new("system guards use `when:`", self.peek().span)
+                    .label(format!("write `{header} {} when: !…`", name.name)),
+            );
+        } else {
+            None
+        };
         self.header_end("expected a newline")?;
         let body = self.block()?;
         self.end()?;
@@ -941,6 +986,7 @@ impl<'a> Parser<'a> {
             gpu,
             render,
             name,
+            guard,
             body,
             span,
         })

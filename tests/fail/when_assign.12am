@@ -1,0 +1,9 @@
+# expect: accidental `=` inside `when:` suggests `==`
+# at: line 8
+
+resource Game
+  x: Int = 0
+end
+
+system move when: Game.x = 1
+end

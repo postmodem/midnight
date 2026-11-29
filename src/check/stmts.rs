@@ -472,6 +472,18 @@ impl Checker<'_> {
     }
 
     fn return_stmt(&mut self, value: Option<&ast::Expr>, span: Span) -> Option<StmtKind> {
+        if self.cx.kind == BodyKind::Guard {
+            self.err_label(
+                "`return` cannot be used in a `when:` guard",
+                span,
+                "evaluate to a `Bool` expression, or move the logic into a `def`",
+            );
+            if let Some(value) = value {
+                self.probe(value);
+            }
+            self.cx.unreachable = true;
+            return None;
+        }
         let result = match (self.cx.ret.clone(), value) {
             (Ret::Nothing, None) => Some(StmtKind::Return(None)),
             (Ret::Nothing, Some(value)) => {
@@ -574,9 +586,10 @@ impl Checker<'_> {
             return None;
         };
         let head = recv.span.to(name.span);
-        if self
-            .first_draw
-            .is_none_or(|(first, _)| (head.file.0, head.start) < (first.file.0, first.start))
+        if self.cx.kind != BodyKind::Guard
+            && self
+                .first_draw
+                .is_none_or(|(first, _)| (head.file.0, head.start) < (first.file.0, first.start))
         {
             self.first_draw = Some((head, shape));
         }

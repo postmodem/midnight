@@ -1,0 +1,11 @@
+# expect: `unless:` on a system header directs the user to `when: !…`
+# at: line 8
+
+resource Game
+  paused: Bool = false
+end
+
+render system show unless: Game.paused
+end
+
+Window.open("T", 64, 64)

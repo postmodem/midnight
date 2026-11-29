@@ -1,0 +1,5 @@
+error: `return` cannot be used in a `when:` guard
+ --> tests/fail/when_return.12am:5:3
+  |
+5 |   return
+  |   ^^^^^^ evaluate to a `Bool` expression, or move the logic into a `def`

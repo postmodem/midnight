@@ -80,7 +80,11 @@ impl<'a> Checker<'a> {
                     }
                     self.plain_name("system", &decl.name.name, decl.name.span);
                     if self.claim_fn(&decl.name, FnSym::System) {
-                        self.systems.push(SystemInfo { decl, body: None });
+                        self.systems.push(SystemInfo {
+                            decl,
+                            guard: None,
+                            body: None,
+                        });
                     }
                 }
                 ast::Item::Const(decl) => match images::is_decl_form(&decl.value) {
@@ -861,6 +865,18 @@ impl<'a> Checker<'a> {
 
         for i in 0..self.systems.len() {
             let decl = self.systems[i].decl;
+            if let Some(guard_expr) = &decl.guard {
+                self.cx = FnCtx::new(BodyKind::Guard);
+                let checked = self.condition(guard_expr, false);
+                let cx = std::mem::replace(&mut self.cx, FnCtx::new(BodyKind::Top));
+                self.systems[i].guard = checked.map(|expr| tir::Body {
+                    locals: cx.locals,
+                    block: tir::Block {
+                        stmts: Vec::new(),
+                        value: Some(Box::new(expr)),
+                    },
+                });
+            }
             self.cx = FnCtx::new(BodyKind::System);
             self.cx.gpu = decl.gpu;
             let (block, _) = self.block(&decl.body, Mode::Stmt, None);

@@ -150,6 +150,97 @@ impl ForbiddenKind {
         }
     }
 
+    fn guard_diagnostic(self, program: &Program) -> (String, String) {
+        match self {
+            ForbiddenKind::ComponentWrite(id) => (
+                format!(
+                    "a `when:` guard cannot modify component `{}`",
+                    program.components[id.0].name
+                ),
+                "system guards are read-only; move state changes into a system body".to_string(),
+            ),
+            ForbiddenKind::ResourceWrite(id) => (
+                format!(
+                    "a `when:` guard cannot modify resource `{}`",
+                    program.resources[id.0].name
+                ),
+                "system guards are read-only; move state changes into a system body".to_string(),
+            ),
+            ForbiddenKind::TimeDtWrite => (
+                "a `when:` guard cannot modify `Time.dt`".to_string(),
+                "system guards are read-only; move state changes into a system body".to_string(),
+            ),
+            ForbiddenKind::Spawn => (
+                "`spawn` cannot be used in a `when:` guard".to_string(),
+                "system guards are read-only; make structural changes in a system body".to_string(),
+            ),
+            ForbiddenKind::Add => (
+                "`add` cannot be used in a `when:` guard".to_string(),
+                "system guards are read-only; make structural changes in a system body".to_string(),
+            ),
+            ForbiddenKind::Remove => (
+                "`remove` cannot be used in a `when:` guard".to_string(),
+                "system guards are read-only; make structural changes in a system body".to_string(),
+            ),
+            ForbiddenKind::Despawn => (
+                "`despawn` cannot be used in a `when:` guard".to_string(),
+                "system guards are read-only; make structural changes in a system body".to_string(),
+            ),
+            ForbiddenKind::Emit => (
+                "`emit` cannot be used in a `when:` guard".to_string(),
+                "system guards are read-only; handle events in a system body".to_string(),
+            ),
+            ForbiddenKind::On => (
+                "`on` cannot be used in a `when:` guard".to_string(),
+                "system guards are read-only; handle events in a system body".to_string(),
+            ),
+            ForbiddenKind::Rand => (
+                "`rand` cannot be used in a `when:` guard".to_string(),
+                "system guards must not advance random state".to_string(),
+            ),
+            ForbiddenKind::Srand => (
+                "`srand` cannot be used in a `when:` guard".to_string(),
+                "system guards must not advance random state".to_string(),
+            ),
+            ForbiddenKind::Puts => (
+                "`puts` cannot be used in a `when:` guard".to_string(),
+                "system guards must be read-only".to_string(),
+            ),
+            ForbiddenKind::Print => (
+                "`print` cannot be used in a `when:` guard".to_string(),
+                "system guards must be read-only".to_string(),
+            ),
+            ForbiddenKind::Clock => (
+                "`clock` cannot be used in a `when:` guard".to_string(),
+                "system guards must be read-only".to_string(),
+            ),
+            ForbiddenKind::Sleep => (
+                "`sleep` cannot be used in a `when:` guard".to_string(),
+                "system guards must be read-only".to_string(),
+            ),
+            ForbiddenKind::Exit => (
+                "`exit` cannot be used in a `when:` guard".to_string(),
+                "system guards must be read-only".to_string(),
+            ),
+            ForbiddenKind::WorldStop => (
+                "`World.stop` cannot be used in a `when:` guard".to_string(),
+                "system guards must be read-only".to_string(),
+            ),
+            ForbiddenKind::WorldTick => (
+                "`World.tick` cannot be used in a `when:` guard".to_string(),
+                "system guards must be read-only".to_string(),
+            ),
+            ForbiddenKind::WorldRun => (
+                "`World.run` cannot be used in a `when:` guard".to_string(),
+                "system guards must be read-only".to_string(),
+            ),
+            ForbiddenKind::WindowOpen => (
+                "`Window.open` cannot be used in a `when:` guard".to_string(),
+                "system guards must be read-only".to_string(),
+            ),
+        }
+    }
+
     fn note_phrase(self, program: &Program) -> String {
         match self {
             ForbiddenKind::ComponentWrite(id) => {
@@ -204,8 +295,15 @@ struct ForbiddenHit {
     span: Span,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReachKind {
+    RenderSystem,
+    Guard,
+}
+
 #[derive(Clone)]
-struct RenderReach<'p> {
+struct ReadOnlyReach<'p> {
+    kind: ReachKind,
     system: &'p str,
     call: Span,
     path: Vec<FuncId>,
@@ -219,8 +317,27 @@ fn func_name(program: &Program, id: FuncId) -> String {
     }
 }
 
-/// Checks render-phase reachability and render-system read-only purity across
-/// the typed program.
+fn hit_note(program: &Program, callee: FuncId, hit: &RenderOnlyHit, note_what: &str) -> String {
+    let callee_name = func_name(program, callee);
+    let origin_name = func_name(program, hit.origin);
+    if hit.path.is_empty() {
+        format!("`{origin_name}` {note_what}")
+    } else if hit.path.len() == 1 {
+        format!("`{callee_name}` calls `{origin_name}`, which {note_what}")
+    } else {
+        let through: Vec<String> = hit.path[..hit.path.len() - 1]
+            .iter()
+            .map(|f| func_name(program, *f))
+            .collect();
+        format!(
+            "`{callee_name}` reaches `{origin_name}` through {}, which {note_what}",
+            util::name_list(&through)
+        )
+    }
+}
+
+/// Checks render-phase reachability and read-only purity across render systems,
+/// `when:` guards, and the typed program.
 pub(super) fn check(program: &Program) -> Vec<Diagnostic> {
     let direct: Vec<Vec<Event>> = program
         .funcs
@@ -228,11 +345,13 @@ pub(super) fn check(program: &Program) -> Vec<Diagnostic> {
         .map(|f| scan_block(program, &f.body.locals, &f.body.block))
         .collect();
 
-    let func_render_only = compute_render_only(&direct);
+    let func_render_only = compute_render_only(&direct, |_| true);
+    let func_draws = compute_render_only(&direct, |k| matches!(k, RenderOnlyKind::Draw(_)));
+    let func_alpha = compute_render_only(&direct, |k| matches!(k, RenderOnlyKind::TimeAlpha));
     let func_forbidden = compute_forbidden(&direct);
 
     let mut errors = Vec::new();
-    let mut render_reached = vec![false; program.funcs.len()];
+    let mut readonly_reached = vec![false; program.funcs.len()];
 
     // 1. Simulation systems and top-level code: forbid Draw.* and Time.alpha
     //    directly and transitively through called functions.
@@ -245,10 +364,88 @@ pub(super) fn check(program: &Program) -> Vec<Diagnostic> {
     let main_events = scan_block(program, &program.main.locals, &program.main.block);
     check_sim_events(program, &main_events, &func_render_only, &mut errors);
 
-    // 2. Render systems and every function they reach: forbid simulation mutations
-    //    and effects.
-    let mut queue: VecDeque<(FuncId, RenderReach<'_>)> = VecDeque::new();
+    // 2. System `when:` guards and render systems (plus every function they
+    //    reach): forbid simulation mutations and effects; in `when:` guards,
+    //    also forbid `Draw.*` everywhere and `Time.alpha` on simulation systems.
+    let mut queue: VecDeque<(FuncId, ReadOnlyReach<'_>)> = VecDeque::new();
     for system in &program.systems {
+        if let Some(guard) = &system.guard {
+            let events = scan_block(program, &guard.locals, &guard.block);
+            for event in events {
+                match event {
+                    Event::Forbidden(kind, span) => {
+                        let (msg, label) = kind.guard_diagnostic(program);
+                        errors.push(Diagnostic::new(msg, span).label(label));
+                    }
+                    Event::RenderOnly(RenderOnlyKind::Draw(shape), span) => {
+                        errors.push(
+                            Diagnostic::new(
+                                format!(
+                                    "`Draw.{}` cannot be used in a `when:` guard",
+                                    shape.name()
+                                ),
+                                span,
+                            )
+                            .label("move drawing into the body of a `render system`"),
+                        );
+                    }
+                    Event::RenderOnly(RenderOnlyKind::TimeAlpha, span) if !system.render => {
+                        errors.push(
+                            Diagnostic::new(
+                                "`Time.alpha` can only be read in a `render system`",
+                                span,
+                            )
+                            .label("interpolation `Time.alpha` is only available during rendering"),
+                        );
+                    }
+                    Event::RenderOnly(RenderOnlyKind::TimeAlpha, _) => {}
+                    Event::Call(callee, call_span) => {
+                        if let Some(hit) = &func_draws[callee.0] {
+                            let callee_name = func_name(program, callee);
+                            let note = hit_note(program, callee, hit, "draws here");
+                            errors.push(
+                                Diagnostic::new(
+                                    format!(
+                                        "`{callee_name}` draws and cannot be called from a `when:` guard"
+                                    ),
+                                    call_span,
+                                )
+                                .label("called from a `when:` guard here")
+                                .note(note, hit.span),
+                            );
+                        }
+                        if !system.render
+                            && let Some(hit) = &func_alpha[callee.0]
+                        {
+                            let callee_name = func_name(program, callee);
+                            let note = hit_note(program, callee, hit, "reads `Time.alpha` here");
+                            errors.push(
+                                Diagnostic::new(
+                                    format!(
+                                        "`{callee_name}` reads `Time.alpha` and can only be called from a `render system`"
+                                    ),
+                                    call_span,
+                                )
+                                .label("called from simulation code here")
+                                .note(note, hit.span),
+                            );
+                        }
+                        if !readonly_reached[callee.0] {
+                            readonly_reached[callee.0] = true;
+                            queue.push_back((
+                                callee,
+                                ReadOnlyReach {
+                                    kind: ReachKind::Guard,
+                                    system: &system.name,
+                                    call: call_span,
+                                    path: vec![callee],
+                                },
+                            ));
+                        }
+                    }
+                }
+            }
+        }
         if !system.render {
             continue;
         }
@@ -260,11 +457,12 @@ pub(super) fn check(program: &Program) -> Vec<Diagnostic> {
                     errors.push(Diagnostic::new(msg, span).label(label));
                 }
                 Event::Call(callee, call_span) => {
-                    if !render_reached[callee.0] {
-                        render_reached[callee.0] = true;
+                    if !readonly_reached[callee.0] {
+                        readonly_reached[callee.0] = true;
                         queue.push_back((
                             callee,
-                            RenderReach {
+                            ReadOnlyReach {
+                                kind: ReachKind::RenderSystem,
                                 system: &system.name,
                                 call: call_span,
                                 path: vec![callee],
@@ -280,18 +478,24 @@ pub(super) fn check(program: &Program) -> Vec<Diagnostic> {
         for &event in &direct[func_id.0] {
             match event {
                 Event::Forbidden(kind, span) => {
-                    let (msg, label) = kind.diagnostic(program);
+                    let (msg, label) = match reach.kind {
+                        ReachKind::RenderSystem => kind.diagnostic(program),
+                        ReachKind::Guard => kind.guard_diagnostic(program),
+                    };
                     let mut diag = Diagnostic::new(msg, span).label(label);
                     let (last, through) = reach.path.split_last().expect("a path has a function");
                     let name = func_name(program, *last);
+                    let origin = match reach.kind {
+                        ReachKind::RenderSystem => format!("render system `{}`", reach.system),
+                        ReachKind::Guard => format!("`when:` guard of `{}`", reach.system),
+                    };
                     let note = if through.is_empty() {
-                        format!("render system `{}` calls `{name}` here", reach.system)
+                        format!("{origin} calls `{name}` here")
                     } else {
                         let names: Vec<String> =
                             through.iter().map(|f| func_name(program, *f)).collect();
                         format!(
-                            "render system `{}` reaches `{name}` from here, through {}",
-                            reach.system,
+                            "{origin} reaches `{name}` from here, through {}",
                             util::name_list(&names)
                         )
                     };
@@ -299,8 +503,8 @@ pub(super) fn check(program: &Program) -> Vec<Diagnostic> {
                     errors.push(diag);
                 }
                 Event::Call(callee, _) => {
-                    if !render_reached[callee.0] {
-                        render_reached[callee.0] = true;
+                    if !readonly_reached[callee.0] {
+                        readonly_reached[callee.0] = true;
                         let mut next = reach.clone();
                         next.path.push(callee);
                         queue.push_back((callee, next));
@@ -314,7 +518,7 @@ pub(super) fn check(program: &Program) -> Vec<Diagnostic> {
     // 3. Functions (even uncalled) that combine a render-only construct with a
     //    render-forbidden effect can never be called from either phase.
     for (i, func) in program.funcs.iter().enumerate() {
-        if render_reached[i] {
+        if readonly_reached[i] {
             continue;
         }
         let (Some(ro), Some(forb)) = (&func_render_only[i], &func_forbidden[i]) else {
@@ -382,25 +586,11 @@ fn check_sim_events(
                     continue;
                 };
                 let callee_name = func_name(program, callee);
-                let origin_name = func_name(program, hit.origin);
                 let (what, note_what) = match hit.kind {
                     RenderOnlyKind::Draw(_) => ("draws", "draws here"),
                     RenderOnlyKind::TimeAlpha => ("reads `Time.alpha`", "reads `Time.alpha` here"),
                 };
-                let note = if hit.path.is_empty() {
-                    format!("`{origin_name}` {note_what}")
-                } else if hit.path.len() == 1 {
-                    format!("`{callee_name}` calls `{origin_name}`, which {note_what}")
-                } else {
-                    let through: Vec<String> = hit.path[..hit.path.len() - 1]
-                        .iter()
-                        .map(|f| func_name(program, *f))
-                        .collect();
-                    format!(
-                        "`{callee_name}` reaches `{origin_name}` through {}, which {note_what}",
-                        util::name_list(&through)
-                    )
-                };
+                let note = hit_note(program, callee, hit, note_what);
                 errors.push(
                     Diagnostic::new(
                         format!(
@@ -417,7 +607,10 @@ fn check_sim_events(
     }
 }
 
-fn compute_render_only(direct: &[Vec<Event>]) -> Vec<Option<RenderOnlyHit>> {
+fn compute_render_only(
+    direct: &[Vec<Event>],
+    matches_kind: impl Fn(RenderOnlyKind) -> bool,
+) -> Vec<Option<RenderOnlyHit>> {
     let mut found: Vec<Option<RenderOnlyHit>> = vec![None; direct.len()];
     let mut settled = 0;
     while settled <= direct.len() {
@@ -428,7 +621,7 @@ fn compute_render_only(direct: &[Vec<Event>]) -> Vec<Option<RenderOnlyHit>> {
             let mut first: Option<RenderOnlyHit> = None;
             for &event in events {
                 match event {
-                    Event::RenderOnly(kind, span) => {
+                    Event::RenderOnly(kind, span) if matches_kind(kind) => {
                         first = Some(RenderOnlyHit {
                             kind,
                             origin: me,
@@ -437,6 +630,7 @@ fn compute_render_only(direct: &[Vec<Event>]) -> Vec<Option<RenderOnlyHit>> {
                         });
                         break;
                     }
+                    Event::RenderOnly(..) => {}
                     Event::Call(callee, _) => {
                         if let Some(hit) = &found[callee.0]
                             && hit.origin != me

@@ -1,0 +1,35 @@
+# expect: `Draw.*` is forbidden in `when:` guards on both simulation and render systems, directly and through called functions
+# at: lines 20, 21, 28, 29
+
+def leaf_draw -> Bool
+  Draw.rect(0, 0, 2, 2, Color(255, 255, 255))
+  true
+end
+
+def wrap_draw -> Bool
+  leaf_draw
+end
+
+def alpha_and_draw -> Bool
+  a = Time.alpha
+  Draw.circle(a, 0, 2, Color(255, 255, 255))
+  true
+end
+
+system sim when: if true
+  Draw.rect(0, 0, 2, 2, Color(255, 255, 255))
+  wrap_draw
+else
+  false
+end
+end
+
+render system show when: if true
+  Draw.line(0, 0, 1, 1, 1, Color(255, 255, 255))
+  alpha_and_draw
+else
+  false
+end
+end
+
+Window.open("T", 64, 64)

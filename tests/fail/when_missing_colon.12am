@@ -1,0 +1,9 @@
+# expect: `when` on a system header requires `:`
+# at: line 8
+
+resource Game
+  playing: Bool = true
+end
+
+system move when Game.playing
+end

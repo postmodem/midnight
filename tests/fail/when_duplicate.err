@@ -1,0 +1,5 @@
+error: a system can have only one `when:` guard
+ --> tests/fail/when_duplicate.12am:4:24
+  |
+4 | system move when: true when: false
+  |                        ^^^^ combine conditions with `&&`

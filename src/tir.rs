@@ -266,40 +266,44 @@ impl Capabilities {
         let gpu = program.systems.iter().any(|system| system.gpu);
         let render_systems = program.systems.iter().any(|system| system.render);
         let mut render_uses_alpha = false;
+        let mut check_alpha = |node: visit::Node<'_>| match node {
+            visit::Node::Place(
+                Place {
+                    kind: PlaceKind::Time(TimeField::Alpha),
+                    ..
+                },
+                _,
+            ) => render_uses_alpha = true,
+            visit::Node::Expr(Expr {
+                kind: ExprKind::Call { func, .. },
+                ..
+            })
+            | visit::Node::Stmt(Stmt {
+                kind:
+                    StmtKind::CompoundAssign {
+                        op: CompoundOp::Method(func),
+                        ..
+                    },
+                ..
+            }) if program.summaries.get(func.0).is_some_and(|summary| {
+                summary
+                    .effects
+                    .iter()
+                    .any(|e| e.kind == EffectKind::AlphaRead)
+            }) =>
+            {
+                render_uses_alpha = true;
+            }
+            _ => {}
+        };
         for system in &program.systems {
             if !system.render {
                 continue;
             }
-            visit::block(&system.body.block, &mut |node| match node {
-                visit::Node::Place(
-                    Place {
-                        kind: PlaceKind::Time(TimeField::Alpha),
-                        ..
-                    },
-                    _,
-                ) => render_uses_alpha = true,
-                visit::Node::Expr(Expr {
-                    kind: ExprKind::Call { func, .. },
-                    ..
-                })
-                | visit::Node::Stmt(Stmt {
-                    kind:
-                        StmtKind::CompoundAssign {
-                            op: CompoundOp::Method(func),
-                            ..
-                        },
-                    ..
-                }) if program.summaries.get(func.0).is_some_and(|summary| {
-                    summary
-                        .effects
-                        .iter()
-                        .any(|e| e.kind == EffectKind::AlphaRead)
-                }) =>
-                {
-                    render_uses_alpha = true;
-                }
-                _ => {}
-            });
+            if let Some(guard) = &system.guard {
+                visit::block(&guard.block, &mut check_alpha);
+            }
+            visit::block(&system.body.block, &mut check_alpha);
         }
         let mut caps = Capabilities {
             gpu,
@@ -356,6 +360,9 @@ impl Capabilities {
             visit::block(&func.body.block, &mut check_trig);
         }
         for system in &program.systems {
+            if let Some(guard) = &system.guard {
+                visit::block(&guard.block, &mut check_trig);
+            }
             if !system.gpu {
                 visit::block(&system.body.block, &mut check_trig);
             }
@@ -558,6 +565,9 @@ pub struct System {
     /// Declared `render system`, `gpu render system` or `strict gpu render
     /// system`. Runs during the render phase and is strictly read-only.
     pub render: bool,
+    /// Optional `when:` guard, evaluated on the CPU in 64-bit ordinary Midnight
+    /// before the system runs. Its block always has a `Bool` tail value.
+    pub guard: Option<Body>,
     pub body: Body,
     pub span: Span,
 }
@@ -1507,6 +1517,9 @@ pub mod visit {
             block(&func.body.block, f);
         }
         for system in &program.systems {
+            if let Some(guard) = &system.guard {
+                block(&guard.block, f);
+            }
             block(&system.body.block, f);
         }
         block(&program.main.block, f);

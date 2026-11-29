@@ -1,0 +1,5 @@
+error: system guards use `when:`
+ --> tests/fail/when_unless_header.12am:8:20
+  |
+8 | render system show unless: Game.paused
+  |                    ^^^^^^ write `render system show when: !…`

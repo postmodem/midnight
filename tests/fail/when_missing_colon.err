@@ -1,0 +1,5 @@
+error: expected `:` after `when`
+ --> tests/fail/when_missing_colon.12am:8:13
+  |
+8 | system move when Game.playing
+  |             ^^^^ write `system move when: …`

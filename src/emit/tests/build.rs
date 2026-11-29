@@ -199,6 +199,7 @@ pub fn system(p: &mut Program, name: &str, body: Body) {
         gpu: false,
         strict: false,
         render: false,
+        guard: None,
         body,
         span: S,
     });

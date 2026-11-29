@@ -1,0 +1,16 @@
+# expect: `when:` requires a `Bool` expression
+# at: lines 9, 12, 15
+
+enum Mode
+  Title
+  Playing
+end
+
+system a when: 1
+end
+
+system b when: "hi"
+end
+
+system c when: Mode::Title
+end

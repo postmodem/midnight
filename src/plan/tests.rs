@@ -1298,3 +1298,109 @@ World.run
         "upload    P  sim -> strict render show\n"
     );
 }
+
+#[test]
+fn guarded_systems_plan_cpu_guard_reads_and_preserve_render_stage() {
+    // Guarded GPU system reading only a resource adds zero transfers.
+    let res_guard = "
+component P
+  x: Float32
+end
+
+resource Game
+  playing: Bool = true
+end
+
+gpu system sim when: Game.playing
+  every P do |p|
+    p.x += 1.0
+  end
+end
+
+spawn P(1.0)
+";
+    assert_eq!(plan_of(res_guard), "");
+
+    // Guarded GPU system reading a GPU-named component via e[C] plans a `rows` download.
+    let row_guard = "
+component P
+  x: Float32
+end
+
+resource Focus
+  target: Entity = Entity.none
+end
+
+gpu system sim when: Focus.target.alive? && Focus.target[P].x > 0.0
+  every P do |p|
+    p.x += 1.0
+  end
+end
+
+Focus.target = spawn P(1.0)
+";
+    assert_eq!(plan_of(row_guard), "download  P  sim -> sim   rows\n");
+
+    // Guarded render system resolves to `render show` stage.
+    let render_guard = "
+component P
+  x: Float32
+end
+
+resource Focus
+  target: Entity = Entity.none
+end
+
+gpu system sim
+  every P do |p|
+    p.x += 1.0
+  end
+end
+
+gpu render system show when: Focus.target.alive? && Focus.target[P].x > 0.0
+  every P do |p|
+    Draw.rect(p.x, 0, 2, 2, Color(255, 255, 255))
+  end
+end
+
+Window.open(\"T\", 64, 64)
+Focus.target = spawn P(1.0)
+World.run
+";
+    assert_eq!(
+        plan_of(render_guard),
+        "download  P  sim -> render show   rows\n"
+    );
+
+    // Guarded CPU system reading P in `when:` before overwriting P in `body` still downloads P.
+    let read_before_overwrite = "
+component P
+  x: Float32
+end
+
+resource Focus
+  target: Entity = Entity.none
+end
+
+gpu system sim
+  every P do |p|
+    p.x += 1.0
+  end
+end
+
+system reset when: Focus.target.alive? && Focus.target[P].x > 10.0
+  every P do |p|
+    p.x = 0.0
+  end
+end
+
+Focus.target = spawn P(1.0)
+";
+    assert_eq!(
+        plan_of(read_before_overwrite),
+        "\
+upload    P  reset -> sim
+download  P  sim -> reset
+"
+    );
+}

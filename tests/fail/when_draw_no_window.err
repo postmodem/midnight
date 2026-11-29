@@ -1,0 +1,5 @@
+error: `Draw.rect` cannot be used in a `when:` guard
+ --> tests/fail/when_draw_no_window.12am:5:3
+  |
+5 |   Draw.rect(0, 0, 2, 2, Color(255, 255, 255))
+  |   ^^^^^^^^^ move drawing into the body of a `render system`

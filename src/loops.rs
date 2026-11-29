@@ -152,6 +152,9 @@ fn lines(program: &Program, sources: &SourceMap) -> Vec<Line> {
             strict: system.strict,
             render: system.render,
         };
+        if let Some(guard) = &system.guard {
+            printer.body(guard, &stands_in);
+        }
         printer.body(&system.body, &stands_in);
     }
     printer.body(&program.main, &StandsIn::TopLevel);

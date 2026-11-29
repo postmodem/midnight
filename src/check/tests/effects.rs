@@ -1332,3 +1332,67 @@ fn factors_stop_at_the_limit() {
     let weight = deep.join().expect("the nested loops check");
     assert_eq!(weight, [(Weight::LIMIT, vec![])]);
 }
+
+#[test]
+fn guard_queries_are_numbered_and_classified_as_cpu() {
+    let mut program = checked(
+        "\
+component G
+  n: Int32 = 0
+end
+
+gpu system step when: if World.count(P) > 0
+  total = 0
+  every P do |p|
+    total += p.n
+  end
+  total > 0
+else
+  false
+end
+  every G do |g|
+    g.n += 1
+  end
+end
+",
+    );
+    // Walk guard + body queries to verify distinct QueryIds (0, 1, 2).
+    let mut ids = Vec::new();
+    let system = &program.program.systems[0];
+    let guard = system.guard.as_ref().expect("guard");
+    tir::visit::block(&guard.block, &mut |node| match node {
+        tir::visit::Node::Expr(tir::Expr {
+            kind: tir::ExprKind::WorldCount(Some(q)),
+            ..
+        })
+        | tir::visit::Node::Stmt(tir::Stmt {
+            kind: tir::StmtKind::Every { query: q, .. },
+            ..
+        }) => ids.push(q.id),
+        _ => {}
+    });
+    tir::visit::block(&system.body.block, &mut |node| {
+        if let tir::visit::Node::Stmt(tir::Stmt {
+            kind: tir::StmtKind::Every { query: q, .. },
+            ..
+        }) = node
+        {
+            ids.push(q.id);
+        }
+    });
+    assert_eq!(ids, vec![QueryId(0), QueryId(1), QueryId(2)]);
+
+    // The `every` inside the GPU system's `when:` guard is CPU (`Cores`), not `Gpu`.
+    let mut guard_runs = Vec::new();
+    tir::visit::block(&guard.block, &mut |node| {
+        if let tir::visit::Node::Stmt(tir::Stmt {
+            kind: tir::StmtKind::Every { run, .. },
+            ..
+        }) = node
+        {
+            guard_runs.push(run.clone());
+        }
+    });
+    assert!(matches!(guard_runs.as_slice(), [Run::Cores(_)]));
+    assert!(matches!(program.runs().as_slice(), [Run::Gpu]));
+}

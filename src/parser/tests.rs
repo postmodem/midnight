@@ -298,18 +298,24 @@ fn item(item: &Item) -> String {
         Item::Enum(decl) => format!("enum {} {{ {} }}", decl.name.name, names(&decl.variants)),
         Item::Tag(tag) => format!("tag {}", tag.name.name),
         Item::Def(f) => func(f),
-        Item::System(system) => format!(
-            "{}{}{}system {} {}",
-            if system.strict.is_some() {
-                "strict "
-            } else {
-                ""
-            },
-            if system.gpu { "gpu " } else { "" },
-            if system.render { "render " } else { "" },
-            system.name.name,
-            block(&system.body)
-        ),
+        Item::System(system) => {
+            let guard = match &system.guard {
+                Some(guard) => format!(" when: {}", expr(guard)),
+                None => String::new(),
+            };
+            format!(
+                "{}{}{}system {}{guard} {}",
+                if system.strict.is_some() {
+                    "strict "
+                } else {
+                    ""
+                },
+                if system.gpu { "gpu " } else { "" },
+                if system.render { "render " } else { "" },
+                system.name.name,
+                block(&system.body)
+            )
+        }
         Item::Const(constant) => {
             format!("const {} = {}", constant.name.name, expr(&constant.value))
         }
@@ -2186,5 +2192,125 @@ fn render_system_headers_and_errors() {
         "`render` is a keyword and can't be used as a name",
         "render",
         "`render` goes before `system`: `render system name`",
+    );
+}
+
+#[test]
+fn system_when_guards_and_errors() {
+    assert_dumps(&[
+        (
+            "system move when: Game.playing\nend",
+            "system move when: Game.playing {}",
+        ),
+        (
+            "gpu system sim when: Game.mode == Mode::Playing && World.count(Particle) > 0\nend",
+            "gpu system sim when: ((Game.mode == Mode::Playing) && (World.count(Particle) > 0)) {}",
+        ),
+        (
+            "strict gpu system physics when: Game.active\nend",
+            "strict gpu system physics when: Game.active {}",
+        ),
+        (
+            "render system draw_hud when: Game.mode == Mode::Playing\nend",
+            "render system draw_hud when: (Game.mode == Mode::Playing) {}",
+        ),
+        (
+            "gpu render system draw_stars when: Window.focused? && !Game.in_menu\nend",
+            "gpu render system draw_stars when: (Window.focused? && (!Game.in_menu)) {}",
+        ),
+        (
+            "strict gpu render system draw_sim when: Game.mode == Mode::Playing\nend",
+            "strict gpu render system draw_sim when: (Game.mode == Mode::Playing) {}",
+        ),
+        (
+            "gpu system sim when: Game.active &&\n  World.count(Particle) > 0\nend",
+            "gpu system sim when: (Game.active && (World.count(Particle) > 0)) {}",
+        ),
+        (
+            "system move when: (\n  Game.active ||\n  Game.forced\n)\nend",
+            "system move when: (Game.active || Game.forced) {}",
+        ),
+        (
+            "system empty when: false end",
+            "system empty when: false {}",
+        ),
+    ]);
+    assert_error(
+        "system move when Game.playing\nend",
+        "expected `:` after `when`",
+        "when",
+        "write `system move when: …`",
+    );
+    assert_error(
+        "gpu render system draw_all when Game.playing\nend",
+        "expected `:` after `when`",
+        "when",
+        "write `gpu render system draw_all when: …`",
+    );
+    assert_error(
+        "system move when:\n  Game.playing\nend",
+        "expected a condition after `when:`",
+        "when:",
+        "write a `Bool` expression on the same line, or wrap it in parentheses",
+    );
+    assert_error(
+        "system move when: end",
+        "expected a condition after `when:`",
+        "when:",
+        "write a `Bool` expression on the same line, or wrap it in parentheses",
+    );
+    assert_error(
+        "system move when:",
+        "expected a condition after `when:`",
+        "when:",
+        "write a `Bool` expression on the same line, or wrap it in parentheses",
+    );
+    assert_error(
+        "system move if: Game.playing\nend",
+        "system guards use `when:`",
+        "if",
+        "write `system move when: …`",
+    );
+    assert_error(
+        "gpu system sim if Game.playing\nend",
+        "system guards use `when:`",
+        "if",
+        "write `gpu system sim when: …`",
+    );
+    assert_error(
+        "render system draw unless: Game.paused\nend",
+        "system guards use `when:`",
+        "unless",
+        "write `render system draw when: !…`",
+    );
+    assert_error(
+        "strict gpu render system draw unless Game.paused\nend",
+        "system guards use `when:`",
+        "unless",
+        "write `strict gpu render system draw when: !…`",
+    );
+    assert_error(
+        "system move when: a when: b\nend",
+        "a system can have only one `when:` guard",
+        "when",
+        "combine conditions with `&&`",
+    );
+    assert_error(
+        "system move when: Game.x = 1\nend",
+        "assignment is a statement, not an expression",
+        "=",
+        "to compare, write `==`; to assign, use a line of its own",
+    );
+    assert_error(
+        "system move() when: true\nend",
+        "a system takes no parameters",
+        "(",
+        "systems read what they need from resources and queries",
+    );
+    assert_error(
+        "system move when: foo do\nend\nend",
+        "`foo` does not take a `do` block",
+        "foo",
+        "only `times`, `upto`, `downto`, `each` and `each_with_index` take one",
     );
 }

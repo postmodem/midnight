@@ -1,0 +1,5 @@
+error: expected a condition after `when:`
+ --> tests/fail/when_empty.12am:8:13
+  |
+8 | system move when:
+  |             ^^^^^ write a `Bool` expression on the same line, or wrap it in parentheses

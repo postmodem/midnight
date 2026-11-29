@@ -1268,6 +1268,9 @@ pub(super) fn analyze(program: &mut Program) {
         walk::block(&mut func.body.block, &mut number);
     }
     for system in &mut program.systems {
+        if let Some(guard) = &mut system.guard {
+            walk::block(&mut guard.block, &mut number);
+        }
         walk::block(&mut system.body.block, &mut number);
     }
     walk::block(&mut program.main.block, &mut number);
@@ -1316,6 +1319,10 @@ pub(super) fn analyze(program: &mut Program) {
             analysis.body(&func.body.locals, &scanned.outer);
         }
         for system in &program.systems {
+            if let Some(guard) = &system.guard {
+                let outer = scan(&analysis.unfit, &guard.locals, &guard.block).outer;
+                analysis.body(&guard.locals, &outer);
+            }
             let body = &system.body;
             let outer = scan(&analysis.unfit, &body.locals, &body.block).outer;
             if system.gpu {
@@ -1348,6 +1355,9 @@ pub(super) fn analyze(program: &mut Program) {
         walk::block(&mut func.body.block, &mut place);
     }
     for system in &mut program.systems {
+        if let Some(guard) = &mut system.guard {
+            walk::block(&mut guard.block, &mut place);
+        }
         walk::block(&mut system.body.block, &mut place);
     }
     walk::block(&mut program.main.block, &mut place);

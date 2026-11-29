@@ -1,0 +1,24 @@
+# expect: `Time.alpha` is forbidden in simulation and GPU system `when:` guards, directly and through helpers
+# at: lines 12, 15, 18
+
+component P
+  x: Float32 = 0.0
+end
+
+def read_alpha -> Bool
+  Time.alpha >= 0.5
+end
+
+system sim when: Time.alpha >= 0.5
+end
+
+system sim_helper when: read_alpha
+end
+
+gpu system gsim when: Time.alpha >= 0.5
+  every P do |p|
+    p.x += 1.0
+  end
+end
+
+Window.open("T", 64, 64)

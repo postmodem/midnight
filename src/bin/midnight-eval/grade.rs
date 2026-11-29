@@ -943,6 +943,18 @@ mod tests {
             declaration("strict gpu render system exact_draw"),
             Some("exact_draw".to_string())
         );
+        assert_eq!(
+            declaration("system move when: Game.playing"),
+            Some("move".to_string())
+        );
+        assert_eq!(
+            declaration("gpu system sim when: Game.mode == Mode::Playing"),
+            Some("sim".to_string())
+        );
+        assert_eq!(
+            declaration("strict gpu render system draw_sim when: Game.active"),
+            Some("draw_sim".to_string())
+        );
         assert!(is_system_row("render system show", "show"));
         assert!(is_system_row("gpu render system show", "show"));
         assert!(is_system_row("strict gpu render system show", "show"));
