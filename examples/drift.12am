@@ -16,6 +16,25 @@
 WHITE = Color(255, 255, 255)
 PI = Math::PI
 TWO_PI = Math::PI * 2.0
+TRACK_W = 288
+TRACK_H = 160
+
+# Whole-number scale that fits the track inside the window, at least 1.
+def zoom -> Int
+  k = Window.width / TRACK_W
+  k = Window.height / TRACK_H if Window.height / TRACK_H < k
+  k = 1 if k < 1
+  k
+end
+
+# Origin of the 320 by 200 course centered in the window at the current zoom.
+def left -> Int
+  (Window.width - 320 * zoom) / 2
+end
+
+def top -> Int
+  (Window.height - 200 * zoom) / 2
+end
 
 ROAD_COLORS = [
   Color(34, 88, 44),    # 0: grass
@@ -283,42 +302,46 @@ system fade_skids
 end
 
 system show
+  k = zoom
+  ox = left
+  oy = top
+
   # Outer circuit built from two tiles and quarter turns.
-  Draw.image(32, 36, ROAD_CORNER, 2, WHITE)
-  Draw.image(256, 36, ROAD_CORNER.turn_cw, 2, WHITE)
-  Draw.image(256, 132, ROAD_CORNER.turn_180, 2, WHITE)
-  Draw.image(32, 132, ROAD_CORNER.turn_ccw, 2, WHITE)
+  Draw.image(ox + 32 * k, oy + 36 * k, ROAD_CORNER, 2 * k, WHITE)
+  Draw.image(ox + 256 * k, oy + 36 * k, ROAD_CORNER.turn_cw, 2 * k, WHITE)
+  Draw.image(ox + 256 * k, oy + 132 * k, ROAD_CORNER.turn_180, 2 * k, WHITE)
+  Draw.image(ox + 32 * k, oy + 132 * k, ROAD_CORNER.turn_ccw, 2 * k, WHITE)
 
   6.times do |i|
     tx = 64 + i * 32
-    Draw.image(tx, 36, ROAD_STRAIGHT, 2, WHITE)
-    Draw.image(tx, 132, ROAD_STRAIGHT.turn_180, 2, WHITE)
+    Draw.image(ox + tx * k, oy + 36 * k, ROAD_STRAIGHT, 2 * k, WHITE)
+    Draw.image(ox + tx * k, oy + 132 * k, ROAD_STRAIGHT.turn_180, 2 * k, WHITE)
   end
   2.times do |i|
     ty = 68 + i * 32
-    Draw.image(256, ty, ROAD_STRAIGHT.turn_cw, 2, WHITE)
-    Draw.image(32, ty, ROAD_STRAIGHT.turn_ccw, 2, WHITE)
+    Draw.image(ox + 256 * k, oy + ty * k, ROAD_STRAIGHT.turn_cw, 2 * k, WHITE)
+    Draw.image(ox + 32 * k, oy + ty * k, ROAD_STRAIGHT.turn_ccw, 2 * k, WHITE)
   end
 
   # Checkered start/finish line across the top straight.
-  Draw.image(156, 40, FINISH, 2, WHITE)
+  Draw.image(ox + 156 * k, oy + 40 * k, FINISH, 2 * k, WHITE)
 
   # Infield markings and controls hint.
-  Draw.rect(72, 74, 176, 52, Color(28, 74, 38))
-  Draw.text(124, 82, "DRIFT", 24, Color(236, 236, 224))
+  Draw.rect(ox + 72 * k, oy + 74 * k, 176 * k, 52 * k, Color(28, 74, 38))
+  Draw.text(ox + 124 * k, oy + 82 * k, "DRIFT", 24 * k, Color(236, 236, 224))
   if Time.tick <= 120
-    Draw.text(88, 110, "ARROWS / WASD STEER", 12, Color(196, 224, 196))
+    Draw.text(ox + 88 * k, oy + 110 * k, "ARROWS / WASD STEER", 12 * k, Color(196, 224, 196))
   end
 
   # Fading tire skid marks.
   each Skid do |mark|
     alpha = (mark.life * 4).clamp(0, 160)
-    Draw.rect(mark.x - 3.0, mark.y - 1.0, 6.0, 2.0, Color(20, 20, 24, alpha), angle: mark.angle)
+    Draw.rect(ox + (mark.x - 3.0) * k, oy + (mark.y - 1.0) * k, 6.0 * k, 2.0 * k, Color(20, 20, 24, alpha), angle: mark.angle)
   end
 
-  # Cars drawn centered at (car.x, car.y) at scale 2.
+  # Cars drawn centered at (car.x, car.y) at scale 2 * zoom.
   each Car do |car|
-    Draw.image(car.x - CAR.width, car.y - CAR.height, CAR, 2, car.tint, angle: car.heading)
+    Draw.image(ox + (car.x - CAR.width) * k, oy + (car.y - CAR.height) * k, CAR, 2 * k, car.tint, angle: car.heading)
   end
 end
 
