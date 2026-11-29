@@ -1679,3 +1679,111 @@ int main(void) {
     return 0;
 }
 "#;
+
+#[test]
+fn color_hex_emits_identical_c_and_wgsl_to_same_line_color_constructor() {
+    let hex_src = "\
+BG = Color.hex(\"#101020\")
+GOLD = Color.hex('#fc0')
+GLOW = Color.hex(\"#ff880080\")
+
+struct Theme
+  fg: Color = Color.hex(\"#f80c\")
+end
+
+component Tint
+  c: Color = Color.hex(\"#fff\")
+end
+
+component Body
+  x: Float32
+  c: Color
+end
+
+resource Palette
+  accent: Color = Color.hex(\"#123456\")
+end
+
+system cpu_split
+  every Tint do |t|
+    t.c = Color.hex(\"#0f8\")
+  end
+end
+
+gpu system gpu_paint
+  every Body do |b|
+    b.c = Color.hex(\"#ff8800\")
+  end
+end
+
+strict gpu system strict_paint
+  every Body do |b|
+    b.c = Color.hex(\"#10203040\")
+  end
+end
+
+spawn Tint()
+spawn Body(1.0, Color.hex(\"#abcdef\"))
+World.tick
+puts BG.b, GOLD.g, GLOW.a, Theme().fg.a, Palette.accent.r
+";
+
+    let dec_src = "\
+BG = Color(16, 16, 32, 255)
+GOLD = Color(255, 204, 0, 255)
+GLOW = Color(255, 136, 0, 128)
+
+struct Theme
+  fg: Color = Color(255, 136, 0, 204)
+end
+
+component Tint
+  c: Color = Color(255, 255, 255, 255)
+end
+
+component Body
+  x: Float32
+  c: Color
+end
+
+resource Palette
+  accent: Color = Color(18, 52, 86, 255)
+end
+
+system cpu_split
+  every Tint do |t|
+    t.c = Color(0, 255, 136, 255)
+  end
+end
+
+gpu system gpu_paint
+  every Body do |b|
+    b.c = Color(255, 136, 0, 255)
+  end
+end
+
+strict gpu system strict_paint
+  every Body do |b|
+    b.c = Color(16, 32, 48, 64)
+  end
+end
+
+spawn Tint()
+spawn Body(1.0, Color(171, 205, 239, 255))
+World.tick
+puts BG.b, GOLD.g, GLOW.a, Theme().fg.a, Palette.accent.r
+";
+
+    let (hex_prog, hex_sources) = compile(hex_src);
+    let (dec_prog, dec_sources) = compile(dec_src);
+    assert_eq!(
+        crate::emit::emit(&hex_prog, &hex_sources),
+        crate::emit::emit(&dec_prog, &dec_sources),
+        "emit-c must be byte-for-byte identical"
+    );
+    assert_eq!(
+        crate::emit::emit_wgsl(&hex_prog, &hex_sources),
+        crate::emit::emit_wgsl(&dec_prog, &dec_sources),
+        "emit-wgsl must be byte-for-byte identical"
+    );
+}

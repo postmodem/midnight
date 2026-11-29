@@ -1,0 +1,29 @@
+error: hex color must start with `#`
+ --> tests/fail/color_hex_palette.12am:4:17
+  |
+4 | BAD = Color.hex("bad")
+  |                 ^^^^^ write `Color.hex("#bad")`
+
+error: hex color must start with `#`
+ --> tests/fail/color_hex_palette.12am:7:18
+  |
+7 | PAL = [Color.hex("nope")]
+  |                  ^^^^^^ write `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`
+
+error: hex color must start with `#`
+  --> tests/fail/color_hex_palette.12am:10:31
+   |
+10 | IMG3 = Image(2, 1, [Color.hex("ff8800"), Color.hex("#12")], ["01"])
+   |                               ^^^^^^^^ write `Color.hex("#ff8800")`
+
+error: invalid hex color `#12`
+  --> tests/fail/color_hex_palette.12am:10:52
+   |
+10 | IMG3 = Image(2, 1, [Color.hex("ff8800"), Color.hex("#12")], ["01"])
+   |                                                    ^^^^^ expected `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`
+
+error: the colors of a picture are written out
+  --> tests/fail/color_hex_palette.12am:12:20
+   |
+12 | IMG4 = Image(1, 1, [Color.hex("#fff") do end], ["0"])
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^ a list of `Color(r, g, b)` with numbers or `Color.hex("…")`, or a constant written so

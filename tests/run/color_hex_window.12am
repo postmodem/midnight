@@ -1,0 +1,31 @@
+# `Color.hex` in `Window.background`, `Draw.rect`, and written `Image` palettes
+# (inline, via earlier `Color` constant, and via palette constant).
+
+LEAF = Color.hex("#145a28")
+PAL = [Color.hex("#145a28"), Color(255, 255, 255), Color.hex("#f80c")]
+
+INLINE = Image(2, 2, [Color.hex("#145a28"), Color.hex('#fff')], [
+  "01",
+  "10"
+])
+
+CONST_ITEM = Image(2, 2, [LEAF], [
+  "0.",
+  ".0"
+])
+
+PAL_IMG = Image(3, 1, PAL, [
+  "012"
+])
+
+system show
+  Window.background = Color.hex("#101020")
+  Draw.rect(2, 2, 10, 10, Color.hex("#fc0"))
+  Draw.image(16, 2, INLINE, 4, Color.hex("#ffffff"))
+  Draw.image(28, 2, CONST_ITEM, 4, Color.hex("#ffffffc0"))
+  Draw.image(40, 2, PAL_IMG, 4, Color.hex("#fff"))
+end
+
+Window.open("Hex", 64, 32)
+World.tick
+puts "ok"

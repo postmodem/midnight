@@ -417,22 +417,22 @@ P4 = Image(1, 1, [Color(r: 1, g: 2, b: 3)], [\".\"])
             (
                 "the colors of a picture are written out",
                 "[]",
-                "a list of `Color(r, g, b)` with numbers, or a constant written so",
+                "a list of `Color(r, g, b)` with numbers or `Color.hex(\"…\")`, or a constant written so",
             ),
             (
                 "the colors of a picture are written out",
                 "[C2]",
-                "a list of `Color(r, g, b)` with numbers, or a constant written so",
+                "a list of `Color(r, g, b)` with numbers or `Color.hex(\"…\")`, or a constant written so",
             ),
             (
                 "the colors of a picture are written out",
                 "[Color(1 + 1, 2, 3)]",
-                "a list of `Color(r, g, b)` with numbers, or a constant written so",
+                "a list of `Color(r, g, b)` with numbers or `Color.hex(\"…\")`, or a constant written so",
             ),
             (
                 "the colors of a picture are written out",
                 "[Color(r: 1, g: 2, b: 3)]",
-                "a list of `Color(r, g, b)` with numbers, or a constant written so",
+                "a list of `Color(r, g, b)` with numbers or `Color.hex(\"…\")`, or a constant written so",
             ),
         ],
     );
@@ -1027,5 +1027,71 @@ fn declaration_count_limit_65535() {
     assert_eq!(
         errs[0].message,
         "a program has at most 65535 images and sheets"
+    );
+}
+
+#[test]
+fn written_picture_palettes_accept_and_validate_color_hex() {
+    let program = ok("\
+LEAF = Color.hex(\"#145a28\")
+PAL = [Color.hex(\"#145a28\"), Color(255, 255, 255), Color.hex(\"#f80c\")]
+P1 = Image(2, 1, [Color.hex(\"#145a28\"), Color.hex('#fff')], [\"01\"])
+P2 = Image(1, 1, [LEAF], [\"0\"])
+P3 = Image(3, 1, PAL, [\"012\"])
+puts P1.width, P2.width, P3.width
+");
+    assert_eq!(
+        program.images[0].rgba,
+        [20, 90, 40, 255, 255, 255, 255, 255]
+    );
+    assert_eq!(program.images[1].rgba, [20, 90, 40, 255]);
+    assert_eq!(
+        program.images[2].rgba,
+        [20, 90, 40, 255, 255, 255, 255, 255, 255, 136, 0, 204]
+    );
+
+    // Inline malformed Color.hex reports its exact diagnostic without a follow-up bad_palette.
+    assert_errors(
+        "P = Image(2, 1, [Color.hex(\"ff8800\"), Color.hex(\"#12\")], [\"01\"])\n",
+        &[
+            (
+                "hex color must start with `#`",
+                "\"ff8800\"",
+                "write `Color.hex(\"#ff8800\")`",
+            ),
+            (
+                "invalid hex color `#12`",
+                "\"#12\"",
+                "expected `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`",
+            ),
+        ],
+    );
+
+    // `Color.hex` with a `do` block in a palette is rejected.
+    assert_errors(
+        "P = Image(1, 1, [Color.hex(\"#fff\") do end], [\"0\"])\n",
+        &[(
+            "the colors of a picture are written out",
+            "[Color.hex(\"#fff\") do end]",
+            "a list of `Color(r, g, b)` with numbers or `Color.hex(\"…\")`, or a constant written so",
+        )],
+    );
+
+    // Failed Color constant and failed palette constant emit only their own error, no bad_palette.
+    assert_errors(
+        "BAD = Color.hex(\"bad\")\nP = Image(1, 1, [BAD], [\"0\"])\n",
+        &[(
+            "hex color must start with `#`",
+            "\"bad\"",
+            "write `Color.hex(\"#bad\")`",
+        )],
+    );
+    assert_errors(
+        "PAL = [Color.hex(\"bad\")]\nP = Image(1, 1, PAL, [\"0\"])\n",
+        &[(
+            "hex color must start with `#`",
+            "\"bad\"",
+            "write `Color.hex(\"#bad\")`",
+        )],
     );
 }

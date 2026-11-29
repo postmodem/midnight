@@ -1,0 +1,19 @@
+# expect: `Color.hex` format diagnostics: missing `#` (with and without suggestion), wrong length, invalid digits, whitespace, control char, backtick, and UTF-8
+# at: lines 4-19
+
+puts Color.hex("ff8800")
+puts Color.hex("red")
+puts Color.hex("")
+puts Color.hex(" #fff")
+puts Color.hex("#")
+puts Color.hex("#12")
+puts Color.hex("#12345")
+puts Color.hex("#123456789")
+puts Color.hex("#gggggg")
+puts Color.hex("#ff 8800")
+puts Color.hex("#fff ")
+puts Color.hex("#1234g")
+puts Color.hex("#fff\n")
+puts Color.hex("#fff`")
+puts Color.hex("#🎉")
+puts Color.hex("#123456789012345678901234567890123")

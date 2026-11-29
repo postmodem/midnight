@@ -1,0 +1,59 @@
+error: the argument of `Color.hex` is written out
+ --> tests/fail/color_hex_calls.12am:7:15
+  |
+7 | C = Color.hex(s)
+  |               ^ write a plain hex string literal, like `Color.hex("#ff8800")`
+
+error: unknown method `rgb` for the type `Color`
+ --> tests/fail/color_hex_calls.12am:9:12
+  |
+9 | puts Color.rgb(1, 2, 3)
+  |            ^^^ the type has `Color.hex(…)` and `Color(r, g, b)`
+
+error: `Color.hex` takes 1 argument, but none were given
+  --> tests/fail/color_hex_calls.12am:10:6
+   |
+10 | puts Color.hex
+   |      ^^^^^^^^^
+
+error: `Color.hex` takes 1 argument, but none were given
+  --> tests/fail/color_hex_calls.12am:11:6
+   |
+11 | puts Color.hex()
+   |      ^^^^^^^^^^^
+
+error: `Color.hex` takes 1 argument, but 2 were given
+  --> tests/fail/color_hex_calls.12am:12:6
+   |
+12 | puts Color.hex("#fff", 1)
+   |      ^^^^^^^^^^^^^^^^^^^^
+
+error: `Color.hex` takes no keyword arguments
+  --> tests/fail/color_hex_calls.12am:13:16
+   |
+13 | puts Color.hex(code: "#fff")
+   |                ^^^^ pass the value by position
+
+error: the argument of `Color.hex` is written out
+  --> tests/fail/color_hex_calls.12am:14:16
+   |
+14 | puts Color.hex(s)
+   |                ^ write a plain hex string literal, like `Color.hex("#ff8800")`
+
+error: the argument of `Color.hex` is written out
+  --> tests/fail/color_hex_calls.12am:15:16
+   |
+15 | puts Color.hex(HEX)
+   |                ^^^ write a plain hex string literal, like `Color.hex("#ff8800")`
+
+error: the argument of `Color.hex` is written out
+  --> tests/fail/color_hex_calls.12am:16:16
+   |
+16 | puts Color.hex("##{x}")
+   |                ^^^^^^^ write a plain hex string literal, like `Color.hex("#ff8800")`
+
+error: can't assign to this expression
+  --> tests/fail/color_hex_calls.12am:17:1
+   |
+17 | Color.hex("#fff").r = 1
+   | ^^^^^^^^^^^^^^^^^^^ only variables, query parameters, `entity[Component]`, resource fields and their parts can be assigned

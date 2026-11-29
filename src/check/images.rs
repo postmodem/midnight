@@ -122,6 +122,99 @@ pub(super) fn is_negative_number_literal(expr: &ast::Expr) -> bool {
     }
 }
 
+/// Why a hex color literal is invalid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum HexColorError {
+    MissingHashSuggest,
+    MissingHash,
+    InvalidDigit,
+    WrongLength,
+}
+
+fn hex_nibble(b: u8) -> u8 {
+    match b {
+        b'0'..=b'9' => b - b'0',
+        b'a'..=b'f' => 10 + (b - b'a'),
+        b'A'..=b'F' => 10 + (b - b'A'),
+        _ => unreachable!("validated as ASCII hex digit"),
+    }
+}
+
+/// Parses `#RGB`, `#RGBA`, `#RRGGBB`, or `#RRGGBBAA` into `[r, g, b, a]`.
+pub(super) fn parse_hex_color(s: &str) -> Result<[u8; 4], HexColorError> {
+    let Some(rest) = s.strip_prefix('#') else {
+        if matches!(s.len(), 3 | 4 | 6 | 8) && s.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(HexColorError::MissingHashSuggest);
+        }
+        return Err(HexColorError::MissingHash);
+    };
+    if rest.is_empty() {
+        return Err(HexColorError::WrongLength);
+    }
+    if !rest.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(HexColorError::InvalidDigit);
+    }
+    let b = rest.as_bytes();
+    match b.len() {
+        3 => Ok([
+            hex_nibble(b[0]) * 17,
+            hex_nibble(b[1]) * 17,
+            hex_nibble(b[2]) * 17,
+            255,
+        ]),
+        4 => Ok([
+            hex_nibble(b[0]) * 17,
+            hex_nibble(b[1]) * 17,
+            hex_nibble(b[2]) * 17,
+            hex_nibble(b[3]) * 17,
+        ]),
+        6 => Ok([
+            hex_nibble(b[0]) * 16 + hex_nibble(b[1]),
+            hex_nibble(b[2]) * 16 + hex_nibble(b[3]),
+            hex_nibble(b[4]) * 16 + hex_nibble(b[5]),
+            255,
+        ]),
+        8 => Ok([
+            hex_nibble(b[0]) * 16 + hex_nibble(b[1]),
+            hex_nibble(b[2]) * 16 + hex_nibble(b[3]),
+            hex_nibble(b[4]) * 16 + hex_nibble(b[5]),
+            hex_nibble(b[6]) * 16 + hex_nibble(b[7]),
+        ]),
+        _ => Err(HexColorError::WrongLength),
+    }
+}
+
+/// If `expr` is `Color.hex` or `Color.hex(…)` with no `do` block, returns its
+/// arguments (`None` when called without parentheses).
+fn color_hex_args(expr: &ast::Expr) -> Option<Option<&[ast::Arg]>> {
+    let ast::ExprKind::Member {
+        recv,
+        name,
+        args,
+        block: None,
+    } = &expr.kind
+    else {
+        return None;
+    };
+    if matches!(&recv.kind, ast::ExprKind::Const(owner) if owner == "Color") && name.name == "hex" {
+        Some(args.as_deref())
+    } else {
+        None
+    }
+}
+
+/// Silently decodes a valid `Color.hex("…")` literal into `[r, g, b, a]`.
+fn parse_color_hex_lit(args: Option<&[ast::Arg]>) -> Option<[u8; 4]> {
+    let [arg] = args? else {
+        return None;
+    };
+    if arg.name.is_some() {
+        return None;
+    }
+    let text = plain_string(&arg.value)?;
+    parse_hex_color(&text).ok()
+}
+
 /// Parses `Color(r, g, b)` or `Color(r, g, b, a)` with positional integer
 /// literals in `0..=255`.
 fn parse_color_lit(args: &[ast::Arg]) -> Option<[u8; 4]> {
@@ -576,6 +669,80 @@ impl<'a> Checker<'a> {
         })
     }
 
+    /// Checks `Color.hex(…)` arguments and returns the decoded `[r, g, b, a]`.
+    /// When `probe` is true, probes invalid or extra argument expressions so
+    /// independent errors inside them are reported in the same pass.
+    pub(super) fn check_color_hex(
+        &mut self,
+        args: Option<&[ast::Arg]>,
+        span: Span,
+        probe: bool,
+    ) -> Option<[u8; 4]> {
+        let arg_slice = args.unwrap_or(&[]);
+        self.no_keywords("Color.hex", arg_slice);
+        let has_keyword = arg_slice.iter().any(|a| a.name.is_some());
+        if !self.arity("Color.hex", 1, arg_slice.len(), span) {
+            if probe {
+                for arg in arg_slice {
+                    self.probe(&arg.value);
+                }
+            }
+            return None;
+        }
+        let arg = &arg_slice[0].value;
+        let Some(text) = plain_string(arg) else {
+            self.err_label(
+                "the argument of `Color.hex` is written out",
+                arg.span,
+                "write a plain hex string literal, like `Color.hex(\"#ff8800\")`",
+            );
+            if probe {
+                self.probe(arg);
+            }
+            return None;
+        };
+        let bytes = match parse_hex_color(&text) {
+            Ok(bytes) => bytes,
+            Err(HexColorError::MissingHashSuggest) => {
+                self.err_label(
+                    "hex color must start with `#`",
+                    arg.span,
+                    format!("write `Color.hex(\"#{text}\")`"),
+                );
+                return None;
+            }
+            Err(HexColorError::MissingHash) => {
+                self.err_label(
+                    "hex color must start with `#`",
+                    arg.span,
+                    "write `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`",
+                );
+                return None;
+            }
+            Err(err @ (HexColorError::InvalidDigit | HexColorError::WrongLength)) => {
+                let message = if text.chars().count() <= 32
+                    && !text.chars().any(|c| c.is_control() || c == '`')
+                {
+                    format!("invalid hex color `{text}`")
+                } else {
+                    "invalid hex color".to_string()
+                };
+                let label = match err {
+                    HexColorError::InvalidDigit => {
+                        "use hex digits `0` to `9`, `a` to `f` or `A` to `F`"
+                    }
+                    HexColorError::WrongLength => {
+                        "expected `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`"
+                    }
+                    _ => unreachable!(),
+                };
+                self.err_label(message, arg.span, label);
+                return None;
+            }
+        };
+        (!has_keyword).then_some(bytes)
+    }
+
     /// Parses the `colors` argument of a written picture. Reports an error on
     /// `arg.span` if invalid.
     fn parse_palette(
@@ -599,7 +766,10 @@ impl<'a> Checker<'a> {
                     );
                     return None;
                 }
-                let ast::ExprKind::List(items) = &self.consts[id.0].value.kind else {
+                self.force_const(id);
+                self.const_type(id)?;
+                let value = self.consts[id.0].value;
+                let ast::ExprKind::List(items) = &value.kind else {
                     self.bad_palette(arg.span);
                     return None;
                 };
@@ -617,7 +787,24 @@ impl<'a> Checker<'a> {
         }
 
         let mut palette = Vec::with_capacity(items.len());
+        let mut failed = false;
         for item in items {
+            if let Some(hex_args) = color_hex_args(item) {
+                let color = if const_name.is_none() {
+                    self.check_color_hex(hex_args, item.span, false)
+                } else {
+                    parse_color_hex_lit(hex_args)
+                };
+                match color {
+                    Some(c) => palette.push(c),
+                    None if const_name.is_none() => failed = true,
+                    None => {
+                        self.bad_palette(arg.span);
+                        return None;
+                    }
+                }
+                continue;
+            }
             let color = match &item.kind {
                 ast::ExprKind::Construct { name, args } if name.name == "Color" => {
                     parse_color_lit(args)
@@ -626,11 +813,17 @@ impl<'a> Checker<'a> {
                     Some(Global::Const(cid))
                         if self.consts[cid.0].decl_order < item_order_limit =>
                     {
-                        match &self.consts[cid.0].value.kind {
-                            ast::ExprKind::Construct { name, args } if name.name == "Color" => {
-                                parse_color_lit(args)
-                            }
-                            _ => None,
+                        self.force_const(cid);
+                        self.const_type(cid)?;
+                        let value = self.consts[cid.0].value;
+                        if let Some(hex_args) = color_hex_args(value) {
+                            parse_color_hex_lit(hex_args)
+                        } else if let ast::ExprKind::Construct { name, args } = &value.kind
+                            && name.name == "Color"
+                        {
+                            parse_color_lit(args)
+                        } else {
+                            None
                         }
                     }
                     _ => None,
@@ -638,10 +831,15 @@ impl<'a> Checker<'a> {
                 _ => None,
             };
             let Some(color) = color else {
-                self.bad_palette(arg.span);
+                if !failed {
+                    self.bad_palette(arg.span);
+                }
                 return None;
             };
             palette.push(color);
+        }
+        if failed {
+            return None;
         }
         Some((palette, const_name))
     }
@@ -650,7 +848,7 @@ impl<'a> Checker<'a> {
         self.err_label(
             "the colors of a picture are written out",
             span,
-            "a list of `Color(r, g, b)` with numbers, or a constant written so",
+            "a list of `Color(r, g, b)` with numbers or `Color.hex(\"…\")`, or a constant written so",
         );
     }
 

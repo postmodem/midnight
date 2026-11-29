@@ -56,13 +56,13 @@ error: the colors of a picture are written out
   --> tests/fail/image_written.12am:33:27
    |
 33 | BAD_PALETTE = Image(1, 1, 123, [
-   |                           ^^^ a list of `Color(r, g, b)` with numbers, or a constant written so
+   |                           ^^^ a list of `Color(r, g, b)` with numbers or `Color.hex("…")`, or a constant written so
 
 error: the colors of a picture are written out
   --> tests/fail/image_written.12am:37:25
    |
 37 | BAD_COLOR = Image(1, 1, [Color(1 + 1, 2, 3)], [
-   |                         ^^^^^^^^^^^^^^^^^^^^ a list of `Color(r, g, b)` with numbers, or a constant written so
+   |                         ^^^^^^^^^^^^^^^^^^^^ a list of `Color(r, g, b)` with numbers or `Color.hex("…")`, or a constant written so
 
 error: the rows of a picture are written out
   --> tests/fail/image_written.12am:42:3

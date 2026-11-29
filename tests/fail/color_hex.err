@@ -1,0 +1,95 @@
+error: hex color must start with `#`
+ --> tests/fail/color_hex.12am:4:16
+  |
+4 | puts Color.hex("ff8800")
+  |                ^^^^^^^^ write `Color.hex("#ff8800")`
+
+error: hex color must start with `#`
+ --> tests/fail/color_hex.12am:5:16
+  |
+5 | puts Color.hex("red")
+  |                ^^^^^ write `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`
+
+error: hex color must start with `#`
+ --> tests/fail/color_hex.12am:6:16
+  |
+6 | puts Color.hex("")
+  |                ^^ write `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`
+
+error: hex color must start with `#`
+ --> tests/fail/color_hex.12am:7:16
+  |
+7 | puts Color.hex(" #fff")
+  |                ^^^^^^^ write `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`
+
+error: invalid hex color `#`
+ --> tests/fail/color_hex.12am:8:16
+  |
+8 | puts Color.hex("#")
+  |                ^^^ expected `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`
+
+error: invalid hex color `#12`
+ --> tests/fail/color_hex.12am:9:16
+  |
+9 | puts Color.hex("#12")
+  |                ^^^^^ expected `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`
+
+error: invalid hex color `#12345`
+  --> tests/fail/color_hex.12am:10:16
+   |
+10 | puts Color.hex("#12345")
+   |                ^^^^^^^^ expected `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`
+
+error: invalid hex color `#123456789`
+  --> tests/fail/color_hex.12am:11:16
+   |
+11 | puts Color.hex("#123456789")
+   |                ^^^^^^^^^^^^ expected `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`
+
+error: invalid hex color `#gggggg`
+  --> tests/fail/color_hex.12am:12:16
+   |
+12 | puts Color.hex("#gggggg")
+   |                ^^^^^^^^^ use hex digits `0` to `9`, `a` to `f` or `A` to `F`
+
+error: invalid hex color `#ff 8800`
+  --> tests/fail/color_hex.12am:13:16
+   |
+13 | puts Color.hex("#ff 8800")
+   |                ^^^^^^^^^^ use hex digits `0` to `9`, `a` to `f` or `A` to `F`
+
+error: invalid hex color `#fff `
+  --> tests/fail/color_hex.12am:14:16
+   |
+14 | puts Color.hex("#fff ")
+   |                ^^^^^^^ use hex digits `0` to `9`, `a` to `f` or `A` to `F`
+
+error: invalid hex color `#1234g`
+  --> tests/fail/color_hex.12am:15:16
+   |
+15 | puts Color.hex("#1234g")
+   |                ^^^^^^^^ use hex digits `0` to `9`, `a` to `f` or `A` to `F`
+
+error: invalid hex color
+  --> tests/fail/color_hex.12am:16:16
+   |
+16 | puts Color.hex("#fff\n")
+   |                ^^^^^^^^ use hex digits `0` to `9`, `a` to `f` or `A` to `F`
+
+error: invalid hex color
+  --> tests/fail/color_hex.12am:17:16
+   |
+17 | puts Color.hex("#fff`")
+   |                ^^^^^^^ use hex digits `0` to `9`, `a` to `f` or `A` to `F`
+
+error: invalid hex color `#🎉`
+  --> tests/fail/color_hex.12am:18:16
+   |
+18 | puts Color.hex("#🎉")
+   |                ^^^^ use hex digits `0` to `9`, `a` to `f` or `A` to `F`
+
+error: invalid hex color
+  --> tests/fail/color_hex.12am:19:16
+   |
+19 | puts Color.hex("#123456789012345678901234567890123")
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`

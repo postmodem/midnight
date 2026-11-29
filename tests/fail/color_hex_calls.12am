@@ -1,0 +1,17 @@
+# expect: `Color.hex` call diagnostics: unknown method, arity, keyword arg, non-literal/interpolated/constant (single diagnostic inside a constant), and non-place assignment
+# at: lines 7-17
+
+HEX = "#fff"
+s = "#fff"
+x = "fff"
+C = Color.hex(s)
+
+puts Color.rgb(1, 2, 3)
+puts Color.hex
+puts Color.hex()
+puts Color.hex("#fff", 1)
+puts Color.hex(code: "#fff")
+puts Color.hex(s)
+puts Color.hex(HEX)
+puts Color.hex("##{x}")
+Color.hex("#fff").r = 1

@@ -1,0 +1,34 @@
+# `Color.hex` inside both `gpu system` and `strict gpu system`.
+
+BASE = Color.hex("#102030")
+
+component Pixel
+  kind: Int32
+  color: Color
+end
+
+gpu system paint
+  every Pixel do |p|
+    if p.kind == 0
+      p.color = Color.hex("#f80")
+    else
+      p.color = BASE
+    end
+  end
+end
+
+strict gpu system tint
+  every Pixel do |p|
+    if p.kind == 1
+      p.color = Color.hex("#12345678")
+    end
+  end
+end
+
+spawn Pixel(0, Color.hex("#000"))
+spawn Pixel(1, Color.hex("#fff"))
+World.tick
+
+every Pixel do |p|
+  puts "#{p.kind}: #{p.color}"
+end

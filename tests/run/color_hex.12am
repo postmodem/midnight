@@ -1,0 +1,51 @@
+# Compile-time `Color.hex`: all four CSS Color 4 forms (#RGB, #RGBA, #RRGGBB,
+# #RRGGBBAA), case insensitivity, single/double quotes, equality, fields,
+# `.to_s`, constants, field defaults, and split (`cores`) loops — standalone
+# with no window.
+
+BG = Color.hex("#101020")
+GOLD = Color.hex('#fc0')
+GLOW = Color.hex("#Ff88aA80")
+
+struct Theme
+  fg: Color = Color.hex("#f80c")
+end
+
+component Tint
+  c: Color = Color.hex("#fff")
+end
+
+resource Palette
+  accent: Color = Color.hex("#123456")
+end
+
+system recolor
+  every Tint do |t|
+    t.c = Color.hex("#0f8")
+  end
+end
+
+puts Color.hex("#f80") == Color(255, 136, 0)
+puts Color.hex("#f80c") == Color(255, 136, 0, 204)
+puts Color.hex("#102030") == Color(16, 32, 48)
+puts Color.hex("#ff880080") == Color(255, 136, 0, 128)
+puts Color.hex('#AbCdEf') == Color(171, 205, 239)
+puts Color.hex("#0000") == Color(0, 0, 0, 0)
+puts Color.hex("#FFFF") == Color(255, 255, 255, 255)
+
+c = Color.hex("#ff8800")
+puts "#{c.r} #{c.g} #{c.b} #{c.a}"
+puts c
+puts BG
+puts GOLD
+puts GLOW
+puts Theme().fg
+puts Palette.accent
+
+spawn Tint()
+spawn Tint()
+World.tick
+
+every Tint do |t|
+  puts t.c
+end

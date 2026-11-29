@@ -2393,3 +2393,140 @@ fn typed_var_cannot_shadow_self_field_and_builtins_are_not_types() {
     );
     assert_error("def f(d: Draw)\nend\n", "`Draw` is not a type", "Draw", "");
 }
+
+#[test]
+fn color_hex_diagnostics() {
+    // Unknown method on Color namespace.
+    assert_error(
+        "puts Color.rgb(1, 2, 3)\n",
+        "unknown method `rgb` for the type `Color`",
+        "rgb",
+        "the type has `Color.hex(…)` and `Color(r, g, b)`",
+    );
+    // Arity errors.
+    assert_error(
+        "puts Color.hex\n",
+        "`Color.hex` takes 1 argument, but none were given",
+        "Color.hex",
+        "",
+    );
+    assert_error(
+        "puts Color.hex()\n",
+        "`Color.hex` takes 1 argument, but none were given",
+        "Color.hex()",
+        "",
+    );
+    assert_error(
+        "puts Color.hex(\"#fff\", 1)\n",
+        "`Color.hex` takes 1 argument, but 2 were given",
+        "Color.hex(\"#fff\", 1)",
+        "",
+    );
+    // Keyword argument.
+    assert_error(
+        "puts Color.hex(code: \"#fff\")\n",
+        "`Color.hex` takes no keyword arguments",
+        "code",
+        "pass the value by position",
+    );
+    // Assignment rejection.
+    assert!(
+        crate::parser::parse(
+            crate::source::FileId(0),
+            "Color.hex(\"#fff\") = Color(0, 0, 0)\n"
+        )
+        .is_err()
+    );
+    assert_error(
+        "Color.hex = Color(0, 0, 0)\n",
+        "`Color.hex` takes 1 argument, but none were given",
+        "Color.hex",
+        "",
+    );
+    assert_error(
+        "Color.hex(\"#fff\").r = 1\n",
+        "can't assign to this expression",
+        "Color.hex(\"#fff\").r",
+        "only variables, query parameters, `entity[Component]`, resource fields and their parts can be assigned",
+    );
+    // Non-literal and interpolated arguments.
+    assert_error(
+        "s = \"#fff\"\nputs Color.hex(s)\n",
+        "the argument of `Color.hex` is written out",
+        "s",
+        "write a plain hex string literal, like `Color.hex(\"#ff8800\")`",
+    );
+    assert_error(
+        "x = \"fff\"\nputs Color.hex(\"##{x}\")\n",
+        "the argument of `Color.hex` is written out",
+        "\"##{x}\"",
+        "write a plain hex string literal, like `Color.hex(\"#ff8800\")`",
+    );
+    assert_error(
+        "HEX = \"#fff\"\nputs Color.hex(HEX)\n",
+        "the argument of `Color.hex` is written out",
+        "HEX",
+        "write a plain hex string literal, like `Color.hex(\"#ff8800\")`",
+    );
+    // Constant with non-literal arg produces a single diagnostic (no duplicate not-a-constant).
+    assert_error(
+        "x = \"#fff\"\nC = Color.hex(x)\n",
+        "the argument of `Color.hex` is written out",
+        "x",
+        "write a plain hex string literal, like `Color.hex(\"#ff8800\")`",
+    );
+    // Missing leading `#`: suggest adding `#` iff 3/4/6/8 ASCII hex digits.
+    assert_error(
+        "puts Color.hex(\"ff8800\")\n",
+        "hex color must start with `#`",
+        "\"ff8800\"",
+        "write `Color.hex(\"#ff8800\")`",
+    );
+    for (lit, text) in [
+        ("\"red\"", "puts Color.hex(\"red\")\n"),
+        ("\"\"", "puts Color.hex(\"\")\n"),
+        ("\" #fff\"", "puts Color.hex(\" #fff\")\n"),
+    ] {
+        assert_error(
+            text,
+            "hex color must start with `#`",
+            lit,
+            "write `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`",
+        );
+    }
+    // Wrong length (empty after `#` or all hex digits of wrong length).
+    for (lit, msg) in [
+        ("\"#\"", "invalid hex color `#`"),
+        ("\"#12\"", "invalid hex color `#12`"),
+        ("\"#12345\"", "invalid hex color `#12345`"),
+        ("\"#123456789\"", "invalid hex color `#123456789`"),
+    ] {
+        assert_error(
+            &format!("puts Color.hex({lit})\n"),
+            msg,
+            lit,
+            "expected `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`",
+        );
+    }
+    // Non-hex digits, whitespace, UTF-8, control chars, backticks, >32 chars.
+    for (lit, msg) in [
+        ("\"#gggggg\"", "invalid hex color `#gggggg`"),
+        ("\"#ff 8800\"", "invalid hex color `#ff 8800`"),
+        ("\"#fff \"", "invalid hex color `#fff `"),
+        ("\"#1234g\"", "invalid hex color `#1234g`"),
+        ("\"#🎉\"", "invalid hex color `#🎉`"),
+        ("\"#fff\\n\"", "invalid hex color"),
+        ("\"#fff`\"", "invalid hex color"),
+        (
+            "\"#123456789012345678901234567890123\"",
+            "invalid hex color",
+        ),
+    ] {
+        let label = if lit.starts_with("\"#1234567890") {
+            "expected `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA`"
+        } else {
+            "use hex digits `0` to `9`, `a` to `f` or `A` to `F`"
+        };
+        assert_error(&format!("puts Color.hex({lit})\n"), msg, lit, label);
+    }
+}

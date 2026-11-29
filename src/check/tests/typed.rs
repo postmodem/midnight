@@ -1512,6 +1512,53 @@ fn color_alone_is_a_struct_and_no_window() {
 }
 
 #[test]
+fn color_hex_alone_gives_no_window_and_desugars_to_color_construct() {
+    let text = "\
+BG = Color.hex(\"#101020\")
+GOLD = Color.hex('#fc0')
+GLOW = Color.hex(\"#Ff88aA80\")
+struct Theme
+  fg: Color = Color.hex(\"#f80c\")
+end
+component Tint
+  c: Color = Color.hex(\"#fff\")
+end
+resource Palette
+  accent: Color = Color.hex(\"#123456\")
+end
+system paint
+  every Tint do |t|
+    t.c = Color.hex(\"#0f8\")
+  end
+end
+c = Color.hex(\"#ff8800\")
+puts c.r, BG.b, GOLD.g, GLOW.a, Theme().fg.a, Palette.accent.b
+";
+    let program = ok(text);
+    assert!(program.window.is_none());
+    assert_eq!(program.records[0].name, "Color");
+    assert!(program.events.is_empty());
+    // No String expressions remain anywhere in TIR from Color.hex.
+    let mut saw_string = false;
+    tir::visit::program(&program, &mut |node| {
+        if let tir::visit::Node::Expr(e) = node
+            && e.ty == Type::String
+        {
+            saw_string = true;
+        }
+    });
+    assert!(!saw_string, "Color.hex must not leave Type::String in TIR");
+    assert_eq!(
+        stmts(
+            "puts Color.hex(\"#f80\"), Color.hex('#f80c'), Color.hex(\"#102030\"), Color.hex(\"#ff880080\")"
+        ),
+        [
+            "puts Color(255, 136, 0, 255), Color(255, 136, 0, 204), Color(16, 32, 48, 255), Color(255, 136, 0, 128)"
+        ]
+    );
+}
+
+#[test]
 fn a_program_that_names_none_of_them_has_no_built_in_declarations() {
     let program = ok("puts 1\n");
     assert!(program.window.is_none() && program.records.is_empty());

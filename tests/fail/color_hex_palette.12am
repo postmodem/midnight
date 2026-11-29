@@ -1,0 +1,12 @@
+# expect: `Color.hex` inside written `Image` palettes: malformed inline `Color.hex` reports its exact diagnostic without a follow-up palette error, a `do` block is rejected, and failed `Color`/palette constants do not cascade into a palette error
+# at: lines 4, 6, 8, 10, 12
+
+BAD = Color.hex("bad")
+IMG1 = Image(1, 1, [BAD], ["0"])
+
+PAL = [Color.hex("nope")]
+IMG2 = Image(1, 1, PAL, ["0"])
+
+IMG3 = Image(2, 1, [Color.hex("ff8800"), Color.hex("#12")], ["01"])
+
+IMG4 = Image(1, 1, [Color.hex("#fff") do end], ["0"])

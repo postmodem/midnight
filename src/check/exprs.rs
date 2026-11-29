@@ -130,7 +130,7 @@ impl Checker<'_> {
                 block: None,
                 ..
             } => {
-                matches!(&recv.kind, ast::ExprKind::Const(owner) if owner == "Math" || owner == "Entity" || matches!(self.global(owner), Some(Global::Sheet(_))))
+                matches!(&recv.kind, ast::ExprKind::Const(owner) if owner == "Math" || owner == "Entity" || owner == "Color" || matches!(self.global(owner), Some(Global::Sheet(_))))
                     || matches!(
                         name.name.as_str(),
                         "flip_x"

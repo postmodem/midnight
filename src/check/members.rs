@@ -174,6 +174,7 @@ impl Checker<'_> {
                 "Time" => return self.time_member(name, args, span),
                 "Math" => return self.math_member(name, args, span).map(Resolved::Value),
                 "Entity" => return self.entity_namespace(name, args, span),
+                "Color" => return self.color_namespace(name, args, span),
                 "Keyboard" if self.builtins.is_some() => {
                     return self.keyboard_member(name, args, span);
                 }
@@ -807,6 +808,39 @@ impl Checker<'_> {
         Some(Resolved::Value(mk(
             ExprKind::EntityNone,
             Type::Entity,
+            span,
+        )))
+    }
+
+    /// `Color.hex("…")`.
+    fn color_namespace(
+        &mut self,
+        name: &ast::Ident,
+        args: Option<&[ast::Arg]>,
+        span: Span,
+    ) -> Option<Resolved> {
+        let probe = self.cx.const_use().is_none();
+        if name.name != "hex" {
+            self.err_label(
+                format!("unknown method `{}` for the type `Color`", name.name),
+                name.span,
+                "the type has `Color.hex(…)` and `Color(r, g, b)`",
+            );
+            if probe {
+                for arg in args.unwrap_or(&[]) {
+                    self.probe(&arg.value);
+                }
+            }
+            return None;
+        }
+        let [r, g, b, a] = self.check_color_hex(args, span, probe)?;
+        let Some(Global::Record(color_id)) = self.global("Color") else {
+            unreachable!("with_builtins injects Color whenever `Color` appears");
+        };
+        let chan = |v: u8| mk(ExprKind::Int(i64::from(v)), Type::Int, span);
+        Some(Resolved::Value(mk(
+            ExprKind::Construct(vec![chan(r), chan(g), chan(b), chan(a)]),
+            Type::Record(color_id),
             span,
         )))
     }
