@@ -14,9 +14,10 @@ use crate::tir::{
     BinOp as TBinOp, Block as TBlock, Body, Builtin, Compact, CompoundOp, Expr as TExpr, ExprKind,
     FuncId, Local, LocalId, LocalKind, Place, PlaceKind, Program, Query, Shape, Stmt as TStmt,
     StmtKind, System, Term, TimeField, Type, UnOp as TUnOp,
+    visit::{self, Node, Use},
 };
 
-use super::super::analysis::{self, Folded, LocalUse, Node, Use};
+use super::super::analysis::{self, Folded, LocalUse};
 use super::super::names;
 use super::check;
 use super::helpers;
@@ -257,7 +258,7 @@ fn chain(place: &Place) -> (&Place, Vec<(usize, usize)>) {
 /// How the code of a block uses each local, by local id.
 fn local_paths(body: &TBlock) -> HashMap<usize, Paths> {
     let mut paths: HashMap<usize, Paths> = HashMap::new();
-    analysis::walk_block(body, &mut |node| {
+    visit::block(body, &mut |node| {
         let Node::Place(place, how) = node else {
             return;
         };

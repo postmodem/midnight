@@ -26,6 +26,7 @@ pub fn empty_program() -> Program {
             block: blk(vec![]),
         },
         window: None,
+        capabilities: Capabilities::default(),
     }
 }
 

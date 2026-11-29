@@ -235,12 +235,11 @@ fn compile(path: &Path, check_only: bool, format: Format) -> Option<(String, dri
     if check_only {
         return Some((String::new(), driver::Parts::default()));
     }
-    let gpu = program.systems.iter().any(|system| system.gpu);
     let parts = driver::Parts {
-        gpu,
-        threads: emit::has_split_loops(&program),
-        window: program.window.is_some(),
-        text: emit::draws_text(&program),
+        gpu: program.capabilities.gpu,
+        threads: program.capabilities.threads,
+        window: program.capabilities.window,
+        text: program.capabilities.text,
     };
     Some((emit::emit(&program, &sources), parts))
 }

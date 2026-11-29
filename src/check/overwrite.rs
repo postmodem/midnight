@@ -24,207 +24,18 @@ use std::collections::HashMap;
 use crate::source::Span;
 use crate::tir::{
     Block, CompoundOp, Expr, ExprKind, LocalId, Place, PlaceKind, Program, Stmt, StmtKind, Term,
+    visit::{self, Node},
 };
 
-/// A statement or an expression, and how many loops around it lie inside
-/// the block the visit started from.
-enum Node<'t> {
-    Stmt(&'t Stmt),
-    Expr(&'t Expr),
-}
-
-type Visit<'f> = &'f mut dyn FnMut(Node<'_>, usize);
-
-fn visit_block(b: &Block, depth: usize, f: Visit<'_>) {
-    for s in &b.stmts {
-        visit_stmt(s, depth, f);
-    }
-    if let Some(value) = &b.value {
-        visit_expr(value, depth, f);
-    }
-}
-
-fn visit_stmt(s: &Stmt, depth: usize, f: Visit<'_>) {
-    f(Node::Stmt(s), depth);
-    match &s.kind {
-        StmtKind::Expr(e) | StmtKind::Let { init: e, .. } | StmtKind::Emit { value: e, .. } => {
-            visit_expr(e, depth, f)
-        }
-        StmtKind::Assign { place, value } | StmtKind::CompoundAssign { place, value, .. } => {
-            visit_place(place, depth, f);
-            visit_expr(value, depth, f);
-        }
-        StmtKind::Return(value) => {
-            if let Some(value) = value {
-                visit_expr(value, depth, f);
-            }
-        }
-        StmtKind::Break | StmtKind::Next => {}
-        StmtKind::While { cond, body } => {
-            visit_expr(cond, depth, f);
-            visit_block(body, depth + 1, f);
-        }
-        StmtKind::Count { from, to, body, .. } => {
-            visit_expr(from, depth, f);
-            visit_expr(to, depth, f);
-            visit_block(body, depth + 1, f);
-        }
-        StmtKind::ListEach { list, body, .. } => {
-            visit_expr(list, depth, f);
-            visit_block(body, depth + 1, f);
-        }
-        StmtKind::Each { body, .. } | StmtKind::On { body, .. } => visit_block(body, depth + 1, f),
-        StmtKind::Puts(args) | StmtKind::Print(args) => {
-            for arg in args {
-                visit_expr(arg, depth, f);
-            }
-        }
-        StmtKind::WindowOpen {
-            title,
-            width,
-            height,
-        } => {
-            visit_expr(title, depth, f);
-            visit_expr(width, depth, f);
-            visit_expr(height, depth, f);
-        }
-        StmtKind::Draw { args, .. } => {
-            for arg in args {
-                visit_expr(arg, depth, f);
-            }
-        }
-    }
-}
-
-fn visit_expr(e: &Expr, depth: usize, f: Visit<'_>) {
-    f(Node::Expr(e), depth);
-    match &e.kind {
-        ExprKind::Int(_)
-        | ExprKind::Float(_)
-        | ExprKind::Bool(_)
-        | ExprKind::Str(_)
-        | ExprKind::EnumVariant(_)
-        | ExprKind::EntityNone
-        | ExprKind::WorldTick
-        | ExprKind::WorldRun
-        | ExprKind::WorldStop
-        | ExprKind::WorldCount(_) => {}
-        ExprKind::Read(p) | ExprKind::ListPop { list: p } | ExprKind::ListClear { list: p } => {
-            visit_place(p, depth, f)
-        }
-        ExprKind::Field { base, .. } => visit_expr(base, depth, f),
-        ExprKind::Index { base, index } => {
-            visit_expr(base, depth, f);
-            visit_expr(index, depth, f);
-        }
-        ExprKind::ListLit(items) | ExprKind::Construct(items) | ExprKind::Concat(items) => {
-            for item in items {
-                visit_expr(item, depth, f);
-            }
-        }
-        ExprKind::Unary { expr: inner, .. }
-        | ExprKind::IntToFloat(inner)
-        | ExprKind::Despawn(inner)
-        | ExprKind::Alive(inner)
-        | ExprKind::Input { arg: inner, .. }
-        | ExprKind::Remove { entity: inner, .. }
-        | ExprKind::Has { entity: inner, .. } => visit_expr(inner, depth, f),
-        ExprKind::Binary { lhs, rhs, .. }
-        | ExprKind::And { lhs, rhs }
-        | ExprKind::Or { lhs, rhs } => {
-            visit_expr(lhs, depth, f);
-            visit_expr(rhs, depth, f);
-        }
-        ExprKind::Call { args, .. } | ExprKind::Builtin { args, .. } => {
-            for arg in args {
-                visit_expr(arg, depth, f);
-            }
-        }
-        ExprKind::If { cond, then, else_ } => {
-            visit_expr(cond, depth, f);
-            visit_block(then, depth, f);
-            visit_block(else_, depth, f);
-        }
-        ExprKind::Block(b) => visit_block(b, depth, f),
-        ExprKind::Spawn(components) => {
-            for init in components {
-                if let Some(value) = &init.value {
-                    visit_expr(value, depth, f);
-                }
-            }
-        }
-        ExprKind::Add { entity, components } => {
-            visit_expr(entity, depth, f);
-            for init in components {
-                if let Some(value) = &init.value {
-                    visit_expr(value, depth, f);
-                }
-            }
-        }
-        ExprKind::ListPush { list, value } => {
-            visit_place(list, depth, f);
-            visit_expr(value, depth, f);
-        }
-        ExprKind::ListDeleteAt { list, index } => {
-            visit_place(list, depth, f);
-            visit_expr(index, depth, f);
-        }
-    }
-}
-
-/// Visits the expressions inside a place: the entity of `e[C]` and the
-/// indexes.
-fn visit_place(p: &Place, depth: usize, f: Visit<'_>) {
-    match &p.kind {
-        PlaceKind::Local(_)
-        | PlaceKind::Const(_)
-        | PlaceKind::ResourceField(..)
-        | PlaceKind::Time(_) => {}
-        PlaceKind::Component { entity, .. } => visit_expr(entity, depth, f),
-        PlaceKind::Field { base, .. } => visit_place(base, depth, f),
-        PlaceKind::Index { base, index } => {
-            visit_place(base, depth, f);
-            visit_expr(index, depth, f);
-        }
-    }
-}
-
-/// The place a chain of fields and indexes starts from.
-fn root(place: &Place) -> &Place {
-    match &place.kind {
-        PlaceKind::Field { base, .. } | PlaceKind::Index { base, .. } => root(base),
-        _ => place,
-    }
-}
-
 fn is_local(place: &Place, local: LocalId) -> bool {
-    matches!(root(place).kind, PlaceKind::Local(id) if id == local)
-}
-
-/// The place a statement or expression uses in place of a value: read,
-/// written or changed in place.
-fn place_of<'t>(node: &Node<'t>) -> Option<&'t Place> {
-    match node {
-        Node::Expr(e) => match &e.kind {
-            ExprKind::Read(p)
-            | ExprKind::ListPop { list: p }
-            | ExprKind::ListClear { list: p }
-            | ExprKind::ListPush { list: p, .. }
-            | ExprKind::ListDeleteAt { list: p, .. } => Some(p),
-            _ => None,
-        },
-        Node::Stmt(s) => match &s.kind {
-            StmtKind::Assign { place, .. } | StmtKind::CompoundAssign { place, .. } => Some(place),
-            _ => None,
-        },
-    }
+    matches!(place.root().kind, PlaceKind::Local(id) if id == local)
 }
 
 /// The component of an `e[C]` that a node uses, and every component of a
 /// query whose parameter the body uses.
 fn components_used(node: &Node<'_>, out: &mut Vec<usize>) {
-    if let Some(place) = place_of(node)
-        && let PlaceKind::Component { component, .. } = root(place).kind
+    if let Node::Place(place, _) = node
+        && let PlaceKind::Component { component, .. } = place.root().kind
     {
         out.push(component.0);
     }
@@ -274,7 +85,7 @@ fn reach(program: &Program) -> Vec<Vec<bool>> {
     let mut calls = vec![Vec::new(); program.funcs.len()];
     for (index, func) in program.funcs.iter().enumerate() {
         let mut used = Vec::new();
-        visit_block(&func.body.block, 0, &mut |node, _| {
+        visit::block(&func.body.block, &mut |node| {
             components_used(&node, &mut used);
             if let Some(callee) = callee(&node) {
                 calls[index].push(callee);
@@ -307,7 +118,7 @@ fn reach(program: &Program) -> Vec<Vec<bool>> {
 /// such as `if c then next else 1 end`).
 fn leaves_each(stmt: &Stmt) -> bool {
     let mut leaves = false;
-    visit_stmt(stmt, 0, &mut |node, depth| {
+    visit::stmt_with_depth(stmt, 0, &mut |node, depth| {
         if let Node::Stmt(s) = node {
             match s.kind {
                 StmtKind::Return(_) => leaves = true,
@@ -338,8 +149,8 @@ fn plain(stmt: &Stmt) -> bool {
 /// stores to is not read, unless the store goes into a list.
 fn reads(stmt: &Stmt, param: LocalId) -> bool {
     let mut read = false;
-    let mut check = |node: Node<'_>, _: usize| {
-        if let Some(place) = place_of(&node)
+    let mut check = |node: Node<'_>| {
+        if let Node::Place(place, _) = node
             && is_local(place, param)
         {
             read = true;
@@ -355,19 +166,19 @@ fn reads(stmt: &Stmt, param: LocalId) -> bool {
                         if is_local(base, param) {
                             return true;
                         }
-                        visit_expr(index, 0, &mut check);
+                        visit::expr(index, &mut check);
                         chain = base;
                     }
                     PlaceKind::Component { entity, .. } => {
-                        visit_expr(entity, 0, &mut check);
+                        visit::expr(entity, &mut check);
                         break;
                     }
                     _ => break,
                 }
             }
-            visit_expr(value, 0, &mut check);
+            visit::expr(value, &mut check);
         }
-        _ => visit_stmt(stmt, 0, &mut check),
+        _ => visit::stmt(stmt, &mut check),
     }
     read
 }
@@ -406,7 +217,7 @@ fn run_overwrites(body: &Block, param: LocalId, fields: usize) -> bool {
 /// entity has been visited.
 fn reached_otherwise(body: &Block, component: usize, reaches: &[Vec<bool>]) -> bool {
     let mut found = false;
-    visit_block(body, 0, &mut |node, depth| {
+    visit::block_with_depth(body, 0, &mut |node, depth| {
         let mut used = Vec::new();
         components_used(&node, &mut used);
         let leaves = match &node {
@@ -415,7 +226,7 @@ fn reached_otherwise(body: &Block, component: usize, reaches: &[Vec<bool>]) -> b
                 StmtKind::Break => depth == 0,
                 _ => false,
             },
-            Node::Expr(_) => false,
+            Node::Expr(_) | Node::Place(..) => false,
         };
         if leaves
             || used.contains(&component)
@@ -430,7 +241,7 @@ fn reached_otherwise(body: &Block, component: usize, reaches: &[Vec<bool>]) -> b
 /// Rule 4: whether a nested `each` of a GPU block uses `component`.
 fn nested_uses(body: &Block, component: usize) -> bool {
     let mut found = false;
-    visit_block(body, 0, &mut |node, _| {
+    visit::block(body, &mut |node| {
         if let Node::Stmt(Stmt {
             kind: StmtKind::Each { .. },
             ..
@@ -488,7 +299,7 @@ pub(super) fn mark(program: &mut Program) {
     {
         let program = &*program;
         let ordinary = |block: &Block, found: &mut HashMap<Span, Vec<bool>>| {
-            visit_block(block, 0, &mut |node, _| {
+            visit::block(block, &mut |node| {
                 if let Node::Stmt(Stmt {
                     kind:
                         StmtKind::Each {

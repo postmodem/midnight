@@ -44,7 +44,7 @@
 //! # Effects, for backends
 //!
 //! The checker's last pass works out what code does to the world, and
-//! leaves three things here:
+//! leaves four things here:
 //!
 //! - every [`Query`] has an [`id`](Query::id), unique in the program;
 //! - every function has a [`Summary`] in [`Program::summaries`]: what it
@@ -53,7 +53,9 @@
 //!   "Several cores" in the reference defines it. For a loop that can be
 //!   split across the cores it carries what a backend needs to split it
 //!   ([`Cores`]); for one that can't, the first thing in its block that
-//!   keeps it on one core ([`Reason`]).
+//!   keeps it on one core ([`Reason`]);
+//! - [`Program::capabilities`] records which runtime parts the program uses
+//!   (GPU systems, split loops, window, drawing, text).
 
 use crate::source::Span;
 
@@ -183,6 +185,55 @@ pub struct Program {
     /// `WindowResized`, `WindowClosed`, `Keyboard`, `Mouse`, `Draw` or one
     /// of the events of the keyboard, the mouse and the focus.
     pub window: Option<Window>,
+    /// What runtime parts the program uses, computed once after checking.
+    pub capabilities: Capabilities,
+}
+
+/// Which runtime capabilities a typed program uses.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Capabilities {
+    /// The program declares at least one GPU system.
+    pub gpu: bool,
+    /// The program has a loop that can be split across threads: a GPU
+    /// system or an independent `each`.
+    pub threads: bool,
+    /// The program has a window.
+    pub window: bool,
+    /// The program has at least one `Draw.*` statement.
+    pub draws: bool,
+    /// The program has at least one `Draw.text` statement.
+    pub text: bool,
+}
+
+impl Capabilities {
+    /// Computes the program's capabilities in one walk over its bodies.
+    pub fn of(program: &Program) -> Capabilities {
+        let gpu = program.systems.iter().any(|system| system.gpu);
+        let mut caps = Capabilities {
+            gpu,
+            threads: gpu,
+            window: program.window.is_some(),
+            draws: false,
+            text: false,
+        };
+        visit::program(program, &mut |node| {
+            if let visit::Node::Stmt(stmt) = node {
+                match &stmt.kind {
+                    StmtKind::Each {
+                        run: Run::Cores(_), ..
+                    } => caps.threads = true,
+                    StmtKind::Draw { shape, .. } => {
+                        caps.draws = true;
+                        if *shape == Shape::Text {
+                            caps.text = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        });
+        caps
+    }
 }
 
 /// The built-in declarations of a program with a window. They are
@@ -890,6 +941,19 @@ pub struct Place {
     pub span: Span,
 }
 
+impl Place {
+    /// The place a chain of fields and indexes starts from.
+    pub fn root(&self) -> &Place {
+        let mut current = self;
+        loop {
+            match &current.kind {
+                PlaceKind::Field { base, .. } | PlaceKind::Index { base, .. } => current = base,
+                _ => return current,
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum PlaceKind {
     Local(LocalId),
@@ -1232,4 +1296,222 @@ pub enum Builtin {
     Sleep,
     /// (Int status) -> Void; does not return
     Exit,
+}
+
+/// Shared immutable traversal over a typed program, parents first.
+pub mod visit {
+    use super::{Block, Expr, ExprKind, Place, PlaceKind, Program, Stmt, StmtKind};
+
+    /// How a place is used where it appears.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub enum Use {
+        Read,
+        Write,
+        /// Read and written: a compound assignment or a list mutator.
+        Modify,
+    }
+
+    pub enum Node<'a> {
+        Stmt(&'a Stmt),
+        Expr(&'a Expr),
+        /// A whole place, outermost first; its operands follow as `Expr`s.
+        Place(&'a Place, Use),
+    }
+
+    /// Calls `f` for every statement, expression and place in `program`'s
+    /// functions, systems and top-level body.
+    pub fn program<'a>(program: &'a Program, f: &mut dyn FnMut(Node<'a>)) {
+        for func in &program.funcs {
+            block(&func.body.block, f);
+        }
+        for system in &program.systems {
+            block(&system.body.block, f);
+        }
+        block(&program.main.block, f);
+    }
+
+    /// Calls `f` for every statement, expression and place in `b`, nested
+    /// blocks included.
+    pub fn block<'a>(b: &'a Block, f: &mut dyn FnMut(Node<'a>)) {
+        block_with_depth(b, 0, &mut |node, _| f(node));
+    }
+
+    pub fn stmt<'a>(s: &'a Stmt, f: &mut dyn FnMut(Node<'a>)) {
+        stmt_with_depth(s, 0, &mut |node, _| f(node));
+    }
+
+    pub fn expr<'a>(e: &'a Expr, f: &mut dyn FnMut(Node<'a>)) {
+        expr_with_depth(e, 0, &mut |node, _| f(node));
+    }
+
+    /// Calls `f` with each node and how many loops (`while`, `count`, list
+    /// `each`, ECS `each`, `on`) enclose it inside the starting block.
+    pub fn block_with_depth<'a>(b: &'a Block, depth: usize, f: &mut dyn FnMut(Node<'a>, usize)) {
+        for s in &b.stmts {
+            stmt_with_depth(s, depth, f);
+        }
+        if let Some(value) = &b.value {
+            expr_with_depth(value, depth, f);
+        }
+    }
+
+    pub fn stmt_with_depth<'a>(s: &'a Stmt, depth: usize, f: &mut dyn FnMut(Node<'a>, usize)) {
+        f(Node::Stmt(s), depth);
+        match &s.kind {
+            StmtKind::Expr(e) | StmtKind::Let { init: e, .. } | StmtKind::Emit { value: e, .. } => {
+                expr_with_depth(e, depth, f)
+            }
+            StmtKind::Assign { place, value } => {
+                place_with_depth(place, Use::Write, depth, f);
+                expr_with_depth(value, depth, f);
+            }
+            StmtKind::CompoundAssign { place, value, .. } => {
+                place_with_depth(place, Use::Modify, depth, f);
+                expr_with_depth(value, depth, f);
+            }
+            StmtKind::Return(value) => {
+                if let Some(value) = value {
+                    expr_with_depth(value, depth, f);
+                }
+            }
+            StmtKind::Break | StmtKind::Next => {}
+            StmtKind::While { cond, body } => {
+                expr_with_depth(cond, depth, f);
+                block_with_depth(body, depth + 1, f);
+            }
+            StmtKind::Count { from, to, body, .. } => {
+                expr_with_depth(from, depth, f);
+                expr_with_depth(to, depth, f);
+                block_with_depth(body, depth + 1, f);
+            }
+            StmtKind::ListEach { list, body, .. } => {
+                expr_with_depth(list, depth, f);
+                block_with_depth(body, depth + 1, f);
+            }
+            StmtKind::Each { body, .. } | StmtKind::On { body, .. } => {
+                block_with_depth(body, depth + 1, f)
+            }
+            StmtKind::Puts(args) | StmtKind::Print(args) => {
+                for arg in args {
+                    expr_with_depth(arg, depth, f);
+                }
+            }
+            StmtKind::WindowOpen {
+                title,
+                width,
+                height,
+            } => {
+                expr_with_depth(title, depth, f);
+                expr_with_depth(width, depth, f);
+                expr_with_depth(height, depth, f);
+            }
+            StmtKind::Draw { args, .. } => {
+                for arg in args {
+                    expr_with_depth(arg, depth, f);
+                }
+            }
+        }
+    }
+
+    pub fn expr_with_depth<'a>(e: &'a Expr, depth: usize, f: &mut dyn FnMut(Node<'a>, usize)) {
+        f(Node::Expr(e), depth);
+        match &e.kind {
+            ExprKind::Int(_)
+            | ExprKind::Float(_)
+            | ExprKind::Bool(_)
+            | ExprKind::Str(_)
+            | ExprKind::EnumVariant(_)
+            | ExprKind::EntityNone
+            | ExprKind::WorldTick
+            | ExprKind::WorldRun
+            | ExprKind::WorldStop
+            | ExprKind::WorldCount(_) => {}
+            ExprKind::Read(place) => place_with_depth(place, Use::Read, depth, f),
+            ExprKind::Field { base, .. } => expr_with_depth(base, depth, f),
+            ExprKind::Index { base, index } => {
+                expr_with_depth(base, depth, f);
+                expr_with_depth(index, depth, f);
+            }
+            ExprKind::ListLit(items) | ExprKind::Construct(items) | ExprKind::Concat(items) => {
+                for item in items {
+                    expr_with_depth(item, depth, f);
+                }
+            }
+            ExprKind::Unary { expr: inner, .. }
+            | ExprKind::IntToFloat(inner)
+            | ExprKind::Despawn(inner)
+            | ExprKind::Alive(inner)
+            | ExprKind::Input { arg: inner, .. }
+            | ExprKind::Remove { entity: inner, .. }
+            | ExprKind::Has { entity: inner, .. } => expr_with_depth(inner, depth, f),
+            ExprKind::Binary { lhs, rhs, .. }
+            | ExprKind::And { lhs, rhs }
+            | ExprKind::Or { lhs, rhs } => {
+                expr_with_depth(lhs, depth, f);
+                expr_with_depth(rhs, depth, f);
+            }
+            ExprKind::Call { args, .. } | ExprKind::Builtin { args, .. } => {
+                for arg in args {
+                    expr_with_depth(arg, depth, f);
+                }
+            }
+            ExprKind::If { cond, then, else_ } => {
+                expr_with_depth(cond, depth, f);
+                block_with_depth(then, depth, f);
+                block_with_depth(else_, depth, f);
+            }
+            ExprKind::Block(b) => block_with_depth(b, depth, f),
+            ExprKind::Spawn(components) => {
+                for init in components {
+                    if let Some(value) = &init.value {
+                        expr_with_depth(value, depth, f);
+                    }
+                }
+            }
+            ExprKind::Add { entity, components } => {
+                expr_with_depth(entity, depth, f);
+                for init in components {
+                    if let Some(value) = &init.value {
+                        expr_with_depth(value, depth, f);
+                    }
+                }
+            }
+            ExprKind::ListPush { list, value } => {
+                place_with_depth(list, Use::Modify, depth, f);
+                expr_with_depth(value, depth, f);
+            }
+            ExprKind::ListPop { list } | ExprKind::ListClear { list } => {
+                place_with_depth(list, Use::Modify, depth, f);
+            }
+            ExprKind::ListDeleteAt { list, index } => {
+                place_with_depth(list, Use::Modify, depth, f);
+                expr_with_depth(index, depth, f);
+            }
+        }
+    }
+
+    pub fn place_with_depth<'a>(
+        p: &'a Place,
+        usage: Use,
+        depth: usize,
+        f: &mut dyn FnMut(Node<'a>, usize),
+    ) {
+        f(Node::Place(p, usage), depth);
+        place_operands(p, depth, f);
+    }
+
+    fn place_operands<'a>(p: &'a Place, depth: usize, f: &mut dyn FnMut(Node<'a>, usize)) {
+        match &p.kind {
+            PlaceKind::Local(_)
+            | PlaceKind::Const(_)
+            | PlaceKind::ResourceField(..)
+            | PlaceKind::Time(_) => {}
+            PlaceKind::Component { entity, .. } => expr_with_depth(entity, depth, f),
+            PlaceKind::Field { base, .. } => place_operands(base, depth, f),
+            PlaceKind::Index { base, index } => {
+                place_operands(base, depth, f);
+                expr_with_depth(index, depth, f);
+            }
+        }
+    }
 }

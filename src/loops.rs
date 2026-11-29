@@ -9,8 +9,9 @@
 use crate::json::{self, Object};
 use crate::source::{SourceMap, Span};
 use crate::tir::{
-    Block, Body, ComponentId, Expr, ExprKind, FuncId, Local, Place, PlaceKind, Program, Query,
-    Reason, ReasonKind, Run, Stmt, StmtKind, Target, Term,
+    Body, ComponentId, FuncId, Local, Program, Query, Reason, ReasonKind, Run, StmtKind, Target,
+    Term,
+    visit::{self, Node},
 };
 
 /// The name the top-level code has in a line.
@@ -196,7 +197,13 @@ impl<'p> Printer<'p> {
     /// Adds a line for every `each` of a body that has a verdict.
     fn body(&mut self, body: &'p Body, stands_in: &StandsIn) {
         let mut found = Vec::new();
-        block_eaches(&body.block, &mut found);
+        visit::block(&body.block, &mut |node| {
+            if let Node::Stmt(stmt) = node
+                && matches!(stmt.kind, StmtKind::Each { .. })
+            {
+                found.push(stmt);
+            }
+        });
         for stmt in found {
             let StmtKind::Each { query, run, .. } = &stmt.kind else {
                 unreachable!("an `each` statement");
@@ -332,165 +339,6 @@ impl<'p> Printer<'p> {
                 self.program.systems[system].name,
                 how(component, nested)
             ),
-        }
-    }
-}
-
-/// Every `each` statement of a block, at any depth, in source order.
-fn block_eaches<'p>(block: &'p Block, out: &mut Vec<&'p Stmt>) {
-    for stmt in &block.stmts {
-        stmt_eaches(stmt, out);
-    }
-    if let Some(value) = &block.value {
-        expr_eaches(value, out);
-    }
-}
-
-fn stmt_eaches<'p>(stmt: &'p Stmt, out: &mut Vec<&'p Stmt>) {
-    match &stmt.kind {
-        StmtKind::Expr(expr)
-        | StmtKind::Let { init: expr, .. }
-        | StmtKind::Emit { value: expr, .. } => {
-            expr_eaches(expr, out);
-        }
-        StmtKind::Assign { place, value } | StmtKind::CompoundAssign { place, value, .. } => {
-            place_eaches(place, out);
-            expr_eaches(value, out);
-        }
-        StmtKind::Return(value) => {
-            if let Some(value) = value {
-                expr_eaches(value, out);
-            }
-        }
-        StmtKind::Break | StmtKind::Next => {}
-        StmtKind::While { cond, body } => {
-            expr_eaches(cond, out);
-            block_eaches(body, out);
-        }
-        StmtKind::Count { from, to, body, .. } => {
-            expr_eaches(from, out);
-            expr_eaches(to, out);
-            block_eaches(body, out);
-        }
-        StmtKind::ListEach { list, body, .. } => {
-            expr_eaches(list, out);
-            block_eaches(body, out);
-        }
-        StmtKind::Each { body, .. } => {
-            out.push(stmt);
-            block_eaches(body, out);
-        }
-        StmtKind::On { body, .. } => block_eaches(body, out),
-        StmtKind::Puts(args) | StmtKind::Print(args) => {
-            for arg in args {
-                expr_eaches(arg, out);
-            }
-        }
-        StmtKind::WindowOpen {
-            title,
-            width,
-            height,
-        } => {
-            expr_eaches(title, out);
-            expr_eaches(width, out);
-            expr_eaches(height, out);
-        }
-        StmtKind::Draw { args, .. } => {
-            for arg in args {
-                expr_eaches(arg, out);
-            }
-        }
-    }
-}
-
-fn expr_eaches<'p>(expr: &'p Expr, out: &mut Vec<&'p Stmt>) {
-    match &expr.kind {
-        ExprKind::Int(_)
-        | ExprKind::Float(_)
-        | ExprKind::Bool(_)
-        | ExprKind::Str(_)
-        | ExprKind::EnumVariant(_)
-        | ExprKind::EntityNone
-        | ExprKind::WorldTick
-        | ExprKind::WorldRun
-        | ExprKind::WorldStop
-        | ExprKind::WorldCount(_) => {}
-        ExprKind::Read(place)
-        | ExprKind::ListPop { list: place }
-        | ExprKind::ListClear { list: place } => {
-            place_eaches(place, out);
-        }
-        ExprKind::Field { base, .. } => expr_eaches(base, out),
-        ExprKind::Index { base, index } => {
-            expr_eaches(base, out);
-            expr_eaches(index, out);
-        }
-        ExprKind::ListLit(items) | ExprKind::Construct(items) | ExprKind::Concat(items) => {
-            for item in items {
-                expr_eaches(item, out);
-            }
-        }
-        ExprKind::Unary { expr: inner, .. }
-        | ExprKind::IntToFloat(inner)
-        | ExprKind::Despawn(inner)
-        | ExprKind::Alive(inner)
-        | ExprKind::Input { arg: inner, .. }
-        | ExprKind::Remove { entity: inner, .. }
-        | ExprKind::Has { entity: inner, .. } => expr_eaches(inner, out),
-        ExprKind::Binary { lhs, rhs, .. }
-        | ExprKind::And { lhs, rhs }
-        | ExprKind::Or { lhs, rhs } => {
-            expr_eaches(lhs, out);
-            expr_eaches(rhs, out);
-        }
-        ExprKind::Call { args, .. } | ExprKind::Builtin { args, .. } => {
-            for arg in args {
-                expr_eaches(arg, out);
-            }
-        }
-        ExprKind::If { cond, then, else_ } => {
-            expr_eaches(cond, out);
-            block_eaches(then, out);
-            block_eaches(else_, out);
-        }
-        ExprKind::Block(block) => block_eaches(block, out),
-        ExprKind::Spawn(components) => {
-            for init in components {
-                if let Some(value) = &init.value {
-                    expr_eaches(value, out);
-                }
-            }
-        }
-        ExprKind::Add { entity, components } => {
-            expr_eaches(entity, out);
-            for init in components {
-                if let Some(value) = &init.value {
-                    expr_eaches(value, out);
-                }
-            }
-        }
-        ExprKind::ListPush { list, value } => {
-            place_eaches(list, out);
-            expr_eaches(value, out);
-        }
-        ExprKind::ListDeleteAt { list, index } => {
-            place_eaches(list, out);
-            expr_eaches(index, out);
-        }
-    }
-}
-
-fn place_eaches<'p>(place: &'p Place, out: &mut Vec<&'p Stmt>) {
-    match &place.kind {
-        PlaceKind::Local(_)
-        | PlaceKind::Const(_)
-        | PlaceKind::ResourceField(..)
-        | PlaceKind::Time(_) => {}
-        PlaceKind::Component { entity, .. } => expr_eaches(entity, out),
-        PlaceKind::Field { base, .. } => place_eaches(base, out),
-        PlaceKind::Index { base, index } => {
-            place_eaches(base, out);
-            expr_eaches(index, out);
         }
     }
 }

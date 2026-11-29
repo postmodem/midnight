@@ -7,9 +7,10 @@ use crate::source::Span;
 use crate::tir::{
     BinOp, Block, CompoundOp, Cores, EventId, Expr, LocalId, Place, PlaceKind, Query, Run, Shape,
     Stmt, StmtKind, Target, Term, Type,
+    visit::{self, Node},
 };
 
-use super::analysis::{self, HoistKey, Node};
+use super::analysis::{self, HoistKey};
 use super::body::{ADD, Dep, FnCx, Mode, Own, ScopeKind, UNARY, Val};
 use super::expr::{Sink, Want, arg_list, push_lit, text_parts};
 use super::names::{self, draw_kind};
@@ -712,7 +713,7 @@ impl<'a> FnCx<'a, '_> {
         for param in params {
             inside[param.0] = true;
         }
-        analysis::walk_block(body, &mut |node| match node {
+        visit::block(body, &mut |node| match node {
             Node::Stmt(stmt) => match &stmt.kind {
                 StmtKind::Let { local, .. } => inside[local.0] = true,
                 StmtKind::Count { var: Some(var), .. } => inside[var.0] = true,
@@ -732,7 +733,7 @@ impl<'a> FnCx<'a, '_> {
                 _ => {}
             },
             Node::Place(place, _) => {
-                if let PlaceKind::Local(local) = analysis::root(place).kind {
+                if let PlaceKind::Local(local) = place.root().kind {
                     named[local.0] = true;
                 }
             }

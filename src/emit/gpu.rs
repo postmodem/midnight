@@ -36,9 +36,10 @@ mod lower;
 mod weight;
 pub(super) mod wgsl;
 
-use crate::tir::{Program, StmtKind, Term};
-
-use super::analysis::{self, Node};
+use crate::tir::{
+    Program, StmtKind, Term,
+    visit::{self, Node},
+};
 
 pub(super) use lower::lower;
 
@@ -60,7 +61,7 @@ impl Plan {
             wide: vec![false; prog.records.len()],
         };
         for system in prog.systems.iter().filter(|system| system.gpu) {
-            analysis::walk_block(&system.body.block, &mut |node| {
+            visit::block(&system.body.block, &mut |node| {
                 let Node::Stmt(stmt) = node else {
                     return;
                 };

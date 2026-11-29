@@ -22,9 +22,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
 use crate::source::{SourceMap, Span};
-use crate::tir::{
-    self, ComponentId, Cores, Program, Query, QueryId, Run, Shape, StmtKind, Term, Type,
-};
+use crate::tir::{self, ComponentId, Cores, Program, Query, QueryId, Term, Type};
 
 use analysis::Folded;
 use body::FnCx;
@@ -116,54 +114,6 @@ struct LoopDesc<'a> {
     uses: Vec<String>,
     /// The components of the terms its function flags assignments of.
     wrote: Vec<usize>,
-}
-
-/// Whether a program has a loop that can be split across threads: a GPU
-/// block or an independent `each`.
-pub fn has_split_loops(program: &Program) -> bool {
-    if program.systems.iter().any(|system| system.gpu) {
-        return true;
-    }
-    let mut found = false;
-    let mut look = |node: analysis::Node| {
-        if let analysis::Node::Stmt(stmt) = node
-            && let StmtKind::Each {
-                run: Run::Cores(_), ..
-            } = &stmt.kind
-        {
-            found = true;
-        }
-    };
-    for func in &program.funcs {
-        analysis::walk_block(&func.body.block, &mut look);
-    }
-    for system in &program.systems {
-        analysis::walk_block(&system.body.block, &mut look);
-    }
-    analysis::walk_block(&program.main.block, &mut look);
-    found
-}
-
-/// Whether a program has a `Draw.text`.
-pub fn draws_text(program: &Program) -> bool {
-    let mut found = false;
-    let mut look = |node: analysis::Node| {
-        if let analysis::Node::Stmt(stmt) = node
-            && let StmtKind::Draw {
-                shape: Shape::Text, ..
-            } = &stmt.kind
-        {
-            found = true;
-        }
-    };
-    for func in &program.funcs {
-        analysis::walk_block(&func.body.block, &mut look);
-    }
-    for system in &program.systems {
-        analysis::walk_block(&system.body.block, &mut look);
-    }
-    analysis::walk_block(&program.main.block, &mut look);
-    found
 }
 
 impl<'a> Cx<'a> {
@@ -731,7 +681,7 @@ impl<'a> Cx<'a> {
         };
         if let Some(window) = prog.window {
             out.push_str(&self.window_layout(window));
-            if draws(prog) {
+            if prog.capabilities.draws {
                 out.push_str(DRAW_LAYOUT);
             }
             let _ = writeln!(
@@ -852,26 +802,6 @@ _Static_assert(offsetof(MnDraw, n) == 4, \"the layout of a draw\");
 _Static_assert(offsetof(MnDraw, color) == 28, \"the layout of a draw\");
 
 ";
-
-/// Whether the program has a draw statement.
-fn draws(prog: &Program) -> bool {
-    let mut found = false;
-    let mut visit = |node: analysis::Node<'_>| {
-        if let analysis::Node::Stmt(stmt) = node
-            && matches!(stmt.kind, StmtKind::Draw { .. })
-        {
-            found = true;
-        }
-    };
-    for func in &prog.funcs {
-        analysis::walk_block(&func.body.block, &mut visit);
-    }
-    for system in &prog.systems {
-        analysis::walk_block(&system.body.block, &mut visit);
-    }
-    analysis::walk_block(&prog.main.block, &mut visit);
-    found
-}
 
 /// Replaces each reset marker with a `#line` directive that gives the
 /// lines after it their own numbers in the generated file.

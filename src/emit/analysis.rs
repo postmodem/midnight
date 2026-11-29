@@ -3,203 +3,14 @@
 use crate::tir::{
     BinOp, Block, Body, CompoundOp, Expr, ExprKind, Place, PlaceKind, Stmt, StmtKind, TimeField,
     Type, UnOp,
+    visit::{self, Node, Use},
 };
-
-/// How a place is used where it appears.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Use {
-    Read,
-    Write,
-    /// Read and written: a compound assignment or a list mutator.
-    Modify,
-}
-
-pub enum Node<'a> {
-    Stmt(&'a Stmt),
-    Expr(&'a Expr),
-    /// A whole place, outermost first; its operands follow as `Expr`s.
-    Place(&'a Place, Use),
-}
-
-/// Calls `f` for every statement, expression and place in the block,
-/// nested blocks included.
-pub fn walk_block<'a>(block: &'a Block, f: &mut dyn FnMut(Node<'a>)) {
-    for stmt in &block.stmts {
-        walk_stmt(stmt, f);
-    }
-    if let Some(value) = &block.value {
-        walk_expr(value, f);
-    }
-}
-
-pub fn walk_stmt<'a>(stmt: &'a Stmt, f: &mut dyn FnMut(Node<'a>)) {
-    f(Node::Stmt(stmt));
-    match &stmt.kind {
-        StmtKind::Expr(expr) => walk_expr(expr, f),
-        StmtKind::Let { init, .. } => walk_expr(init, f),
-        StmtKind::Assign { place, value } => {
-            walk_place(place, Use::Write, f);
-            walk_expr(value, f);
-        }
-        StmtKind::CompoundAssign { place, value, .. } => {
-            walk_place(place, Use::Modify, f);
-            walk_expr(value, f);
-        }
-        StmtKind::Return(value) => {
-            if let Some(value) = value {
-                walk_expr(value, f);
-            }
-        }
-        StmtKind::Break | StmtKind::Next => {}
-        StmtKind::While { cond, body } => {
-            walk_expr(cond, f);
-            walk_block(body, f);
-        }
-        StmtKind::Count { from, to, body, .. } => {
-            walk_expr(from, f);
-            walk_expr(to, f);
-            walk_block(body, f);
-        }
-        StmtKind::ListEach { list, body, .. } => {
-            walk_expr(list, f);
-            walk_block(body, f);
-        }
-        StmtKind::Each { body, .. } | StmtKind::On { body, .. } => walk_block(body, f),
-        StmtKind::Puts(args) | StmtKind::Print(args) => {
-            for arg in args {
-                walk_expr(arg, f);
-            }
-        }
-        StmtKind::Emit { value, .. } => walk_expr(value, f),
-        StmtKind::WindowOpen {
-            title,
-            width,
-            height,
-        } => {
-            walk_expr(title, f);
-            walk_expr(width, f);
-            walk_expr(height, f);
-        }
-        StmtKind::Draw { args, .. } => {
-            for arg in args {
-                walk_expr(arg, f);
-            }
-        }
-    }
-}
-
-pub fn walk_expr<'a>(expr: &'a Expr, f: &mut dyn FnMut(Node<'a>)) {
-    f(Node::Expr(expr));
-    match &expr.kind {
-        ExprKind::Int(_)
-        | ExprKind::Float(_)
-        | ExprKind::Bool(_)
-        | ExprKind::Str(_)
-        | ExprKind::EnumVariant(_)
-        | ExprKind::EntityNone
-        | ExprKind::WorldTick
-        | ExprKind::WorldRun
-        | ExprKind::WorldStop
-        | ExprKind::WorldCount(_) => {}
-        ExprKind::Read(place) => walk_place(place, Use::Read, f),
-        ExprKind::Field { base, .. } => walk_expr(base, f),
-        ExprKind::Index { base, index } => {
-            walk_expr(base, f);
-            walk_expr(index, f);
-        }
-        ExprKind::ListLit(items) | ExprKind::Construct(items) | ExprKind::Concat(items) => {
-            for item in items {
-                walk_expr(item, f);
-            }
-        }
-        ExprKind::Unary { expr, .. } | ExprKind::IntToFloat(expr) => walk_expr(expr, f),
-        ExprKind::Binary { lhs, rhs, .. }
-        | ExprKind::And { lhs, rhs }
-        | ExprKind::Or { lhs, rhs } => {
-            walk_expr(lhs, f);
-            walk_expr(rhs, f);
-        }
-        ExprKind::Call { args, .. } | ExprKind::Builtin { args, .. } => {
-            for arg in args {
-                walk_expr(arg, f);
-            }
-        }
-        ExprKind::If { cond, then, else_ } => {
-            walk_expr(cond, f);
-            walk_block(then, f);
-            walk_block(else_, f);
-        }
-        ExprKind::Block(block) => walk_block(block, f),
-        ExprKind::Spawn(inits) => {
-            for init in inits {
-                if let Some(value) = &init.value {
-                    walk_expr(value, f);
-                }
-            }
-        }
-        ExprKind::Add { entity, components } => {
-            walk_expr(entity, f);
-            for init in components {
-                if let Some(value) = &init.value {
-                    walk_expr(value, f);
-                }
-            }
-        }
-        ExprKind::Remove { entity, .. }
-        | ExprKind::Despawn(entity)
-        | ExprKind::Has { entity, .. }
-        | ExprKind::Alive(entity)
-        | ExprKind::Input { arg: entity, .. } => walk_expr(entity, f),
-        ExprKind::ListPush { list, value } => {
-            walk_place(list, Use::Modify, f);
-            walk_expr(value, f);
-        }
-        ExprKind::ListPop { list } | ExprKind::ListClear { list } => {
-            walk_place(list, Use::Modify, f);
-        }
-        ExprKind::ListDeleteAt { list, index } => {
-            walk_place(list, Use::Modify, f);
-            walk_expr(index, f);
-        }
-    }
-}
-
-pub fn walk_place<'a>(place: &'a Place, usage: Use, f: &mut dyn FnMut(Node<'a>)) {
-    f(Node::Place(place, usage));
-    place_operands(place, f);
-}
-
-fn place_operands<'a>(place: &'a Place, f: &mut dyn FnMut(Node<'a>)) {
-    match &place.kind {
-        PlaceKind::Local(_)
-        | PlaceKind::Const(_)
-        | PlaceKind::ResourceField(..)
-        | PlaceKind::Time(_) => {}
-        PlaceKind::Component { entity, .. } => walk_expr(entity, f),
-        PlaceKind::Field { base, .. } => place_operands(base, f),
-        PlaceKind::Index { base, index } => {
-            place_operands(base, f);
-            walk_expr(index, f);
-        }
-    }
-}
-
-/// The place a chain of fields and indexes starts from.
-pub fn root(place: &Place) -> &Place {
-    let mut current = place;
-    loop {
-        match &current.kind {
-            PlaceKind::Field { base, .. } | PlaceKind::Index { base, .. } => current = base,
-            _ => return current,
-        }
-    }
-}
 
 /// Whether evaluating the expression can neither run user code nor change
 /// any place. It may still read anything and stop the program.
 pub fn inert(expr: &Expr) -> bool {
     let mut ok = true;
-    walk_expr(expr, &mut |node| match node {
+    visit::expr(expr, &mut |node| match node {
         Node::Stmt(_) => ok = false,
         Node::Expr(expr) => {
             if matches!(
@@ -228,7 +39,7 @@ pub fn inert(expr: &Expr) -> bool {
 /// body as they are. Functions it calls can't reach them.
 pub fn local_safe(expr: &Expr) -> bool {
     let mut ok = true;
-    walk_expr(expr, &mut |node| match node {
+    visit::expr(expr, &mut |node| match node {
         Node::Stmt(_) => ok = false,
         Node::Expr(expr) => {
             if matches!(
@@ -259,9 +70,9 @@ pub fn local_use(body: &Body) -> LocalUse {
         read: vec![false; body.locals.len()],
         touched: vec![false; body.locals.len()],
     };
-    walk_block(&body.block, &mut |node| {
+    visit::block(&body.block, &mut |node| {
         if let Node::Place(place, how) = node
-            && let PlaceKind::Local(id) = root(place).kind
+            && let PlaceKind::Local(id) = place.root().kind
         {
             usage.touched[id.0] = true;
             if how == Use::Read {
@@ -277,7 +88,7 @@ pub fn local_use(body: &Body) -> LocalUse {
 /// query is nested in it and no tick runs.
 pub fn vector_ok(body: &Block) -> bool {
     let mut ok = true;
-    walk_block(body, &mut |node| match node {
+    visit::block(body, &mut |node| match node {
         Node::Stmt(stmt) => {
             if matches!(
                 stmt.kind,
@@ -299,7 +110,7 @@ pub fn vector_ok(body: &Block) -> bool {
             }
         }
         Node::Place(place, _) => {
-            if matches!(root(place).kind, PlaceKind::Component { .. }) {
+            if matches!(place.root().kind, PlaceKind::Component { .. }) {
                 ok = false;
             }
         }
@@ -310,9 +121,9 @@ pub fn vector_ok(body: &Block) -> bool {
 /// Whether the block uses a local for which `pick` is true.
 pub fn touches_local(body: &Block, pick: &dyn Fn(usize) -> bool) -> bool {
     let mut found = false;
-    walk_block(body, &mut |node| {
+    visit::block(body, &mut |node| {
         if let Node::Place(place, _) = node
-            && let PlaceKind::Local(id) = root(place).kind
+            && let PlaceKind::Local(id) = place.root().kind
             && pick(id.0)
         {
             found = true;
@@ -341,11 +152,11 @@ pub fn time_key(field: TimeField) -> HoistKey {
 pub fn hoistable(body: &Block) -> Vec<HoistKey> {
     let mut read = Vec::new();
     let mut written = Vec::new();
-    walk_block(body, &mut |node| {
+    visit::block(body, &mut |node| {
         let Node::Place(place, how) = node else {
             return;
         };
-        let key = match root(place).kind {
+        let key = match place.root().kind {
             PlaceKind::ResourceField(resource, field) => HoistKey::Resource(resource.0, field),
             PlaceKind::Time(field) => time_key(field),
             _ => return,

@@ -118,14 +118,6 @@ fn unfit_records(program: &Program) -> Vec<Option<EffectKind>> {
         .collect()
 }
 
-/// The place a chain of fields and indexes starts from.
-fn root(place: &Place) -> &Place {
-    match &place.kind {
-        PlaceKind::Field { base, .. } | PlaceKind::Index { base, .. } => root(base),
-        _ => place,
-    }
-}
-
 /// Whether two places are the same resource field or the same local.
 fn same_target(a: &Place, b: &Place) -> bool {
     match (&a.kind, &b.kind) {
@@ -344,7 +336,7 @@ impl<'p> Scan<'_, 'p> {
 
     /// The event of a read of a place, by what the place starts from.
     fn read(&mut self, place: &Place) {
-        let start = root(place);
+        let start = place.root();
         match start.kind {
             PlaceKind::Local(local) => self.event(Event::LocalRead(local), start.span),
             PlaceKind::ResourceField(resource, field) => {
@@ -362,7 +354,7 @@ impl<'p> Scan<'_, 'p> {
     /// place starts from. An assignment through a query parameter has
     /// none: its term says so.
     fn write(&mut self, place: &Place, span: Span) {
-        let start = root(place);
+        let start = place.root();
         match start.kind {
             PlaceKind::Local(local) => {
                 if self.locals[local.0].kind != LocalKind::View {

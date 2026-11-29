@@ -49,8 +49,9 @@ second binary of the crate. `README.md` has the overview.
   - `src/ast.rs`: parser to checker.
   - `src/tir.rs`: checker to emitter. The typed program is the only thing a
     backend, `midnight plan` or `midnight loops` reads. It carries where
-    every `each` runs (`Run`), which `src/check/effects.rs` works out: the
-    emitter and `midnight loops` read that verdict and decide nothing
+    every `each` runs (`Run`), which `src/check/effects.rs` works out, and
+    which runtime parts the program uses (`Capabilities`): the emitter,
+    driver and `midnight loops` read those verdicts and decide nothing
     themselves.
   - `runtime/midnight_rt.h`: generated C to runtime. Its comments are
     requirements on the C runtime (`midnight_rt.c` and its companion files).

@@ -925,11 +925,13 @@ impl<'a> Checker<'a> {
             systems,
             main,
             window,
+            capabilities: tir::Capabilities::default(),
         };
         let errors = gpu::check(&mut program, &system_decls, &known_ints);
         if errors.is_empty() {
             overwrite::mark(&mut program);
             effects::analyze(&mut program);
+            program.capabilities = tir::Capabilities::of(&program);
             Ok(program)
         } else {
             Err(errors)
