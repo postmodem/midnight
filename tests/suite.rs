@@ -6451,7 +6451,7 @@ impl Shown {
     /// Waits until what the program has written to standard error passes
     /// `done`, or the program ends, or `limit` passes. Returns whether it
     /// passed.
-    fn wait_for(&mut self, limit: Duration, done: impl Fn(&str) -> bool) -> bool {
+    fn wait_for(&mut self, limit: Duration, mut done: impl FnMut(&str) -> bool) -> bool {
         let started = Instant::now();
         while !done(&self.said) {
             let left = limit.saturating_sub(started.elapsed());
@@ -6462,6 +6462,10 @@ impl Shown {
                 Ok(line) => {
                     self.said.push_str(&line);
                     self.said.push('\n');
+                    while let Ok(more) = self.stderr.try_recv() {
+                        self.said.push_str(&more);
+                        self.said.push('\n');
+                    }
                 }
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                     if left.is_zero() {
@@ -6680,11 +6684,27 @@ fn shown_frames(dir: &Path, source: &Path, mode: Mode, device: Device) -> Result
             let _ = closed.recv();
         })
     };
+    let mut scanned = 0usize;
+    let mut seen_captures = 0usize;
     let answered = shown.wait_for(Duration::from_secs(120), |said| {
-        let answers = split_drive(said).0;
+        let added = &said[scanned..];
+        scanned = said.len();
         match &expected {
-            Some(expected) => other_answers(&answers) == *expected,
-            None => answers.lines().filter_map(capture_answer).count() == captures,
+            Some(expected) => {
+                if added.is_empty() && !expected.is_empty() {
+                    return false;
+                }
+                let answers = split_drive(said).0;
+                other_answers(&answers) == *expected
+            }
+            None => {
+                seen_captures += added
+                    .lines()
+                    .filter_map(|line| line.strip_prefix("midnight: drive: "))
+                    .filter_map(capture_answer)
+                    .count();
+                seen_captures == captures
+            }
         }
     });
     let picture = files.join("screen.ppm");
