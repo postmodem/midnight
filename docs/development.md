@@ -25,12 +25,13 @@ starts from an approved spec in [`specs/`](../specs/).
 src/            the compiler, one module per stage:
                 source, lexer, parser, check, plan, loops, emit, driver;
                 session, `midnight session` and `midnight drive`
-runtime/        midnight_rt.h, midnight_rt.c; midnight_gpu.h, midnight_gpu.c
-                for programs with a GPU system or a window;
-                midnight_window.h, midnight_window.c for programs with a
-                window; font.txt, the built-in pixel font;
-                midnight_pool.h, midnight_pool.c for programs with
-                a loop that can be split
+runtime/        midnight_rt.h, midnight_internal.h, midnight_rt.c,
+                midnight_drive.c; midnight_gpu_host.c, midnight_gpu.h,
+                midnight_gpu.c for programs with a GPU system or a window;
+                midnight_window_state.c, midnight_png.c, midnight_window.h,
+                midnight_window.c for programs with a window; font.txt, the
+                built-in pixel font; midnight_loops.c, midnight_pool.h,
+                midnight_pool.c for programs with a loop that can be split
 docs/           the reference, the principles, and these guides
 skills/         Agent Skill guide for agents working with Midnight
 examples/       programs with their expected output

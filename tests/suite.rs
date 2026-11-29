@@ -4127,6 +4127,8 @@ fn build_lines(dir: &Path, debug: bool) -> PathBuf {
         "-o".into(),
         exe.clone().into(),
         "tests/runtime/lines.c".into(),
+        "runtime/midnight_rt.c".into(),
+        "runtime/midnight_drive.c".into(),
         "-lm".into(),
     ]);
     let args: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();

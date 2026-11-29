@@ -15,9 +15,12 @@
  *       as the runtime does. buffers_alive needs MN_DEBUG.
  */
 
-#include "../../runtime/midnight_rt.c"
+#include "../../runtime/midnight_internal.h"
 
+#include <math.h>
 #include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 static void drop_nothing(void) {}
@@ -58,7 +61,7 @@ static bool check(uint32_t bits) {
     float value = float_of(bits);
     if (!isfinite(value)) return true;
     char text[MN_FLOAT_TEXT + 1];
-    int len = format_number(value, true, text);
+    int len = mn_format_number(value, true, text);
     text[len] = '\0';
     if (!both_ways(text, value)) {
         printf("0x%08x: `%s` does not read back both ways\n", (unsigned)bits, text);

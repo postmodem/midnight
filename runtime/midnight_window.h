@@ -1,11 +1,11 @@
 /*
- * What midnight_rt.c and midnight_window.c need from each other.
+ * What the rest of the runtime and midnight_window.c need from each other.
  *
  * midnight_window.c is the part of the runtime that shows a window, with
  * SDL 3, and draws its frames on the device, with wgpu-native. It is
  * compiled, with midnight_gpu.c, only into programs with a window, and only
  * when both MIDNIGHT_GPU_FLAGS and MIDNIGHT_WINDOW_FLAGS are set. MN_FRAMES
- * and MN_GPU are then defined and midnight_rt.c includes this header.
+ * and MN_GPU are then defined and midnight_internal.h includes this header.
  * Generated code never does.
  *
  * Everything here is called from the thread that runs the ticks.

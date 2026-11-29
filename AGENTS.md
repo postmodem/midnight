@@ -53,20 +53,23 @@ second binary of the crate. `README.md` has the overview.
     emitter and `midnight loops` read that verdict and decide nothing
     themselves.
   - `runtime/midnight_rt.h`: generated C to runtime. Its comments are
-    requirements on `midnight_rt.c`. Its "GPU systems" section is also the
-    contract for generated shaders, and a requirement on `midnight_gpu.c`.
-    Its "Several threads" section is the contract for the function of an
-    independent `each`: what a piece is, and what code that runs in one may
-    call.
-- `runtime/midnight_gpu.h` is what `midnight_rt.c` and `midnight_gpu.c` need
+    requirements on the C runtime (`midnight_rt.c` and its companion files).
+    Its "GPU systems" section is also the contract for generated shaders,
+    and a requirement on `midnight_gpu.c`. Its "Several threads" section is
+    the contract for the function of an independent `each`: what a piece is,
+    and what code that runs in one may call.
+- `runtime/midnight_internal.h` is the internal contract between the C
+  runtime's own files (`midnight_rt.c`, `midnight_drive.c`,
+  `midnight_gpu_host.c`, `midnight_window_state.c`, `midnight_png.c`,
+  `midnight_loops.c`). Generated code never includes it.
+- `runtime/midnight_gpu.h` is what the runtime and `midnight_gpu.c` need
   from each other, and what `midnight_window.c` needs of the device.
   Generated code never includes it.
-- `runtime/midnight_window.h` is what `midnight_rt.c` and
-  `midnight_window.c` need from each other. Generated code never includes
-  it.
-- `runtime/midnight_pool.h` is what `midnight_rt.c` and `midnight_pool.c`
+- `runtime/midnight_window.h` is what the runtime and `midnight_window.c`
+  need from each other. Generated code never includes it.
+- `runtime/midnight_pool.h` is what `midnight_loops.c` and `midnight_pool.c`
   need from each other. Generated code never includes it, and
-  `midnight_pool.c` uses nothing of `midnight_rt.c`.
+  `midnight_pool.c` uses nothing of the rest of the runtime.
 
 ## Commands
 
@@ -117,30 +120,32 @@ command that needs it.
 - No crates. The lexer, parser, diagnostics and argument parsing are written
   by hand, and `Cargo.lock` lists one package.
 - No `unsafe` in the compiler or the evals' harness.
-- `midnight_rt.c` is C11 with libc and libm only, and defines
-  `_POSIX_C_SOURCE` for `getline`, with which every program reads the
-  commands of `MIDNIGHT_DRIVE`; where it is built with
-  `MN_THREADS` it also uses a POSIX mutex, thread-local storage and
-  `sigsetjmp`, and nothing of those otherwise; where it is built with
-  `MN_WINDOW` it also uses `clock_nanosleep` for the pace of a window.
-  `midnight_gpu.c` is C11 with libc, libm and `wgpu-native`, and is
-  compiled only into programs with a GPU system or a window; a program
+- `midnight_rt.c` and `midnight_drive.c` are C11 with libc and libm only,
+  and define `_POSIX_C_SOURCE` for `clock_gettime`, `nanosleep` and
+  `getline` (with which every program reads the commands of
+  `MIDNIGHT_DRIVE`). `midnight_loops.c` and `midnight_pool.c` are compiled
+  with `-DMN_THREADS -pthread` only into programs with a loop that can be
+  split (a GPU system or an independent `each`), and use POSIX threads,
+  thread-local storage and `sigsetjmp`; any other program is built without
+  them, has no threads and reads no `MIDNIGHT_THREADS`.
+  `midnight_gpu_host.c` is compiled only into programs with a GPU system or
+  a window. `midnight_gpu.c` is C11 with libc, libm and `wgpu-native`, and
+  is compiled only into programs with a GPU system or a window; a program
   with neither links neither it nor `wgpu-native`.
-- `midnight_window.c` is C11 with libc, libm, SDL 3 and `wgpu-native`, and
-  is compiled, with `-DMN_FRAMES` and `midnight_gpu.c`, only into programs
-  with a window, when `MIDNIGHT_GPU_FLAGS` and `MIDNIGHT_WINDOW_FLAGS` are
-  both set. It is called from the thread that runs the ticks and no other.
-  A headless window never starts SDL.
+- `midnight_window_state.c` is compiled with `-DMN_WINDOW` only into
+  programs with a window (using `clock_nanosleep` on Linux or `nanosleep`
+  on macOS for pacing when shown). `midnight_window.c` (C11 with libc,
+  libm, SDL 3 and `wgpu-native`) and `midnight_png.c` are compiled, with
+  `-DMN_FRAMES` and `midnight_gpu.c`, only into programs with a window when
+  `MIDNIGHT_GPU_FLAGS` and `MIDNIGHT_WINDOW_FLAGS` are both set.
+  `midnight_window.c` is called from the thread that runs the ticks and no
+  other. A headless window never starts SDL.
 - In a program that draws text, the driver writes `midnight_font.h`, the
   font's table made from `runtime/font.txt`, beside `midnight_window.c`,
   and builds with `-DMN_TEXT`; only `midnight_window.c` includes the
   header, and generated code never does. A program that draws no text is
   built without either, and its C and shaders are those it had before
   text existed.
-- `midnight_pool.c` is C11 with libc and POSIX threads, and is compiled,
-  with `-DMN_THREADS -pthread`, only into programs with a loop that can be
-  split: a GPU system or an independent `each`. Any other program is built
-  without it, has no threads and reads no `MIDNIGHT_THREADS`.
 - All of them must stay free of anything that makes a program's output
   depend on addresses, hash order of pointers or wall-clock time (apart
   from `clock`, `sleep` and `srand` with no argument). With

@@ -1,0 +1,1341 @@
+/*
+ * Window state, drawing lists, keyboard and mouse state, drive commands
+ * for windows, pacing, and capture. Compiled only when MN_WINDOW is
+ * defined.
+ */
+
+#define _POSIX_C_SOURCE 200809L
+
+#include "midnight_internal.h"
+
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+
+const MnWindowProgram *mn_window_program;
+
+/* The window as the runtime knows it. `open` is true from Window.open to
+ * the tick that reports the close; the sizes are what the desktop gives
+ * now, and reach the resource when a tick begins. */
+static struct {
+    bool headless;
+    bool info;
+
+    bool open;
+    bool closing;
+    int64_t width;
+    int64_t height;
+    int64_t pixel_width;
+    int64_t pixel_height;
+    /* A headless window's scale: `scale_num / scale_den` pixels a point. */
+    int64_t scale_num;
+    int64_t scale_den;
+
+    /* The last frame: its size in pixels and in points, its background,
+     * and the value of Time.tick when it was made. Its draws are
+     * drawing.frame. */
+    uint32_t frame_width;
+    uint32_t frame_height;
+    int64_t frame_point_width;
+    int64_t frame_point_height;
+    MnColor frame_background;
+    int64_t frame_tick;
+    /* Goes up with every frame. */
+    uint64_t frame_number;
+
+    /* The window is on the desktop, through midnight_window.c. */
+    bool shown;
+    /* When the last tick of a shown window was due, in nanoseconds of the
+     * monotonic clock; `paced` is false until the first tick after
+     * Window.open. */
+    bool paced;
+    int64_t due;
+} win;
+
+bool mn_window_is_open(void) { return win.open; }
+bool mn_window_is_headless(void) { return win.headless; }
+
+/* ---- Drawing ------------------------------------------------------------- */
+
+/* An array of draw records. */
+typedef struct MnDraws {
+    MnDraw *data;
+    size_t len;
+    size_t capacity;
+} MnDraws;
+
+/* A span of draws: `count` records of a list's array from `first`, or,
+ * when `state` is not NULL, the records a GPU block wrote on the device for
+ * table `table` of its outer query, `state` being what midnight_gpu.c keeps
+ * for the block. */
+typedef struct DrawSpan {
+    size_t first;
+    size_t count;
+    void *state;
+    uint32_t table;
+    uint32_t slot;
+} DrawSpan;
+
+/* Draws in the order they were made, as spans, and the bytes of their
+ * text, which a record of text names by offset and length. */
+typedef struct DrawList {
+    MnDraws records;
+    DrawSpan *spans;
+    size_t span_count;
+    size_t span_capacity;
+    char *text;
+    size_t text_len;
+    size_t text_capacity;
+} DrawList;
+
+static struct {
+    /* The draws since the last frame. */
+    DrawList list;
+    /* The draws of the last frame. */
+    DrawList frame;
+    /* Which per-table GPU draw-record buffer (0 or 1) the current tick writes. */
+    uint32_t slot;
+#ifdef MN_FRAMES
+    /* The last frame's spans as midnight_window.c is given them. */
+    MnSpan *view;
+    size_t view_capacity;
+#endif
+} drawing;
+
+uint32_t mn_window_draw_slot(void) { return drawing.slot; }
+
+/* What a draw is given while no window is open. */
+#ifdef MN_THREADS
+static _Thread_local MnDraw draw_dropped;
+#else
+static MnDraw draw_dropped;
+#endif
+
+/* Adds `more` records to the end of `draws` and returns the first. */
+static MnDraw *draws_extend(MnDraws *draws, size_t more) {
+    if (draws->capacity - draws->len < more) {
+        size_t capacity = draws->capacity ? draws->capacity : 64;
+        while (capacity - draws->len < more) {
+            if (capacity > SIZE_MAX / 2 / sizeof(MnDraw)) mn_out_of_memory();
+            capacity *= 2;
+        }
+        draws->data = mn_realloc(draws->data, capacity * sizeof(MnDraw));
+        draws->capacity = capacity;
+    }
+    MnDraw *first = draws->data + draws->len;
+    draws->len += more;
+    return first;
+}
+
+static DrawSpan *list_span(DrawList *list) {
+    if (list->span_count == list->span_capacity) {
+        if (list->span_capacity > SIZE_MAX / 2 / sizeof(DrawSpan)) {
+            mn_out_of_memory();
+        }
+        size_t capacity = list->span_capacity ? list->span_capacity * 2 : 16;
+        list->spans = mn_realloc(list->spans, mn_mul(capacity, sizeof(DrawSpan)));
+        list->span_capacity = capacity;
+    }
+    DrawSpan *span = &list->spans[list->span_count++];
+    memset(span, 0, sizeof *span);
+    return span;
+}
+
+/* Adds `more` records in CPU memory to the end of `list` and returns the
+ * first. */
+static MnDraw *list_extend(DrawList *list, size_t more) {
+    DrawSpan *last = list->span_count ? &list->spans[list->span_count - 1] : NULL;
+    if (!last || last->state) {
+        last = list_span(list);
+        last->first = list->records.len;
+    }
+    last->count += more;
+    return draws_extend(&list->records, more);
+}
+
+MnDraw *mn_window_draws_extend(size_t count) {
+    return list_extend(&drawing.list, count);
+}
+
+#ifdef MN_GPU
+/* Adds to the list the records a block that draws wrote on the device: one
+ * span for each table of its outer query that has rows, in the query's
+ * order. */
+void mn_window_gpu_spans(const MnGpuBlock *block, void *state, uint32_t slot) {
+    const MnQuery *query = block->outer;
+    for (uint32_t t = 0; t < query->table_count; t++) {
+        uint32_t rows = query->tables[t]->count;
+        if (rows == 0) continue;
+        DrawSpan *span = list_span(&drawing.list);
+        span->count = (size_t)rows * block->draws;
+        span->state = state;
+        span->table = t;
+        span->slot = slot;
+    }
+}
+#endif
+
+static void list_clear(DrawList *list) {
+    list->records.len = 0;
+    list->span_count = 0;
+    list->text_len = 0;
+}
+
+static void list_free(DrawList *list) {
+    free(list->records.data);
+    free(list->spans);
+    free(list->text);
+    memset(list, 0, sizeof *list);
+}
+
+MnDraw *mn_draw(void) {
+    MnDraw *record;
+    if (!win.open) {
+        record = &draw_dropped;
+    }
+#ifdef MN_THREADS
+    /* In a piece the draw is kept with the piece. */
+    else if (mn_loop_thread) {
+        record = (MnDraw *)(void *)mn_piece_bytes(
+            mn_loop_thread, 1 + mn_world.program->event_count, sizeof(MnDraw));
+    }
+#endif
+    else {
+        record = list_extend(&drawing.list, 1);
+    }
+    memset(record, 0, sizeof *record);
+    return record;
+}
+
+void mn_draw_text(float x, float y, MnString text, float size, MnColor color) {
+#if defined(MN_DEBUG) && defined(MN_THREADS)
+    if (mn_loop_thread) {
+        fprintf(stderr, "midnight: mn_draw_text was called in a piece\n");
+        abort();
+    }
+#endif
+    if (!win.open) return;
+    DrawList *list = &drawing.list;
+    size_t len = (size_t)mn_str_bytesize(text);
+    if (len > UINT32_MAX - list->text_len) mn_out_of_memory();
+    if (list->text_capacity - list->text_len < len) {
+        size_t capacity = list->text_capacity ? list->text_capacity : 256;
+        while (capacity - list->text_len < len) capacity = mn_mul(capacity, 2);
+        list->text = mn_realloc(list->text, capacity);
+        list->text_capacity = capacity;
+    }
+    uint32_t place[2] = {(uint32_t)list->text_len, (uint32_t)len};
+    if (len != 0) memcpy(list->text + list->text_len, text->bytes, len);
+    list->text_len += len;
+    MnDraw *record = list_extend(list, 1);
+    memset(record, 0, sizeof *record);
+    record->kind = MN_DRAW_TEXT;
+    record->n[0] = x;
+    record->n[1] = y;
+    record->n[2] = size;
+    memcpy(&record->n[3], place, sizeof place);
+    record->color = color;
+}
+
+/* ---- The keyboard and the mouse ------------------------------------------ */
+
+/* Something that happened to the keyboard, the mouse or the focus. `which`
+ * is the number of a `Key` or `MouseButton` variant; `x` and `y` are a
+ * position in points, or the wheel's notches. */
+typedef enum {
+    HAPPENED_KEY_DOWN,
+    HAPPENED_KEY_UP,
+    HAPPENED_BUTTON_DOWN,
+    HAPPENED_BUTTON_UP,
+    HAPPENED_MOVE,
+    HAPPENED_LEAVE,
+    HAPPENED_WHEEL,
+    HAPPENED_BLUR,
+    HAPPENED_FOCUS,
+    HAPPENED_CLOSE,
+} HappenedKind;
+
+typedef struct {
+    HappenedKind kind;
+    uint32_t which;
+    double x;
+    double y;
+} Happening;
+
+/* The keys and buttons held, where the pointer is, whether the last thing
+ * it did was a leave, and the focus. */
+typedef struct {
+    bool keys[MN_KEY_COUNT];
+    bool buttons[MN_MOUSE_BUTTON_COUNT];
+    double x;
+    double y;
+    bool left;
+    bool focused;
+} InputHeld;
+
+static struct {
+    /* What happened since the last tick began, in order. */
+    Happening *list;
+    size_t count;
+    size_t capacity;
+
+    /* The state when the tick began. */
+    InputHeld now;
+    bool key_pressed[MN_KEY_COUNT];
+    bool key_released[MN_KEY_COUNT];
+    bool button_pressed[MN_MOUSE_BUTTON_COUNT];
+    bool button_released[MN_MOUSE_BUTTON_COUNT];
+    double wheel_x;
+    double wheel_y;
+
+    /* The state the commands read so far leave. */
+    InputHeld commands;
+
+    /* The pointer has left the shown window, as the desktop says. */
+    bool desktop_left;
+} input;
+
+static const char *const key_names[MN_KEY_COUNT] = {
+#define MN_KEY_NAME(name, usage) #name,
+    MN_KEYS(MN_KEY_NAME)
+#undef MN_KEY_NAME
+};
+
+static const char *const button_names[MN_MOUSE_BUTTON_COUNT] = {
+#define MN_BUTTON_NAME(name, number) #name,
+    MN_MOUSE_BUTTONS(MN_BUTTON_NAME)
+#undef MN_BUTTON_NAME
+};
+
+/* The number of the name among `count` names, or -1. */
+static int input_named(const char *const *names, int count, const char *name) {
+    for (int i = 0; i < count; i++) {
+        if (strcmp(names[i], name) == 0) return i;
+    }
+    return -1;
+}
+
+static void input_happened(HappenedKind kind, uint32_t which, double x, double y) {
+    if (input.count == input.capacity) {
+        if (input.capacity > SIZE_MAX / 2 / sizeof *input.list) {
+            mn_out_of_memory();
+        }
+        input.capacity = input.capacity ? input.capacity * 2 : 64;
+        input.list = mn_realloc(input.list, input.capacity * sizeof *input.list);
+    }
+    input.list[input.count++] = (Happening){kind, which, x, y};
+}
+
+/* Whether a position is within the window's size now. */
+static bool input_within(double x, double y) {
+    return x >= 0.0 && y >= 0.0 && x < (double)win.width && y < (double)win.height;
+}
+
+static bool input_any_button(const InputHeld *held) {
+    for (int i = 0; i < MN_MOUSE_BUTTON_COUNT; i++) {
+        if (held->buttons[i]) return true;
+    }
+    return false;
+}
+
+/* The state of a window that has just opened: nothing held, the pointer
+ * outside at 0, 0, and no focus. */
+static void input_opened(InputHeld *held) {
+    memset(held, 0, sizeof *held);
+    held->left = true;
+}
+
+/* Releases what is held, keys in the order of `Key`, then buttons in the
+ * order of `MouseButton`, emitting their events. */
+static void input_release_all(void) {
+    const MnWindowProgram *program = mn_window_program;
+    for (uint32_t key = 0; key < MN_KEY_COUNT; key++) {
+        if (!input.now.keys[key]) continue;
+        input.now.keys[key] = false;
+        input.key_released[key] = true;
+        MnKeyEvent *event = mn_emit(program->key_released);
+        event->key = (uint8_t)key;
+    }
+    for (uint32_t button = 0; button < MN_MOUSE_BUTTON_COUNT; button++) {
+        if (!input.now.buttons[button]) continue;
+        input.now.buttons[button] = false;
+        input.button_released[button] = true;
+        MnButtonEvent *event = mn_emit(program->mouse_released);
+        event->button = (uint8_t)button;
+        event->x = input.now.x;
+        event->y = input.now.y;
+    }
+}
+
+/* What a close does to the state: everything held is released, and there
+ * is no focus and no pointer over the window. */
+static void input_close(void) {
+    input_release_all();
+    input.now.focused = false;
+    input.now.left = true;
+}
+
+/* Applies what happened since the last tick began, in order, emitting
+ * the events. Nothing after a close is applied. */
+static void input_apply(void) {
+    const MnWindowProgram *program = mn_window_program;
+    for (size_t i = 0; i < input.count; i++) {
+        const Happening *h = &input.list[i];
+        switch (h->kind) {
+        case HAPPENED_KEY_DOWN:
+        case HAPPENED_KEY_UP: {
+            bool down = h->kind == HAPPENED_KEY_DOWN;
+            if (input.now.keys[h->which] == down) break;
+            input.now.keys[h->which] = down;
+            (down ? input.key_pressed : input.key_released)[h->which] = true;
+            MnKeyEvent *event =
+                mn_emit(down ? program->key_pressed : program->key_released);
+            event->key = (uint8_t)h->which;
+            break;
+        }
+        case HAPPENED_BUTTON_DOWN:
+        case HAPPENED_BUTTON_UP: {
+            bool down = h->kind == HAPPENED_BUTTON_DOWN;
+            input.now.x = h->x;
+            input.now.y = h->y;
+            if (input.now.buttons[h->which] == down) break;
+            input.now.buttons[h->which] = down;
+            (down ? input.button_pressed : input.button_released)[h->which] = true;
+            MnButtonEvent *event =
+                mn_emit(down ? program->mouse_pressed : program->mouse_released);
+            event->button = (uint8_t)h->which;
+            event->x = h->x;
+            event->y = h->y;
+            break;
+        }
+        case HAPPENED_MOVE:
+            input.now.x = h->x;
+            input.now.y = h->y;
+            input.now.left = false;
+            break;
+        case HAPPENED_LEAVE:
+            input.now.left = true;
+            break;
+        case HAPPENED_WHEEL:
+            input.wheel_x += h->x;
+            input.wheel_y += h->y;
+            break;
+        case HAPPENED_BLUR:
+            if (!input.now.focused) break;
+            input_release_all();
+            input.now.focused = false;
+            mn_emit(program->unfocused);
+            break;
+        case HAPPENED_FOCUS:
+            if (input.now.focused) break;
+            input.now.focused = true;
+            mn_emit(program->focused);
+            break;
+        case HAPPENED_CLOSE:
+            input_close();
+            input.count = 0;
+            return;
+        }
+    }
+    input.count = 0;
+}
+
+/* Clears what was pressed and released and the wheel, as every tick
+ * begins. */
+void mn_window_input_clear(void) {
+    memset(input.key_pressed, 0, sizeof input.key_pressed);
+    memset(input.key_released, 0, sizeof input.key_released);
+    memset(input.button_pressed, 0, sizeof input.button_pressed);
+    memset(input.button_released, 0, sizeof input.button_released);
+    input.wheel_x = 0.0;
+    input.wheel_y = 0.0;
+}
+
+/* Assigns the fields of `Mouse` and `Window.focused` from the state. */
+static void input_assign(void) {
+    MnMouse *mouse = mn_window_program->mouse;
+    mouse->x = input.now.x;
+    mouse->y = input.now.y;
+    mouse->wheel_x = input.wheel_x;
+    mouse->wheel_y = input.wheel_y;
+    mouse->inside = !input.now.left && input_within(input.now.x, input.now.y);
+    mn_window_program->window->focused = input.now.focused;
+}
+
+bool mn_key_down(uint32_t key) { return key < MN_KEY_COUNT && input.now.keys[key]; }
+
+bool mn_key_pressed(uint32_t key) { return key < MN_KEY_COUNT && input.key_pressed[key]; }
+
+bool mn_key_released(uint32_t key) {
+    return key < MN_KEY_COUNT && input.key_released[key];
+}
+
+bool mn_button_down(uint32_t button) {
+    return button < MN_MOUSE_BUTTON_COUNT && input.now.buttons[button];
+}
+
+bool mn_button_pressed(uint32_t button) {
+    return button < MN_MOUSE_BUTTON_COUNT && input.button_pressed[button];
+}
+
+bool mn_button_released(uint32_t button) {
+    return button < MN_MOUSE_BUTTON_COUNT && input.button_released[button];
+}
+
+#ifdef MN_FRAMES
+/* What the desktop says. A driven window takes its input from its
+ * commands, and these drop what they are given. */
+
+/* With `info`: says what happened to a shown window. */
+static void window_event(const char *event, const char *text) {
+    if (!mn_json_lines) {
+        mn_say_text("midnight: window: %s\n", text);
+        return;
+    }
+    MnBuilder b = {0};
+    mn_j_begin(&b, "window_event");
+    mn_j_str(&b, "event", event);
+    mn_j_say(&b);
+}
+
+void mn_window_key(uint32_t key, bool down) {
+    if (mn_drive_is_active() || key >= MN_KEY_COUNT) return;
+    input_happened(down ? HAPPENED_KEY_DOWN : HAPPENED_KEY_UP, key, 0.0, 0.0);
+}
+
+void mn_window_button(uint32_t button, bool down, double x, double y) {
+    if (mn_drive_is_active() || button >= MN_MOUSE_BUTTON_COUNT) return;
+    input_happened(down ? HAPPENED_BUTTON_DOWN : HAPPENED_BUTTON_UP, button, x, y);
+}
+
+void mn_window_move(double x, double y) {
+    if (mn_drive_is_active()) return;
+    if (input.desktop_left && win.info) window_event("pointer_inside", "pointer inside");
+    input.desktop_left = false;
+    input_happened(HAPPENED_MOVE, 0, x, y);
+}
+
+void mn_window_leave(void) {
+    if (mn_drive_is_active()) return;
+    input.desktop_left = true;
+    input_happened(HAPPENED_LEAVE, 0, 0.0, 0.0);
+}
+
+void mn_window_wheel(double x, double y) {
+    if (mn_drive_is_active()) return;
+    input_happened(HAPPENED_WHEEL, 0, x, y);
+}
+
+void mn_window_focus(bool gained) {
+    if (mn_drive_is_active()) return;
+    if (gained && win.info) window_event("focused", "focused");
+    input_happened(gained ? HAPPENED_FOCUS : HAPPENED_BLUR, 0, 0.0, 0.0);
+}
+#endif
+
+/* ---- Commands of the keyboard and the mouse ------------------------------ */
+
+/* A number of a command: an optional `-`, one or more digits, and
+ * optionally a point and one to eight digits, from -most to most. Sets
+ * `out` to the Float nearest to it and returns true, or returns false. */
+static bool drive_number(const char *word, int64_t most, double *out) {
+    static const int64_t tens[9] = {1,      10,      100,      1000,     10000,
+                                    100000, 1000000, 10000000, 100000000};
+    bool negative = *word == '-';
+    if (negative) word++;
+    int64_t digits = 0;
+    int places = -1;
+    int count = 0;
+    for (const char *c = word; *c != '\0'; c++) {
+        if (*c == '.' && places < 0 && count > 0) {
+            places = 0;
+            continue;
+        }
+        if (*c < '0' || *c > '9') return false;
+        if (places >= 0 && ++places > 8) return false;
+        count++;
+        digits = digits * 10 + (*c - '0');
+        if (digits > most * tens[8]) return false;
+    }
+    if (count == 0 || places == 0) return false;
+    if (places < 0) places = 0;
+    if (digits > most * tens[places]) return false;
+    double value = (double)digits / (double)tens[places];
+    *out = negative && digits != 0 ? -value : value;
+    return true;
+}
+
+/* Carries out `key …`, `mouse …`, `scroll …`, `blur` and `focus`, given
+ * as words; returns false for any other command. */
+static bool drive_input(const char *text, char **words, int count) {
+    InputHeld *held = &input.commands;
+    const char *name = words[0];
+    if (strcmp(name, "key") == 0) {
+        int mode = 0; /* 1 down, 2 up, 3 both */
+        const char *key_name = NULL;
+        if (count == 3 && strcmp(words[1], "down") == 0) {
+            mode = 1;
+        } else if (count == 3 && strcmp(words[1], "up") == 0) {
+            mode = 2;
+        } else if (count == 2) {
+            mode = 3;
+        }
+        if (mode == 0) {
+            mn_drive_fail("`key` takes `down` or `up` and a key, or a key");
+        }
+        key_name = words[count - 1];
+        int key = input_named(key_names, MN_KEY_COUNT, key_name);
+        if (key < 0) mn_drive_fail("`%s` is not a key", key_name);
+        if (!held->focused) {
+            mn_drive_fail("`%s` while the window does not have the focus", text);
+        }
+        if (mode != 2 && held->keys[key]) mn_drive_fail("`%s` is already down", key_name);
+        if (mode == 2 && !held->keys[key]) mn_drive_fail("`%s` is already up", key_name);
+        if (mode != 2) input_happened(HAPPENED_KEY_DOWN, (uint32_t)key, 0.0, 0.0);
+        if (mode != 1) input_happened(HAPPENED_KEY_UP, (uint32_t)key, 0.0, 0.0);
+        held->keys[key] = mode == 1;
+    } else if (strcmp(name, "mouse") == 0) {
+        bool over = !held->left && input_within(held->x, held->y);
+        if (count >= 2 && strcmp(words[1], "move") == 0) {
+            double x;
+            double y;
+            if (count != 4 || !drive_number(words[2], MN_WINDOW_LARGEST, &x) ||
+                !drive_number(words[3], MN_WINDOW_LARGEST, &y)) {
+                mn_drive_fail("`mouse move` takes a position in points, each a number "
+                              "from -%d to %d",
+                              MN_WINDOW_LARGEST, MN_WINDOW_LARGEST);
+            }
+            if (!input_within(x, y) && !input_any_button(held)) {
+                mn_drive_fail("`%s` is outside the window of %lldx%lld points while no "
+                              "button is held; a pointer that leaves is `mouse leave`",
+                              text, (long long)win.width, (long long)win.height);
+            }
+            held->x = x;
+            held->y = y;
+            held->left = false;
+            input_happened(HAPPENED_MOVE, 0, x, y);
+        } else if (count == 2 && strcmp(words[1], "leave") == 0) {
+            if (!over) mn_drive_fail("`mouse leave` while the pointer is not over the window");
+            held->left = true;
+            input_happened(HAPPENED_LEAVE, 0, 0.0, 0.0);
+        } else {
+            int mode = 0; /* 1 down, 2 up, 3 both */
+            if (count == 3 && strcmp(words[1], "down") == 0) {
+                mode = 1;
+            } else if (count == 3 && strcmp(words[1], "up") == 0) {
+                mode = 2;
+            } else if (count == 2) {
+                mode = 3;
+            }
+            if (mode == 0) {
+                mn_drive_fail("`mouse` takes `move` and a position, `down` or `up` and a "
+                              "button, `leave`, or a button");
+            }
+            const char *button_name = words[count - 1];
+            int button = input_named(button_names, MN_MOUSE_BUTTON_COUNT, button_name);
+            if (button < 0) mn_drive_fail("`%s` is not a mouse button", button_name);
+            if (mode != 2 && held->buttons[button]) {
+                mn_drive_fail("`%s` is already down", button_name);
+            }
+            if (mode == 2 && !held->buttons[button]) {
+                mn_drive_fail("`%s` is already up", button_name);
+            }
+            if (mode != 2 && !over && !input_any_button(held)) {
+                mn_drive_fail("`%s` while the pointer is not over the window and no "
+                              "button is held",
+                              text);
+            }
+            if (mode != 2) {
+                input_happened(HAPPENED_BUTTON_DOWN, (uint32_t)button, held->x, held->y);
+            }
+            if (mode != 1) {
+                input_happened(HAPPENED_BUTTON_UP, (uint32_t)button, held->x, held->y);
+            }
+            held->buttons[button] = mode == 1;
+        }
+    } else if (strcmp(name, "scroll") == 0) {
+        double x;
+        double y;
+        if (count != 3 || !drive_number(words[1], 1000, &x) ||
+            !drive_number(words[2], 1000, &y)) {
+            mn_drive_fail("`scroll` takes two numbers of notches, each from -1000 to 1000");
+        }
+        input_happened(HAPPENED_WHEEL, 0, x, y);
+    } else if (strcmp(name, "blur") == 0 || strcmp(name, "focus") == 0) {
+        bool focus = name[0] == 'f';
+        if (count != 1) mn_drive_fail("`%s` takes nothing", name);
+        if (focus && held->focused) {
+            mn_drive_fail("`focus` while the window has the focus");
+        }
+        if (!focus && !held->focused) {
+            mn_drive_fail("`blur` while the window does not have the focus");
+        }
+        if (!focus) {
+            memset(held->keys, 0, sizeof held->keys);
+            memset(held->buttons, 0, sizeof held->buttons);
+        }
+        held->focused = focus;
+        input_happened(focus ? HAPPENED_FOCUS : HAPPENED_BLUR, 0, 0.0, 0.0);
+    } else {
+        return false;
+    }
+    mn_drive_answer_command(text);
+    return true;
+}
+
+#ifdef MN_FRAMES
+const char *mn_window_device(struct WGPUSurfaceImpl *surface) {
+    return mn_gpu_device_start_rt(surface);
+}
+#endif
+
+/* Reads MIDNIGHT_WINDOW and MIDNIGHT_GPU. */
+void mn_window_start(void) {
+    mn_gpu_read_options();
+    const char *list = getenv("MIDNIGHT_WINDOW");
+    while (list && *list != '\0') {
+        size_t len = strcspn(list, ",");
+        if (len == 8 && memcmp(list, "headless", 8) == 0) {
+            win.headless = true;
+        } else if (len == 4 && memcmp(list, "info", 4) == 0) {
+            win.info = true;
+        } else if (len != 0) {
+            mn_say_unknown_word("MIDNIGHT_WINDOW", list, len);
+        }
+        list += len;
+        if (*list == ',') list++;
+    }
+}
+
+/* The pixels of `points` at a scale of `num / den` pixels a point, halves
+ * rounded up. */
+static int64_t scaled_by(int64_t points, int64_t num, int64_t den) {
+    return (points * num * 2 + den) / (den * 2);
+}
+
+static void window_capture(const char *text, const char *file);
+
+/* A color as JSON: `[r,g,b,a]`. */
+static void json_color(MnBuilder *b, MnColor color) {
+    char text[24];
+    int len = snprintf(text, sizeof text, "[%u,%u,%u,%u]", (unsigned)color.r,
+                       (unsigned)color.g, (unsigned)color.b, (unsigned)color.a);
+    mn_sb_bytes(b, text, len);
+}
+
+/* The most draws an answer to `draws` lists. */
+#define MN_DRAWS_LISTED 100
+
+/* Whether `draws` lists a draw: every draw but those of nothing. */
+static bool draw_listed(const MnDraw *draw) {
+    return draw->kind != MN_DRAW_NOTHING && draw->kind <= MN_DRAW_TEXT;
+}
+
+/* Answers `draws` with a JSON line: the frame, its background, the number
+ * of draws it lists, and an object for each draw of the page from draw
+ * `from`. */
+static void draws_json(const MnDraws *frame, const char *text, const char *command,
+                       int64_t count, int64_t from) {
+    static const char *const shapes[] = {"", "rect", "circle", "line", "triangle", "text"};
+    static const char *const names[][6] = {
+        {""},
+        {"x", "y", "width", "height"},
+        {"x", "y", "radius"},
+        {"x1", "y1", "x2", "y2", "width"},
+        {"x1", "y1", "x2", "y2", "x3", "y3"},
+        {"x", "y", "size"},
+    };
+    static const int numbers[] = {0, 4, 3, 5, 6, 3};
+    MnBuilder b = {0};
+    mn_drive_answer_begin(&b, command, mn_drive_line());
+    mn_j_int(&b, "frame_tick", win.frame_tick);
+    mn_j_int(&b, "width", win.frame_point_width);
+    mn_j_int(&b, "height", win.frame_point_height);
+    mn_j_key(&b, "background");
+    json_color(&b, win.frame_background);
+    mn_j_int(&b, "count", count);
+    mn_j_int(&b, "from", from);
+    mn_j_key(&b, "draws");
+    mn_j_lit(&b, "[");
+    bool first = true;
+    int64_t at = 0;
+    int64_t left = MN_DRAWS_LISTED;
+    for (size_t i = 0; i < frame->len && left > 0; i++) {
+        const MnDraw *draw = &frame->data[i];
+        if (!draw_listed(draw) || at++ < from) continue;
+        left--;
+        mn_j_lit(&b, first ? "{\"shape\":\"" : ",{\"shape\":\"");
+        first = false;
+        mn_j_lit(&b, shapes[draw->kind]);
+        mn_j_lit(&b, "\"");
+        for (int n = 0; n < numbers[draw->kind]; n++) {
+            if (draw->kind == MN_DRAW_TEXT && n == 2) {
+                uint32_t place[2];
+                memcpy(place, &draw->n[3], sizeof place);
+                mn_j_key(&b, "text");
+                mn_json_bytes(&b, place[1] ? text + place[0] : "", place[1]);
+            }
+            mn_j_key(&b, names[draw->kind][n]);
+            mn_json_float32(&b, draw->n[n]);
+        }
+        mn_j_key(&b, "color");
+        json_color(&b, draw->color);
+        mn_j_lit(&b, "}");
+    }
+    mn_j_lit(&b, "]");
+    mn_j_say(&b);
+}
+
+/* Answers `draws`, `text` as written: the last frame, its background, the
+ * number of draws it lists, and the page of them from draw `from`. As
+ * text, a line for the frame, one for its background and one for each
+ * draw of the page. */
+static void window_draws(const char *text, int64_t from) {
+    static const char *const shapes[] = {"", "rect", "circle", "line", "triangle", "text"};
+    static const int numbers[] = {0, 4, 3, 5, 6, 3};
+    /* The frame's records in order, those on the device brought back. */
+    const DrawList *list = &drawing.frame;
+    size_t total = 0;
+    size_t on_device = 0;
+    for (size_t s = 0; s < list->span_count; s++) {
+        total += list->spans[s].count;
+        if (list->spans[s].state) on_device++;
+    }
+    const MnDraw *records = list->records.data;
+    MnDraw *gathered = NULL;
+#ifdef MN_GPU
+    if (on_device != 0) {
+        MnGpuRecords *fetch = mn_calloc(on_device, sizeof(MnGpuRecords));
+        size_t fetched = 0;
+        size_t fetched_records = 0;
+        for (size_t s = 0; s < list->span_count; s++) {
+            const DrawSpan *span = &list->spans[s];
+            if (!span->state) continue;
+            fetch[fetched].state = span->state;
+            fetch[fetched].table = span->table;
+            fetch[fetched].slot = span->slot;
+            fetch[fetched].count = span->count;
+            fetched++;
+            fetched_records += span->count;
+        }
+        MnDraw *back = mn_calloc(fetched_records, sizeof(MnDraw));
+        mn_gpu_records_read(fetch, on_device, back);
+        free(fetch);
+        gathered = mn_calloc(total, sizeof(MnDraw));
+        size_t at = 0;
+        size_t from_back = 0;
+        for (size_t s = 0; s < list->span_count; s++) {
+            const DrawSpan *span = &list->spans[s];
+            const MnDraw *source = span->state ? back + from_back
+                                               : list->records.data + span->first;
+            if (span->count != 0) {
+                memcpy(gathered + at, source, span->count * sizeof(MnDraw));
+            }
+            if (span->state) from_back += span->count;
+            at += span->count;
+        }
+        free(back);
+        records = gathered;
+    }
+#else
+    (void)on_device;
+#endif
+    const MnDraws frame_records = {(MnDraw *)records, total, total};
+    const MnDraws *frame = &frame_records;
+    int64_t count = 0;
+    for (size_t i = 0; i < frame->len; i++) {
+        if (draw_listed(&frame->data[i])) count++;
+    }
+    if (mn_json_lines) {
+        draws_json(frame, list->text, text, count, from);
+        free(gathered);
+        return;
+    }
+    int64_t shown = from >= count ? 0 : count - from;
+    if (shown > MN_DRAWS_LISTED) shown = MN_DRAWS_LISTED;
+    char range[64] = "";
+    if (shown < count && shown == 0) {
+        snprintf(range, sizeof range, ", none from %lld", (long long)from);
+    } else if (shown < count) {
+        snprintf(range, sizeof range, ", %lld to %lld", (long long)from,
+                 (long long)(from + shown - 1));
+    }
+    mn_drive_answer("%s: %lld tick%s, %lldx%lld, %lld draw%s%s", text,
+                    (long long)win.frame_tick, win.frame_tick == 1 ? "" : "s",
+                    (long long)win.frame_point_width,
+                    (long long)win.frame_point_height, (long long)count,
+                    count == 1 ? "" : "s", range);
+    MnColor background = win.frame_background;
+    mn_drive_answer("  Window.background = Color(%u, %u, %u, %u)",
+                    (unsigned)background.r, (unsigned)background.g,
+                    (unsigned)background.b, (unsigned)background.a);
+    int64_t at = 0;
+    for (size_t i = 0; i < frame->len && shown > 0; i++) {
+        const MnDraw *draw = &frame->data[i];
+        if (!draw_listed(draw) || at++ < from) continue;
+        shown--;
+        if (draw->kind == MN_DRAW_TEXT) {
+            uint32_t place[2];
+            memcpy(place, &draw->n[3], sizeof place);
+            MnBuilder line = {0};
+            char number[MN_FLOAT_TEXT];
+            mn_sb_bytes(&line, "midnight: drive:   Draw.text(", 29);
+            for (int n = 0; n < 2; n++) {
+                mn_sb_bytes(&line, number,
+                            mn_format_number((double)draw->n[n], true, number));
+                mn_sb_bytes(&line, ", ", 2);
+            }
+            mn_sb_quoted_bytes(&line, place[1] ? list->text + place[0] : "", place[1]);
+            mn_sb_bytes(&line, ", ", 2);
+            mn_sb_bytes(&line, number,
+                        mn_format_number((double)draw->n[2], true, number));
+            char color[64];
+            int color_len = snprintf(color, sizeof color, ", Color(%u, %u, %u, %u))\n",
+                                     (unsigned)draw->color.r, (unsigned)draw->color.g,
+                                     (unsigned)draw->color.b, (unsigned)draw->color.a);
+            mn_sb_bytes(&line, color, color_len);
+            mn_say(line.bytes, line.len);
+            free(line.bytes);
+            continue;
+        }
+        char line[320];
+        int len = snprintf(line, sizeof line, "  Draw.%s(", shapes[draw->kind]);
+        for (int n = 0; n < numbers[draw->kind]; n++) {
+            len += mn_format_number((double)draw->n[n], true, line + len);
+            line[len++] = ',';
+            line[len++] = ' ';
+        }
+        snprintf(line + len, sizeof line - (size_t)len, "Color(%u, %u, %u, %u))",
+                 (unsigned)draw->color.r, (unsigned)draw->color.g,
+                 (unsigned)draw->color.b, (unsigned)draw->color.a);
+        mn_drive_answer("%s", line);
+    }
+    free(gathered);
+}
+
+/* Carries out a command of the window, `text` as written and split into
+ * `words`, while the window is open. */
+void mn_window_command(const char *text, char **words, int count) {
+    const char *name = words[0];
+    if (strcmp(name, "capture") == 0) {
+        const char *file = text + 7;
+        while (*file == ' ' || *file == '\t') file++;
+        window_capture(text, file);
+    } else if (strcmp(name, "resize") == 0 || strcmp(name, "scale") == 0) {
+        if (!win.headless) {
+            mn_drive_fail("`%s` needs MIDNIGHT_WINDOW=headless", name);
+        }
+        int64_t new_width = win.width;
+        int64_t new_height = win.height;
+        int64_t new_num = win.scale_num;
+        int64_t new_den = win.scale_den;
+        if (name[0] == 'r') {
+            int64_t width = count == 3 ? mn_drive_count(words[1], MN_WINDOW_LARGEST) : -1;
+            int64_t height = count == 3 ? mn_drive_count(words[2], MN_WINDOW_LARGEST) : -1;
+            if (width < 1 || height < 1) {
+                mn_drive_fail("`resize` takes a width and a height in points, "
+                              "each from 1 to %d",
+                              MN_WINDOW_LARGEST);
+            }
+            new_width = width;
+            new_height = height;
+        } else {
+            /* A decimal number: digits, then optionally a point and at
+             * most six digits more. */
+            int64_t num = 0;
+            int64_t den = 1;
+            bool point = false;
+            bool digits = false;
+            bool bad = count != 2;
+            for (const char *c = bad ? "" : words[1]; *c != '\0' && !bad; c++) {
+                if (*c == '.' && !point) {
+                    point = true;
+                } else if (*c >= '0' && *c <= '9' && num < 100000000 &&
+                           den < 1000000) {
+                    num = num * 10 + (*c - '0');
+                    if (point) den *= 10;
+                    digits = true;
+                } else {
+                    bad = true;
+                }
+            }
+            if (bad || !digits || num * 2 < den || num > den * 4) {
+                mn_drive_fail("`scale` takes a number from 0.5 to 4");
+            }
+            new_num = num;
+            new_den = den;
+        }
+        int64_t pixel_width = scaled_by(new_width, new_num, new_den);
+        int64_t pixel_height = scaled_by(new_height, new_num, new_den);
+        if (pixel_width > MN_WINDOW_LARGEST || pixel_height > MN_WINDOW_LARGEST) {
+            mn_drive_fail("a frame of %lldx%lld pixels is larger than %d by %d",
+                          (long long)pixel_width, (long long)pixel_height,
+                          MN_WINDOW_LARGEST, MN_WINDOW_LARGEST);
+        }
+        win.width = new_width;
+        win.height = new_height;
+        win.scale_num = new_num;
+        win.scale_den = new_den;
+        win.pixel_width = pixel_width;
+        win.pixel_height = pixel_height;
+        mn_drive_answer_command(text);
+    } else if (strcmp(name, "draws") == 0) {
+        int64_t from = 0;
+        bool paged = count > 1 && strcmp(words[1], "from") == 0;
+        if (paged && (count < 3 || !mn_drive_whole(words[2], &from))) {
+            mn_drive_fail("draws: `from` takes a draw number from 0 up");
+        }
+        if (count > 3 || (count > 1 && !paged)) {
+            mn_drive_fail("`draws` takes nothing, or `from` and a draw number");
+        }
+        window_draws(text, from);
+    } else if (strcmp(name, "close") == 0) {
+        if (count != 1) mn_drive_fail("`close` takes nothing");
+        win.closing = true;
+        input_happened(HAPPENED_CLOSE, 0, 0.0, 0.0);
+        input.commands.focused = false;
+        input.commands.left = true;
+        memset(input.commands.keys, 0, sizeof input.commands.keys);
+        memset(input.commands.buttons, 0, sizeof input.commands.buttons);
+        mn_drive_answer_command(text);
+    } else {
+        drive_input(text, words, count);
+    }
+}
+
+/* Makes the frame of the window as the resource has it now, with the draws
+ * since the last frame, and begins a new list. */
+static void window_frame(void) {
+    const MnWindow *window = mn_window_program->window;
+    win.frame_width = (uint32_t)window->pixel_width;
+    win.frame_height = (uint32_t)window->pixel_height;
+    win.frame_point_width = window->width;
+    win.frame_point_height = window->height;
+    win.frame_background = window->background;
+    win.frame_tick = mn_time.tick;
+    win.frame_number++;
+    DrawList frame = drawing.frame;
+    drawing.frame = drawing.list;
+    drawing.list = frame;
+    list_clear(&drawing.list);
+    drawing.slot ^= 1u;
+}
+
+/* Shows a window of win.width by win.height points titled `title` and
+ * sets the sizes the desktop gave it; or returns why it can't be shown. */
+static const char *window_show(MnString title, const char **how) {
+#ifndef MN_FRAMES
+    (void)title;
+    (void)how;
+    return "the program was built without the window flags";
+#else
+    if (mn_gpu_options.off) return "MIDNIGHT_GPU has `off`";
+    int64_t len = mn_str_bytesize(title);
+    char *text = mn_malloc((size_t)len + 1);
+    if (len > 0) memcpy(text, title->bytes, (size_t)len);
+    text[len] = '\0';
+    MnWindowSizes sizes;
+    const char *unable = mn_window_show(text, win.width, win.height, &sizes, how);
+    free(text);
+    if (unable) return unable;
+    win.shown = true;
+    win.width = sizes.width;
+    win.height = sizes.height;
+    win.pixel_width = sizes.pixel_width;
+    win.pixel_height = sizes.pixel_height;
+    return NULL;
+#endif
+}
+
+#ifdef MN_FRAMES
+/* The last frame, for midnight_window.c. */
+static MnFrame frame_now(void) {
+    const DrawList *list = &drawing.frame;
+    if (list->span_count > drawing.view_capacity) {
+        drawing.view =
+            mn_realloc(drawing.view, mn_mul(list->span_count, sizeof(MnSpan)));
+        drawing.view_capacity = list->span_count;
+    }
+    for (size_t s = 0; s < list->span_count; s++) {
+        const DrawSpan *from = &list->spans[s];
+        MnSpan *span = &drawing.view[s];
+        memset(span, 0, sizeof *span);
+        span->count = from->count;
+        if (from->state) {
+            span->on_device.state = from->state;
+            span->on_device.table = from->table;
+            span->on_device.slot = from->slot;
+            span->on_device.count = from->count;
+        } else {
+            span->records = list->records.data + from->first;
+        }
+    }
+    MnFrame frame = {0};
+    frame.width = win.frame_width;
+    frame.height = win.frame_height;
+    frame.point_width = win.frame_point_width;
+    frame.point_height = win.frame_point_height;
+    frame.background = win.frame_background;
+    frame.spans = drawing.view;
+    frame.span_count = list->span_count;
+    frame.text = list->text;
+    frame.text_length = list->text_len;
+    frame.number = win.frame_number;
+    return frame;
+}
+
+/* Renders the last frame and shows it on the desktop. */
+static void window_draw(void) {
+    MnFrame frame = frame_now();
+    mn_window_draw(&frame);
+}
+#endif
+
+/* Takes a shown window off the desktop. */
+static void window_hide(void) {
+#ifdef MN_FRAMES
+    if (win.shown) mn_window_close();
+#endif
+    win.shown = false;
+}
+
+void mn_window_open(MnString title, int64_t width, int64_t height, MnLoc loc) {
+    if (mn_world.in_tick) {
+        mn_panic(loc, "Window.open called while a tick is in progress");
+    }
+    if (mn_world.defer_depth != 0) {
+        mn_panic(loc, "Window.open called inside an `each`");
+    }
+    if (win.open) mn_panic(loc, "Window.open called while a window is open");
+    const char *names[2] = {"width", "height"};
+    int64_t sizes[2] = {width, height};
+    for (int i = 0; i < 2; i++) {
+        if (sizes[i] < 1) {
+            mn_panic(loc, "Window.open: a %s of %lld is less than 1", names[i],
+                     (long long)sizes[i]);
+        }
+        if (sizes[i] > MN_WINDOW_LARGEST) {
+            mn_panic(loc, "Window.open: a %s of %lld is more than %d", names[i],
+                     (long long)sizes[i], MN_WINDOW_LARGEST);
+        }
+    }
+    win.scale_num = 1;
+    win.scale_den = 1;
+    win.width = width;
+    win.height = height;
+    win.pixel_width = width;
+    win.pixel_height = height;
+    const char *how = "headless";
+    if (!win.headless) {
+        const char *unable = window_show(title, &how);
+        if (unable) {
+            mn_panic(loc,
+                     "Window.open: no window can be shown: %s; set "
+                     "MIDNIGHT_WINDOW=headless to run without one",
+                     unable);
+        }
+    }
+    win.open = true;
+    win.closing = false;
+    win.paced = false;
+    input.count = 0;
+    input_opened(&input.now);
+    input_opened(&input.commands);
+    input.desktop_left = true;
+    if (win.headless || mn_drive_is_active()) {
+        input.commands.focused = true;
+        input_happened(HAPPENED_FOCUS, 0, 0.0, 0.0);
+    }
+    MnWindow *window = mn_window_program->window;
+    window->width = win.width;
+    window->height = win.height;
+    window->pixel_width = win.pixel_width;
+    window->pixel_height = win.pixel_height;
+    window->open = true;
+    list_clear(&drawing.list);
+    window_frame();
+#ifdef MN_FRAMES
+    if (win.shown) window_draw();
+#endif
+    if (win.info && mn_json_lines) {
+        /* `how` is `headless`, or the driver and the present mode. */
+        size_t driver = strcspn(how, ",");
+        MnBuilder b = {0};
+        mn_j_begin(&b, "window_opened");
+        mn_j_int(&b, "width", win.width);
+        mn_j_int(&b, "height", win.height);
+        mn_j_int(&b, "pixel_width", win.pixel_width);
+        mn_j_int(&b, "pixel_height", win.pixel_height);
+        mn_j_key(&b, "shown");
+        mn_json_bytes(&b, how, (int64_t)driver);
+        if (how[driver] == ',') mn_j_str(&b, "present", how + driver + 2);
+        mn_j_bool(&b, "driven", mn_drive_is_active());
+        mn_j_say(&b);
+    } else if (win.info) {
+        mn_say_text("midnight: window: %lldx%lld points, %lldx%lld pixels, %s\n",
+                    (long long)win.width, (long long)win.height,
+                    (long long)win.pixel_width, (long long)win.pixel_height, how);
+        if (mn_drive_is_active()) mn_say_text("midnight: window: input from commands\n");
+    }
+}
+
+#ifdef MN_FRAMES
+/* Holds a tick of a shown window that is not driven until `Time.dt` after
+ * the tick before it was due. A tick that begins late is due when it
+ * begins; the first after Window.open begins at once. */
+static void window_pace(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    int64_t now_ns = (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
+    double dt = mn_time.dt;
+    if (!win.paced || !(dt > 0.0)) {
+        win.paced = true;
+        win.due = now_ns;
+        return;
+    }
+    win.due += dt < 1e9 ? (int64_t)(dt * 1e9) : INT64_C(1000000000000000000);
+    if (win.due <= now_ns) {
+        win.due = now_ns;
+        return;
+    }
+    fflush(stdout);
+#if defined(__APPLE__)
+    int64_t wait_ns = win.due - now_ns;
+    struct timespec pause = {(time_t)(wait_ns / 1000000000),
+                             (long)(wait_ns % 1000000000)};
+    struct timespec rem = {0};
+    while (nanosleep(&pause, &rem) == -1 && errno == EINTR) {
+        pause = rem;
+    }
+#else
+    struct timespec due = {(time_t)(win.due / 1000000000), (long)(win.due % 1000000000)};
+    while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &due, NULL) == EINTR) {
+    }
+#endif
+}
+#endif
+
+/* What happens before the first system of a tick runs. */
+void mn_window_tick_begin(void) {
+    if (!win.open) {
+        input.count = 0;
+        input_assign();
+        return;
+    }
+    if (mn_drive_is_done()) win.closing = true;
+#ifdef MN_FRAMES
+    if (win.shown) {
+        if (!mn_drive_is_active()) window_pace();
+        MnWindowSizes sizes;
+        mn_window_poll(&sizes);
+        win.width = sizes.width;
+        win.height = sizes.height;
+        win.pixel_width = sizes.pixel_width;
+        win.pixel_height = sizes.pixel_height;
+        if (sizes.closed) win.closing = true;
+    }
+#endif
+    MnWindow *window = mn_window_program->window;
+    if (window->width != win.width || window->height != win.height ||
+        window->pixel_width != win.pixel_width ||
+        window->pixel_height != win.pixel_height) {
+        window->width = win.width;
+        window->height = win.height;
+        window->pixel_width = win.pixel_width;
+        window->pixel_height = win.pixel_height;
+        MnWindowResized *event = mn_emit(mn_window_program->resized);
+        event->width = win.width;
+        event->height = win.height;
+        event->pixel_width = win.pixel_width;
+        event->pixel_height = win.pixel_height;
+    }
+    input_apply();
+    if (win.closing) {
+        input_close();
+        input_opened(&input.commands);
+    }
+    input_assign();
+    if (win.closing) {
+        win.open = false;
+        win.closing = false;
+        window->open = false;
+        window_hide();
+        list_clear(&drawing.list);
+        list_clear(&drawing.frame);
+        mn_emit(mn_window_program->closed);
+        mn_stop();
+    }
+}
+
+/* What happens when a tick has ended. */
+void mn_window_tick_end(void) {
+    if (win.open) {
+        window_frame();
+#ifdef MN_FRAMES
+        if (win.shown) window_draw();
+#endif
+    }
+}
+
+/* Writes the last frame to `file`, for `capture`, and answers with the
+ * number of ticks it is the picture of, its size and the CRC-32 of its
+ * pixels. */
+static void window_capture(const char *text, const char *file) {
+    if (*file == '\0') mn_drive_fail("`capture` takes the name of a file");
+#ifndef MN_FRAMES
+    (void)text;
+    mn_drive_fail("can't capture: the program was built without the window flags");
+#else
+    MnFrame frame = frame_now();
+    size_t size = (size_t)frame.width * frame.height * 4;
+    unsigned char *rgba = mn_drive_hold(mn_malloc(size));
+    const char *unable = mn_window_read(&frame, rgba);
+    if (unable) mn_drive_fail("can't capture: %s", unable);
+    MnPngOut png = {0};
+    mn_png_make(&png, frame.width, frame.height, rgba);
+    mn_drive_hold(png.data);
+    uint32_t crc = mn_crc32(0, rgba, size);
+    FILE *out = fopen(file, "wb");
+    bool written = out && fwrite(png.data, 1, png.len, out) == png.len;
+    if (out && fclose(out) != 0) written = false;
+    if (!written) {
+        mn_drive_fail("can't capture: can't write %s: %s", file, strerror(errno));
+    }
+    if (mn_json_lines) {
+        char hex[9];
+        snprintf(hex, sizeof hex, "%08x", (unsigned)crc);
+        MnBuilder b = {0};
+        mn_drive_answer_begin(&b, text, mn_drive_line());
+        mn_j_str(&b, "file", file);
+        mn_j_int(&b, "frame_tick", win.frame_tick);
+        mn_j_int(&b, "pixel_width", frame.width);
+        mn_j_int(&b, "pixel_height", frame.height);
+        mn_j_str(&b, "crc", hex);
+        mn_j_say(&b);
+        return;
+    }
+    mn_drive_answer("%s: %lld tick%s, %ux%u, crc %08x", text, (long long)win.frame_tick,
+                    win.frame_tick == 1 ? "" : "s", frame.width, frame.height,
+                    (unsigned)crc);
+#endif
+}
+
+/* Releases window state and closes the shown window when the program ends. */
+void mn_window_finish_rt(void) {
+    free(input.list);
+    input.list = NULL;
+    input.count = 0;
+    input.capacity = 0;
+    win.open = false;
+    list_free(&drawing.list);
+    list_free(&drawing.frame);
+#ifdef MN_FRAMES
+    free(drawing.view);
+#endif
+    memset(&drawing, 0, sizeof drawing);
+    window_hide();
+#ifdef MN_FRAMES
+    mn_window_finish();
+#endif
+}

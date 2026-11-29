@@ -6,11 +6,17 @@ use std::process::Command;
 use crate::json::{self, Format, Object};
 
 const RUNTIME_H: &str = include_str!("../runtime/midnight_rt.h");
+const INTERNAL_H: &str = include_str!("../runtime/midnight_internal.h");
 const RUNTIME_C: &str = include_str!("../runtime/midnight_rt.c");
+const DRIVE_C: &str = include_str!("../runtime/midnight_drive.c");
+const GPU_HOST_C: &str = include_str!("../runtime/midnight_gpu_host.c");
 const GPU_H: &str = include_str!("../runtime/midnight_gpu.h");
 const GPU_C: &str = include_str!("../runtime/midnight_gpu.c");
+const WINDOW_STATE_C: &str = include_str!("../runtime/midnight_window_state.c");
+const PNG_C: &str = include_str!("../runtime/midnight_png.c");
 const WINDOW_H: &str = include_str!("../runtime/midnight_window.h");
 const WINDOW_C: &str = include_str!("../runtime/midnight_window.c");
+const LOOPS_C: &str = include_str!("../runtime/midnight_loops.c");
 const POOL_H: &str = include_str!("../runtime/midnight_pool.h");
 const POOL_C: &str = include_str!("../runtime/midnight_pool.c");
 const FONT: &str = include_str!("../runtime/font.txt");
@@ -337,13 +343,22 @@ fn compile_in(
     };
     write("program.c", c_source)?;
     write("midnight_rt.h", RUNTIME_H)?;
+    write("midnight_internal.h", INTERNAL_H)?;
     write("midnight_rt.c", RUNTIME_C)?;
+    write("midnight_drive.c", DRIVE_C)?;
     let (gpu_flags, window_flags) = part_flags(gpu, window, format);
+    if gpu || window {
+        write("midnight_gpu_host.c", GPU_HOST_C)?;
+    }
     if gpu_flags.is_some() {
         write("midnight_gpu.h", GPU_H)?;
         write("midnight_gpu.c", GPU_C)?;
     }
+    if window {
+        write("midnight_window_state.c", WINDOW_STATE_C)?;
+    }
     if window_flags.is_some() {
+        write("midnight_png.c", PNG_C)?;
         write("midnight_window.h", WINDOW_H)?;
         write("midnight_window.c", WINDOW_C)?;
         if text {
@@ -351,6 +366,7 @@ fn compile_in(
         }
     }
     if threads {
+        write("midnight_loops.c", LOOPS_C)?;
         write("midnight_pool.h", POOL_H)?;
         write("midnight_pool.c", POOL_C)?;
     }
@@ -396,14 +412,23 @@ fn compile_in(
         .arg("-o")
         .arg(out)
         .arg(dir.join("program.c"))
-        .arg(dir.join("midnight_rt.c"));
+        .arg(dir.join("midnight_rt.c"))
+        .arg(dir.join("midnight_drive.c"));
+    if gpu || window {
+        command.arg(dir.join("midnight_gpu_host.c"));
+    }
     if gpu_flags.is_some() {
         command.arg(dir.join("midnight_gpu.c"));
     }
+    if window {
+        command.arg(dir.join("midnight_window_state.c"));
+    }
     if window_flags.is_some() {
+        command.arg(dir.join("midnight_png.c"));
         command.arg(dir.join("midnight_window.c"));
     }
     if threads {
+        command.arg(dir.join("midnight_loops.c"));
         command.arg(dir.join("midnight_pool.c"));
     }
     command.arg("-lm");

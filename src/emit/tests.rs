@@ -13,7 +13,10 @@ use crate::tir::*;
 use build::*;
 
 const RUNTIME_H: &str = include_str!("../../runtime/midnight_rt.h");
+const INTERNAL_H: &str = include_str!("../../runtime/midnight_internal.h");
 const RUNTIME_C: &str = include_str!("../../runtime/midnight_rt.c");
+const DRIVE_C: &str = include_str!("../../runtime/midnight_drive.c");
+const GPU_HOST_C: &str = include_str!("../../runtime/midnight_gpu_host.c");
 
 const SOURCE: &str = "first\nsecond\nthird\nfourth\n";
 
@@ -96,7 +99,12 @@ fn scratch(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("create a scratch directory");
     std::fs::write(dir.join("midnight_rt.h"), RUNTIME_H).expect("write the runtime header");
+    std::fs::write(dir.join("midnight_internal.h"), INTERNAL_H)
+        .expect("write the internal runtime header");
     std::fs::write(dir.join("midnight_rt.c"), RUNTIME_C).expect("write the runtime");
+    std::fs::write(dir.join("midnight_drive.c"), DRIVE_C).expect("write the drive runtime");
+    std::fs::write(dir.join("midnight_gpu_host.c"), GPU_HOST_C)
+        .expect("write the GPU host runtime");
     dir
 }
 
@@ -156,19 +164,28 @@ fn run(name: &str, c: &str) -> Option<String> {
             "-DMN_DEBUG",
         ],
     ];
+    let has_gpu = c.contains("mn_gpu_run");
     let mut outputs = Vec::new();
     for (index, flags) in modes.iter().enumerate() {
         let exe = dir.join(format!("program{index}"));
-        let build = Command::new(&cc)
+        let mut command = Command::new(&cc);
+        command
             .arg("-std=c11")
             .args(*flags)
-            .args(["-Wall", "-Wextra", "-Werror", "-o"])
+            .args(["-Wall", "-Wextra", "-Werror"]);
+        if has_gpu {
+            command.arg("-DMN_GPU_SYSTEMS");
+        }
+        command
+            .arg("-o")
             .arg(&exe)
             .arg(dir.join("program.c"))
             .arg(dir.join("midnight_rt.c"))
-            .arg("-lm")
-            .output()
-            .expect("run the C compiler");
+            .arg(dir.join("midnight_drive.c"));
+        if has_gpu {
+            command.arg(dir.join("midnight_gpu_host.c"));
+        }
+        let build = command.arg("-lm").output().expect("run the C compiler");
         assert!(
             build.status.success(),
             "{name} {flags:?}: the build failed\n{}\n{}",

@@ -1,12 +1,12 @@
 /*
- * What midnight_rt.c and midnight_gpu.c need from each other.
+ * What the rest of the runtime and midnight_gpu.c need from each other.
  *
  * midnight_gpu.c is the part of the runtime that talks to wgpu-native. It
  * is compiled only into programs that declare a GPU system or have a
  * window, and only when the compiler was given the flags to build it
  * (MIDNIGHT_GPU_FLAGS; for a window, MIDNIGHT_WINDOW_FLAGS as well). MN_GPU
- * is then defined and midnight_rt.c includes this header. Generated code
- * never does.
+ * is then defined and midnight_internal.h includes this header. Generated
+ * code never does.
  *
  * Every column a GPU block names has, per table, a GPU buffer holding the
  * column's bytes, and one of three states: only the CPU copy is current,

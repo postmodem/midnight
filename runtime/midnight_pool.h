@@ -1,8 +1,9 @@
 /*
  * The thread pool: runs the pieces of one loop on several threads. This
- * header is what midnight_rt.c and midnight_pool.c need from each other;
+ * header is what midnight_loops.c and midnight_pool.c need from each other;
  * generated code never includes it. midnight_pool.c is compiled only into
- * programs built with MN_THREADS, and uses nothing of midnight_rt.c.
+ * programs built with MN_THREADS, and uses nothing of the rest of the
+ * runtime.
  *
  * - The pool runs one loop at a time, for one calling thread, which takes
  *   part in every loop as thread 0.

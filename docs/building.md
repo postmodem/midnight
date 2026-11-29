@@ -39,18 +39,21 @@ A program with no GPU system and no window depends on libc and libm alone.
 
 - A program with a loop that can run on several cores (a GPU system, or an
   `each` the compiler finds independent) is built with
-  `-DMN_THREADS -pthread` and `runtime/midnight_pool.c`, and uses POSIX
-  threads. Any other program has no threads.
+  `-DMN_THREADS -pthread`, `runtime/midnight_loops.c` and
+  `runtime/midnight_pool.c`, and uses POSIX threads. Any other program has
+  no threads.
 - A program that declares a GPU system or has a window is built with
-  `runtime/midnight_gpu.c` and linked against
-  [`wgpu-native`](https://github.com/gfx-rs/wgpu-native) (Vulkan on Linux,
-  Metal on macOS), with the flags in `MIDNIGHT_GPU_FLAGS`. Without that
-  variable `midnight` says so in one line and builds the program with the C
-  functions of its GPU systems only.
-- A program with a window is also built with `runtime/midnight_window.c`
-  and linked against [SDL 3](https://libsdl.org), with the flags in
-  `MIDNIGHT_WINDOW_FLAGS`. Without either variable `midnight` says so in one
-  line and builds a program that runs only headless and captures nothing.
+  `runtime/midnight_gpu_host.c` and `runtime/midnight_gpu.c`, and linked
+  against [`wgpu-native`](https://github.com/gfx-rs/wgpu-native) (Vulkan on
+  Linux, Metal on macOS), with the flags in `MIDNIGHT_GPU_FLAGS`. Without
+  that variable `midnight` says so in one line and builds the program with
+  the C functions of its GPU systems only.
+- A program with a window is also built with
+  `runtime/midnight_window_state.c`, `runtime/midnight_png.c` and
+  `runtime/midnight_window.c`, and linked against
+  [SDL 3](https://libsdl.org), with the flags in `MIDNIGHT_WINDOW_FLAGS`.
+  Without either variable `midnight` says so in one line and builds a
+  program that runs only headless and captures nothing.
 
 The packaged compiler and the dev shell set both variables. Their runpaths
 are how a program finds its libraries, so `midnight` removes
