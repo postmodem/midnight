@@ -1,5 +1,5 @@
-# expect: the form of `Draw.image`'s arguments, one error a statement, the first rule that applies: by name, color first, image or sheet or string first or second whatever the count, four arguments whose last is not a color, six arguments with two numeric scales, then the count
-# at: lines 10 and 11, by name (line 11 also puts image first, not reported); lines 12 and 13, color first (line 13 also puts image second); lines 14 to 17, `Image`, sheet name and `String` first or second (line 17 with four arguments); line 18, four arguments whose last is not a color; line 19, six arguments with fourth and fifth numbers; lines 20 to 23, other argument counts
+# expect: the form of `Draw.image`'s arguments, one error a statement, the first rule that applies: named before positional, color first, image or sheet or string first or second whatever the count, four arguments whose last is not a color, six arguments with two numeric scales, six arguments with color fifth (`angle:` by name), then the count
+# at: lines 10 and 11, named before positional (line 11 also puts image first, not reported); lines 12 and 13, color first (line 13 also puts image second); lines 14 to 17, `Image`, sheet name and `String` first or second (line 17 with four arguments); line 18, four arguments whose last is not a color; line 19, six arguments with fourth and fifth numbers; lines 20 and 21, wrong argument counts; line 22, six arguments with color fifth; line 23, seven arguments
 
 HERO = Image("art/ok.png")
 WALK = Sheet("art/sheet.png", 4, 2)

@@ -679,9 +679,9 @@ Draw.image(0, 0, HERO, 2, WHITE, 1)
 ",
         &[
             (
-                "`Draw.image` takes no arguments by name",
+                "named options come after the positional arguments",
                 "x",
-                "its arguments go by position: `Draw.image(x, y, image, scale, color)`",
+                "write `Draw.image(x, y, image, scale, color, angle: a)`",
             ),
             (
                 "`Draw.image` takes its color last",
@@ -719,9 +719,9 @@ Draw.image(0, 0, HERO, 2, WHITE, 1)
                 "`Draw.image(x, y, image, scale, color)`",
             ),
             (
-                "`Draw.image` takes 5 arguments, but 6 were given",
+                "`Draw.image` takes its angle by name",
                 "Draw.image(0, 0, HERO, 2, WHITE, 1)",
-                "`Draw.image(x, y, image, scale, color)`",
+                "write `Draw.image(x, y, image, scale, color, angle: a)`",
             ),
         ],
     );

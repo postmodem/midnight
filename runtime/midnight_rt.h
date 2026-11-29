@@ -1003,7 +1003,8 @@ bool mn_button_released(uint32_t button);
 
 /* An image value: 8 bytes. All-zero is the empty image `Image()`.
  * `head` holds the declaration number (1 to 65535, 0 for empty) in its low
- * 16 bits, bit 16 for flip_x and bit 17 for flip_y, the rest zero.
+ * 16 bits, bit 16 for flip_x, bit 17 for flip_y and bit 18 for swap, the
+ * rest zero.
  * `frame` holds the frame number from 0 (0 for a single image or empty). */
 typedef struct MnImage {
     uint32_t head;
@@ -1013,6 +1014,7 @@ typedef struct MnImage {
 #define MN_IMAGE_ID_MASK 0xffffu
 #define MN_IMAGE_FLIP_X (1u << 16)
 #define MN_IMAGE_FLIP_Y (1u << 17)
+#define MN_IMAGE_SWAP (1u << 18)
 #define MN_IMAGE_EMPTY ((MnImage){0, 0})
 
 typedef struct MnImageDecl {
@@ -1043,18 +1045,50 @@ static inline MnImage mn_image_flip_y(MnImage img) {
     return img;
 }
 
+static inline MnImage mn_image_turn_cw(MnImage img) {
+    if ((img.head & MN_IMAGE_ID_MASK) == 0) return img;
+    uint32_t o = (img.head >> 16) & 7u;
+    uint32_t fx = o & 1u;
+    uint32_t fy = (o >> 1) & 1u;
+    uint32_t sw = (o >> 2) & 1u;
+    uint32_t no = (fy ^ 1u) | (fx << 1) | ((sw ^ 1u) << 2);
+    img.head = (img.head & MN_IMAGE_ID_MASK) | (no << 16);
+    return img;
+}
+
+static inline MnImage mn_image_turn_ccw(MnImage img) {
+    if ((img.head & MN_IMAGE_ID_MASK) == 0) return img;
+    uint32_t o = (img.head >> 16) & 7u;
+    uint32_t fx = o & 1u;
+    uint32_t fy = (o >> 1) & 1u;
+    uint32_t sw = (o >> 2) & 1u;
+    uint32_t no = fy | ((fx ^ 1u) << 1) | ((sw ^ 1u) << 2);
+    img.head = (img.head & MN_IMAGE_ID_MASK) | (no << 16);
+    return img;
+}
+
+static inline MnImage mn_image_turn_180(MnImage img) {
+    if ((img.head & MN_IMAGE_ID_MASK) == 0) return img;
+    img.head ^= MN_IMAGE_FLIP_X | MN_IMAGE_FLIP_Y;
+    return img;
+}
+
 static inline bool mn_image_eq(MnImage a, MnImage b) {
     return a.head == b.head && a.frame == b.frame;
 }
 
 static inline int64_t mn_image_width(MnImage img) {
     uint32_t id = img.head & MN_IMAGE_ID_MASK;
-    return (id > 0 && id <= mn_image_count) ? (int64_t)mn_images[id - 1].cell_width : 0;
+    if (id == 0 || id > mn_image_count) return 0;
+    const MnImageDecl *d = &mn_images[id - 1];
+    return (int64_t)((img.head & MN_IMAGE_SWAP) != 0 ? d->cell_height : d->cell_width);
 }
 
 static inline int64_t mn_image_height(MnImage img) {
     uint32_t id = img.head & MN_IMAGE_ID_MASK;
-    return (id > 0 && id <= mn_image_count) ? (int64_t)mn_images[id - 1].cell_height : 0;
+    if (id == 0 || id > mn_image_count) return 0;
+    const MnImageDecl *d = &mn_images[id - 1];
+    return (int64_t)((img.head & MN_IMAGE_SWAP) != 0 ? d->cell_width : d->cell_height);
 }
 
 _Noreturn void mn_sheet_index_failed(int64_t index, const char *name,
@@ -1112,6 +1146,13 @@ void mn_json_image(MnBuilder *b, MnImage img);
  * A draw of an image, of kind MN_DRAW_IMAGE, holds x, y and scale in n[0]
  * to n[2], and in the bytes of n[3] and n[4] the image's two words (head
  * and frame, each a uint32_t); n[5] is zero.
+ *
+ * A draw of a rotated image, of kind MN_DRAW_IMAGE_ROTATED, holds x, y and
+ * scale in n[0] to n[2], image.head and image.frame as u32 bits in n[3]
+ * and n[4], and angle in n[5].
+ *
+ * A draw of a rotated rectangle, of kind MN_DRAW_RECT_ROTATED, holds x, y,
+ * width and height in n[0] to n[3], angle in n[4], and zero in n[5].
  */
 
 enum {
@@ -1122,7 +1163,9 @@ enum {
     MN_DRAW_TRIANGLE, /* x1, y1, x2, y2, x3, y3 */
     MN_DRAW_TEXT,     /* x, y, size, then where its text is (below) */
     /* 6 is reserved for the renderer's own glyph record. */
-    MN_DRAW_IMAGE = 7, /* x, y, scale, then image.head and image.frame as u32 bits */
+    MN_DRAW_IMAGE = 7,         /* x, y, scale, then image.head and image.frame as u32 bits */
+    MN_DRAW_IMAGE_ROTATED = 8, /* x, y, scale, image.head and image.frame as u32 bits, angle */
+    MN_DRAW_RECT_ROTATED = 9,  /* x, y, width, height, angle */
 };
 
 typedef struct MnDraw {
@@ -1148,6 +1191,18 @@ void mn_draw_text(float x, float y, MnString text, float size, MnColor color);
  * in a piece may call it (see "Several threads"); the draw is then kept
  * with the piece. */
 void mn_draw_image(float x, float y, MnImage image, float scale, MnColor color);
+
+/* Makes a draw of a rotated image. While no window is open it keeps
+ * nothing. Code in a piece may call it (see "Several threads"); the draw
+ * is then kept with the piece. */
+void mn_draw_image_angle(float x, float y, MnImage image, float scale, MnColor color,
+                         float angle);
+
+/* Makes a draw of a rotated rectangle. While no window is open it keeps
+ * nothing. Code in a piece may call it (see "Several threads"); the draw
+ * is then kept with the piece. */
+void mn_draw_rect_angle(float x, float y, float width, float height, MnColor color,
+                        float angle);
 
 /* ---- GPU systems ------------------------------------------------------------- */
 
@@ -1470,13 +1525,15 @@ static inline void *mn_get_synced(MnEntity e, uint32_t component, size_t size,
  *       mn_alive, mn_has, mn_get, mn_get_failed, mn_column
  *       mn_query_update, mn_query_count, mn_query_rows, mn_entity_count,
  *           for queries listed in the MnLoop, which are up to date
- *       mn_add, mn_remove, mn_despawn, mn_emit, mn_draw and mn_draw_image,
- *           which keep what they are given with the piece
+ *       mn_add, mn_remove, mn_despawn, mn_emit, mn_draw, mn_draw_image,
+ *           mn_draw_image_angle and mn_draw_rect_angle, which keep what
+ *           they are given with the piece
  *       mn_defer_enter, mn_defer_leave
  *       mn_loop, which then runs the loop as part of the piece
  *       mn_key_down, mn_key_pressed, mn_key_released, mn_button_down,
  *           mn_button_pressed, mn_button_released
  *       mn_image_width, mn_image_height, mn_image_flip_x, mn_image_flip_y,
+ *           mn_image_turn_cw, mn_image_turn_ccw, mn_image_turn_180,
  *           mn_image_eq, mn_sheet_frame, mn_sheet_index_failed
  *       the functions under "Numbers", and mn_panic
  *

@@ -650,7 +650,10 @@ fn builtin_weight(op: Builtin) -> u64 {
         | Builtin::ImageWidth
         | Builtin::ImageHeight
         | Builtin::ImageFlipX
-        | Builtin::ImageFlipY => 1,
+        | Builtin::ImageFlipY
+        | Builtin::ImageTurnCw
+        | Builtin::ImageTurnCcw
+        | Builtin::ImageTurn180 => 1,
         _ => 8,
     }
 }

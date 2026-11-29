@@ -1,0 +1,27 @@
+# expect: a session with quarter-turned images and rotated draws answers
+# `draws`, `query` and `resource` identically in text and JSON.
+
+WHITE = Color(255, 255, 255)
+RED = Color(220, 40, 40)
+CAR = Image(4, 2, [RED, WHITE], ["0001", "0111"])
+
+component Car
+  pic: Image = CAR.turn_cw
+  angle: Float = 0.0
+end
+
+resource Track
+  corner: Image = CAR.flip_x.turn_ccw
+end
+
+system step
+  each Car do |c|
+    c.angle += 0.25
+    Draw.rect(10, 10, 8, 3, RED, angle: c.angle)
+    Draw.image(20, 10, c.pic, 2, WHITE, angle: c.angle)
+  end
+end
+
+spawn Car()
+Window.open("SessionRot", 64, 48)
+World.run

@@ -1362,6 +1362,9 @@ impl<'a> FnCx<'a, '_> {
             Builtin::ImageHeight => pure("mn_image_height"),
             Builtin::ImageFlipX => pure("mn_image_flip_x"),
             Builtin::ImageFlipY => pure("mn_image_flip_y"),
+            Builtin::ImageTurnCw => pure("mn_image_turn_cw"),
+            Builtin::ImageTurnCcw => pure("mn_image_turn_ccw"),
+            Builtin::ImageTurn180 => pure("mn_image_turn_180"),
         }
     }
 }

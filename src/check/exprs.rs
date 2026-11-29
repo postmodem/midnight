@@ -82,6 +82,9 @@ fn is_pure(expr: &tir::Expr) -> bool {
             op:
                 tir::Builtin::ImageFlipX
                 | tir::Builtin::ImageFlipY
+                | tir::Builtin::ImageTurnCw
+                | tir::Builtin::ImageTurnCcw
+                | tir::Builtin::ImageTurn180
                 | tir::Builtin::ImageWidth
                 | tir::Builtin::ImageHeight,
             args,
@@ -128,7 +131,16 @@ impl Checker<'_> {
                 ..
             } => {
                 matches!(&recv.kind, ast::ExprKind::Const(owner) if owner == "Math" || owner == "Entity" || matches!(self.global(owner), Some(Global::Sheet(_))))
-                    || matches!(name.name.as_str(), "flip_x" | "flip_y" | "width" | "height")
+                    || matches!(
+                        name.name.as_str(),
+                        "flip_x"
+                            | "flip_y"
+                            | "turn_cw"
+                            | "turn_ccw"
+                            | "turn_180"
+                            | "width"
+                            | "height"
+                    )
                     || (matches!(
                         name.name.as_str(),
                         "frames" | "columns" | "rows" | "first" | "last"

@@ -1,0 +1,124 @@
+# Quarter turns on `Image` (D4): identities, non-commutativity, `.width` and
+# `.height` swapping in constants, runtime, sheet frames and GPU systems, and
+# canonical `to_s`, `query`, `resource` and `draws` output for all 8 orientations.
+
+WHITE = Color(255, 255, 255)
+RED = Color(220, 40, 40)
+BLUE = Color(40, 80, 220)
+RECT = Image(4, 2, [RED, BLUE], ["0001", "0111"])
+WALK = Sheet("art/walk.png", 2, 2)
+
+# Constant expressions and compile-time size swapping
+RECT_CW = RECT.turn_cw
+RECT_CCW = RECT.turn_ccw
+RECT_180 = RECT.turn_180
+RECT_FX_CW = RECT.flip_x.turn_cw
+RECT_FX_CCW = RECT.flip_x.turn_ccw
+CW_W = RECT_CW.width
+CW_H = RECT_CW.height
+CCW_W = RECT_CCW.width
+CCW_H = RECT_CCW.height
+T180_W = RECT_180.width
+T180_H = RECT_180.height
+CHAIN_W = RECT.flip_x.turn_cw.flip_y.turn_cw.width
+CHAIN_H = RECT.flip_x.turn_cw.flip_y.turn_cw.height
+
+component Sprite
+  id: Int32
+  pic: Image
+  w: Int32
+  h: Int32
+end
+
+resource Gallery
+  cw: Image = RECT.turn_cw
+  fx_cw: Image = WALK[1].flip_x.turn_cw
+  fx_ccw: Image = WALK[2].turn_cw.flip_x
+  empty: Image = Image().turn_cw
+end
+
+gpu system turn_gpu
+  each Sprite do |s|
+    if s.id == 0
+      s.pic = s.pic.turn_cw
+      s.w = RECT.turn_cw.width
+      s.h = RECT.turn_cw.height
+    elsif s.id == 1
+      s.pic = s.pic.turn_ccw
+      s.w = RECT.turn_ccw.width
+      s.h = RECT.turn_ccw.height
+    elsif s.id == 2
+      s.pic = s.pic.turn_180
+      s.w = RECT.turn_180.width
+      s.h = RECT.turn_180.height
+    elsif s.id == 3
+      s.pic = s.pic.flip_x.turn_cw
+      s.w = RECT.flip_x.turn_cw.width
+      s.h = RECT.flip_x.turn_cw.height
+    elsif s.id == 4
+      s.pic = s.pic.flip_x.turn_ccw
+      s.w = RECT.flip_x.turn_ccw.width
+      s.h = RECT.flip_x.turn_ccw.height
+    elsif s.id == 5
+      s.pic = Image().turn_cw.turn_ccw.turn_180
+      s.w = Image().turn_cw.width
+      s.h = Image().turn_cw.height
+    end
+  end
+end
+
+system paint
+  Draw.image(0, 0, RECT, 2, WHITE)
+  Draw.image(10, 0, RECT.flip_x, 2, WHITE)
+  Draw.image(20, 0, RECT.flip_y, 2, WHITE)
+  Draw.image(30, 0, RECT.flip_x.flip_y, 2, WHITE)
+  Draw.image(40, 0, RECT.turn_cw, 2, WHITE)
+  Draw.image(50, 0, RECT.turn_ccw, 2, WHITE)
+  Draw.image(60, 0, RECT.flip_x.turn_cw, 2, WHITE)
+  Draw.image(70, 0, RECT.flip_x.turn_ccw, 2, WHITE)
+  Draw.image(80, 0, RECT.turn_180, 2, WHITE)
+  Draw.image(90, 0, RECT.turn_cw.flip_x, 2, WHITE)
+  Draw.image(100, 0, RECT.turn_cw.flip_y, 2, WHITE)
+  Draw.image(110, 0, WALK[3].flip_y.turn_cw, 2, WHITE)
+end
+
+puts "const_dims #{CW_W}x#{CW_H} #{CCW_W}x#{CCW_H} #{T180_W}x#{T180_H} #{CHAIN_W}x#{CHAIN_H}"
+
+# Runtime D4 identities and non-commutativity
+img = RECT
+puts "id1 #{img.turn_cw.turn_ccw == img} #{img.turn_ccw.turn_cw == img}"
+puts "id2 #{img.turn_cw.turn_cw == img.turn_180} #{img.turn_180 == img.flip_x.flip_y}"
+puts "id3 #{img.turn_cw.turn_cw.turn_cw == img.turn_ccw} #{img.turn_cw.turn_cw.turn_cw.turn_cw == img}"
+puts "noncomm #{img.flip_x.turn_cw == img.turn_cw.flip_y} #{img.flip_x.turn_cw != img.turn_cw.flip_x}"
+puts "flip_y_turns #{img.flip_y.turn_cw == img.flip_x.turn_ccw} #{img.flip_y.turn_ccw == img.flip_x.turn_cw}"
+puts "empty #{Image().turn_cw == Image()} #{Image().turn_ccw == Image()} #{Image().turn_180 == Image()}"
+
+# Runtime width/height swap
+r = img.turn_cw
+puts "rt_dims #{img.width}x#{img.height} #{r.width}x#{r.height} #{r.turn_cw.width}x#{r.turn_cw.height}"
+i = 2
+puts "sheet_rt #{WALK[i].turn_cw.width}x#{WALK[i].turn_cw.height} #{WALK[i].turn_cw}"
+
+# Canonical to_s for all 8 orientations
+puts "o0 #{RECT}"
+puts "o1 #{RECT.flip_x}"
+puts "o2 #{RECT.flip_y}"
+puts "o3 #{RECT.turn_180}"
+puts "o5 #{RECT.turn_cw}"
+puts "o6 #{RECT.turn_ccw}"
+puts "o7 #{RECT.flip_x.turn_cw} == #{RECT.turn_cw.flip_y}"
+puts "o4 #{RECT.flip_x.turn_ccw} == #{RECT.turn_cw.flip_x}"
+
+spawn Sprite(0, RECT, 0, 0)
+spawn Sprite(1, RECT, 0, 0)
+spawn Sprite(2, RECT, 0, 0)
+spawn Sprite(3, RECT, 0, 0)
+spawn Sprite(4, RECT, 0, 0)
+spawn Sprite(5, RECT, 0, 0)
+
+Window.open("Turn", 128, 32)
+World.tick
+
+each Sprite do |s|
+  puts "gpu #{s.id} #{s.pic} #{s.w}x#{s.h} rt=#{s.pic.width}x#{s.pic.height}"
+end

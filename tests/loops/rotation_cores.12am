@@ -1,0 +1,27 @@
+# expect: an `each` calling exact trig, quarter-turning images and drawing rotated images and rectangles runs on several cores
+
+WHITE = Color(255, 255, 255)
+RED = Color(220, 40, 40)
+TILE = Image(2, 2, [RED], ["00", "00"])
+
+component Car
+  x: Float
+  y: Float
+  vx: Float
+  vy: Float
+  heading: Float
+end
+
+system steer_and_draw
+  each Car do |c|
+    c.heading = Math.atan2(c.vy, c.vx)
+    c.x += Math.cos(c.heading) * 0.1
+    c.y += Math.sin(c.heading) * 0.1
+    t = Math.tan(c.heading * 0.25)
+    Draw.rect(c.x, c.y, 8, 3, RED, angle: c.heading)
+    Draw.image(c.x, c.y, TILE.turn_cw, 2, WHITE, angle: t)
+  end
+end
+
+Window.open("Cores", 64, 64)
+World.tick

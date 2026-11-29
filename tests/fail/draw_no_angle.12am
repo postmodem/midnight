@@ -1,0 +1,12 @@
+# expect: `angle:` is rejected with a tailored hint on `Draw.circle`, `Draw.line`, `Draw.triangle` and `Draw.text`
+# at: lines 8 to 11, each `angle` keyword
+
+WHITE = Color(255, 255, 255)
+Window.open("NoAngle", 64, 48)
+
+system bad_angles
+  Draw.circle(10, 10, 5, WHITE, angle: 0.5)
+  Draw.line(0, 0, 10, 10, 2, WHITE, angle: 0.5)
+  Draw.triangle(0, 0, 10, 0, 5, 10, WHITE, angle: 0.5)
+  Draw.text(0, 0, "hi", 12, WHITE, angle: 0.5)
+end

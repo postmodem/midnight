@@ -522,6 +522,14 @@ fn draw_hint(name: &str) -> Option<String> {
                     .to_string(),
             );
         }
+        "deg_to_rad" | "radians" => {
+            return Some(
+                "angles are in radians: multiply degrees by `Math::PI / 180.0`".to_string(),
+            );
+        }
+        "rad_to_deg" | "degrees" => {
+            return Some("angles are in radians: multiply by `180.0 / Math::PI`".to_string());
+        }
         _ => {}
     }
     let shape = match name {

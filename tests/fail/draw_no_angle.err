@@ -1,0 +1,23 @@
+error: `Draw.circle` takes no `angle`
+ --> tests/fail/draw_no_angle.12am:8:33
+  |
+8 |   Draw.circle(10, 10, 5, WHITE, angle: 0.5)
+  |                                 ^^^^^ a circle is the same at every angle
+
+error: `Draw.line` takes no `angle`
+ --> tests/fail/draw_no_angle.12am:9:37
+  |
+9 |   Draw.line(0, 0, 10, 10, 2, WHITE, angle: 0.5)
+  |                                     ^^^^^ give the rotated endpoints x1, y1, x2, y2
+
+error: `Draw.triangle` takes no `angle`
+  --> tests/fail/draw_no_angle.12am:10:44
+   |
+10 |   Draw.triangle(0, 0, 10, 0, 5, 10, WHITE, angle: 0.5)
+   |                                            ^^^^^ give the rotated corners
+
+error: `Draw.text` takes no `angle`
+  --> tests/fail/draw_no_angle.12am:11:36
+   |
+11 |   Draw.text(0, 0, "hi", 12, WHITE, angle: 0.5)
+   |                                    ^^^^^ text cannot be rotated

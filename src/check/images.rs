@@ -858,7 +858,10 @@ impl<'a> Checker<'a> {
                     }
                     self.image_decls[img_id.0].dims()
                 }
-                "flip_x" | "flip_y" => self.eval_known_image_ast(recv, decl_order),
+                "flip_x" | "flip_y" | "turn_180" => self.eval_known_image_ast(recv, decl_order),
+                "turn_cw" | "turn_ccw" => self
+                    .eval_known_image_ast(recv, decl_order)
+                    .map(|(w, h)| (h, w)),
                 _ => None,
             },
             _ => None,
@@ -912,9 +915,15 @@ impl<'a> Checker<'a> {
                 Some((w, h, true))
             }
             ExprKind::Builtin {
-                op: Builtin::ImageFlipX | Builtin::ImageFlipY,
+                op: Builtin::ImageFlipX | Builtin::ImageFlipY | Builtin::ImageTurn180,
                 args,
             } if args.len() == 1 => self.known_image_size(&args[0]),
+            ExprKind::Builtin {
+                op: Builtin::ImageTurnCw | Builtin::ImageTurnCcw,
+                args,
+            } if args.len() == 1 => self
+                .known_image_size(&args[0])
+                .map(|(w, h, eff)| (h, w, eff)),
             ExprKind::Read(tir::Place {
                 kind: tir::PlaceKind::Const(id),
                 ..

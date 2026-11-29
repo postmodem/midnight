@@ -77,6 +77,7 @@ fn the_same_draws_written_otherwise() {
                 .map(|x| x.to_bits())
                 .collect(),
             color: [40, 40, 60, 255],
+            angle: None,
         }
     );
     let Shape::Draw { numbers, .. } = &a.shapes[2] else {

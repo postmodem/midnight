@@ -582,22 +582,193 @@ impl Checker<'_> {
         }
         let statement = format!("Draw.{}", shape.name());
         let form = format!("`{}`", shape.form());
-        for arg in args {
-            if let Some(keyword) = &arg.name {
-                self.err_label(
-                    format!("`{statement}` takes no arguments by name"),
-                    keyword.span,
-                    format!("its arguments go by position: {form}"),
-                );
-            }
-        }
+        let takes_angle = matches!(shape, tir::Shape::Image | tir::Shape::Rect);
+        let angle_form = if shape == tir::Shape::Image {
+            "Draw.image(x, y, image, scale, color, angle: a)"
+        } else {
+            "Draw.rect(x, y, width, height, color, angle: a)"
+        };
         let color = match self.global("Color") {
             Some(Global::Record(id)) => Type::Record(id),
             _ => unreachable!("a program that names `Draw` has the built-in `Color`"),
         };
-        let named = args.iter().any(|arg| arg.name.is_some());
-        let mut sheet_args: Vec<Option<(String, tir::ImageId, Span)>> = vec![None; args.len()];
-        let values: Vec<Option<tir::Expr>> = args
+
+        // For shapes that do not support `angle:`, report named options and
+        // return early (no follow-up arity error).
+        if !takes_angle {
+            let mut reported_named = false;
+            for arg in args {
+                if let Some(keyword) = &arg.name {
+                    if keyword.name == "angle" {
+                        let label = match shape {
+                            tir::Shape::Circle => "a circle is the same at every angle",
+                            tir::Shape::Line => "give the rotated endpoints x1, y1, x2, y2",
+                            tir::Shape::Triangle => "give the rotated corners",
+                            tir::Shape::Text => "text cannot be rotated",
+                            _ => unreachable!("handled above"),
+                        };
+                        self.err_label(
+                            format!("`{statement}` takes no `angle`"),
+                            keyword.span,
+                            label,
+                        );
+                    } else {
+                        self.err_label(
+                            format!("`{statement}` takes no arguments by name"),
+                            keyword.span,
+                            format!("its arguments go by position: {form}"),
+                        );
+                    }
+                    reported_named = true;
+                }
+            }
+            let values: Vec<Option<tir::Expr>> = args
+                .iter()
+                .map(|arg| self.value(&arg.value, None))
+                .collect();
+            if reported_named {
+                return None;
+            }
+            if let Some(Some(first)) = values.first()
+                && first.ty == color
+            {
+                self.err_label(
+                    format!("`{statement}` takes its color last"),
+                    first.span,
+                    format!("write {form}"),
+                );
+                return None;
+            }
+            if shape == tir::Shape::Text && !self.text_form(&values, &color, span, false) {
+                return None;
+            }
+            let want = shape.params().len() + 1;
+            if args.len() != want {
+                self.err_label(
+                    format!(
+                        "`{statement}` takes {}, but {}",
+                        util::count(want, "argument"),
+                        util::were_given(args.len())
+                    ),
+                    span,
+                    form,
+                );
+                return None;
+            }
+            let mut types = shape.param_types();
+            types.push(color);
+            let mut converted = Vec::new();
+            let mut ok = true;
+            for (value, ty) in values.into_iter().zip(&types) {
+                let value = match value {
+                    Some(value) if *ty == Type::String => self.text_value(value, &statement),
+                    Some(value) => self.convert(value, ty, Some(form.clone())),
+                    None => None,
+                };
+                match value {
+                    Some(value) => converted.push(value),
+                    None => ok = false,
+                }
+            }
+            return ok.then_some(StmtKind::Draw {
+                shape,
+                args: converted,
+                head,
+            });
+        }
+
+        // `Draw.image` and `Draw.rect`: optional trailing `angle:`.
+        // Rule 1: named argument before a positional argument.
+        if let Some(first_named) = args.iter().position(|arg| arg.name.is_some())
+            && args[first_named + 1..].iter().any(|arg| arg.name.is_none())
+        {
+            let kw = args[first_named].name.as_ref().expect("named");
+            self.err_label(
+                "named options come after the positional arguments",
+                kw.span,
+                format!("write `{angle_form}`"),
+            );
+            for arg in args {
+                self.probe(&arg.value);
+            }
+            return None;
+        }
+        // Rule 2: duplicate `angle:`.
+        let mut first_angle: Option<Span> = None;
+        for arg in args {
+            if let Some(kw) = &arg.name
+                && kw.name == "angle"
+            {
+                if let Some(prev) = first_angle {
+                    self.error(
+                        Diagnostic::new("`angle` was already given", kw.span)
+                            .note("first given here", prev),
+                    );
+                    for a in args {
+                        self.probe(&a.value);
+                    }
+                    return None;
+                }
+                first_angle = Some(kw.span);
+            }
+        }
+        // Rule 3: unknown named option.
+        for arg in args {
+            if let Some(kw) = &arg.name
+                && kw.name != "angle"
+            {
+                let opt = kw.name.as_str();
+                match opt {
+                    "rotation" | "rot" | "rad" | "radians" => {
+                        self.err_label(
+                            format!("`{statement}` has no option `{opt}`"),
+                            kw.span,
+                            "use `angle:` (in radians, clockwise)",
+                        );
+                    }
+                    "deg" | "degrees" => {
+                        self.err_label(
+                            format!("`{statement}` has no option `{opt}`"),
+                            kw.span,
+                            "use `angle:` in radians: `deg * Math::PI / 180.0`",
+                        );
+                    }
+                    "pivot" | "origin" | "center" | "anchor" => {
+                        self.err_label(
+                            format!("`{statement}` rotates around its center"),
+                            kw.span,
+                            "offset `x` and `y` with `Math.cos` and `Math.sin` to rotate around another point",
+                        );
+                    }
+                    "flip_x" | "flip_y" | "flip" if shape == tir::Shape::Image => {
+                        self.err_label(
+                            format!("`Draw.image` has no option `{opt}`"),
+                            kw.span,
+                            "mirror the image value instead: `image.flip_x`",
+                        );
+                    }
+                    _ => {
+                        self.err_label(
+                            format!("`{statement}` has no option `{opt}`"),
+                            kw.span,
+                            format!("only `angle:` is given by name: `{angle_form}`"),
+                        );
+                    }
+                }
+                for a in args {
+                    self.probe(&a.value);
+                }
+                return None;
+            }
+        }
+
+        // Partition into positional arguments and optional trailing `angle:`.
+        let (pos_args, angle_arg) = match args.last() {
+            Some(last) if last.name.is_some() => (&args[..args.len() - 1], Some(last)),
+            _ => (args, None),
+        };
+        let mut sheet_args: Vec<Option<(String, tir::ImageId, Span)>> = vec![None; pos_args.len()];
+        let values: Vec<Option<tir::Expr>> = pos_args
             .iter()
             .enumerate()
             .map(|(i, arg)| {
@@ -612,9 +783,8 @@ impl Checker<'_> {
                 }
             })
             .collect();
-        if shape == tir::Shape::Image && named {
-            return None;
-        }
+
+        // Rule 4: positional order and arity rules.
         if let Some(Some(first)) = values.first()
             && first.ty == color
         {
@@ -623,31 +793,70 @@ impl Checker<'_> {
                 first.span,
                 format!("write {form}"),
             );
+            if let Some(a) = angle_arg {
+                self.probe(&a.value);
+            }
             return None;
         }
-        if shape == tir::Shape::Text && !self.text_form(&values, &color, span, named) {
-            return None;
-        }
-        if shape == tir::Shape::Image && !self.image_form(args, &values, &sheet_args, &color, span)
-        {
-            return None;
-        }
-        let want = shape.params().len() + 1;
-        if args.len() != want {
-            self.err_label(
-                format!(
-                    "`{statement}` takes {}, but {}",
-                    util::count(want, "argument"),
-                    util::were_given(args.len())
-                ),
+        if shape == tir::Shape::Image
+            && !self.image_form(
+                pos_args,
+                &values,
+                &sheet_args,
+                &color,
                 span,
-                form,
+                angle_arg.is_none(),
+            )
+        {
+            if let Some(a) = angle_arg {
+                self.probe(&a.value);
+            }
+            return None;
+        }
+        if shape == tir::Shape::Rect
+            && angle_arg.is_none()
+            && pos_args.len() == 6
+            && (values[4].as_ref().is_some_and(|v| v.ty == color)
+                || (values[4].as_ref().is_some_and(|v| is_number(&v.ty))
+                    && values[5].as_ref().is_some_and(|v| v.ty == color)))
+        {
+            self.err_label(
+                "`Draw.rect` takes its angle by name",
+                span,
+                format!("write `{angle_form}`"),
             );
             return None;
         }
-        if named {
+        let want = shape.params().len() + 1;
+        if pos_args.len() != want {
+            if angle_arg.is_some() {
+                self.err_label(
+                    format!(
+                        "`{statement}` takes {} before `angle:`, but {}",
+                        util::count(want, "argument"),
+                        util::were_given(pos_args.len())
+                    ),
+                    span,
+                    format!("`{angle_form}`"),
+                );
+                if let Some(a) = angle_arg {
+                    self.probe(&a.value);
+                }
+            } else {
+                self.err_label(
+                    format!(
+                        "`{statement}` takes {}, but {}",
+                        util::count(want, "argument"),
+                        util::were_given(pos_args.len())
+                    ),
+                    span,
+                    form,
+                );
+            }
             return None;
         }
+
+        // Rule 5: type check positional arguments and optional `angle:`.
         let mut types = shape.param_types();
         types.push(color);
         let mut converted = Vec::new();
@@ -667,18 +876,17 @@ impl Checker<'_> {
                     }
                     None
                 }
-                Some(value) if *ty == Type::String => self.text_value(value, &statement),
                 Some(value) if *ty == Type::Image => {
-                    self.image_draw_value(value, &args[index].value, &form)
+                    self.image_draw_value(value, &pos_args[index].value, &form)
                 }
                 Some(_)
                     if shape == tir::Shape::Image
                         && index == 3
-                        && images::is_negative_number_literal(&args[index].value) =>
+                        && images::is_negative_number_literal(&pos_args[index].value) =>
                 {
                     self.err_label(
                         "a scale is greater than zero",
-                        args[index].value.span,
+                        pos_args[index].value.span,
                         "mirror with `image.flip_x` or `image.flip_y`",
                     );
                     None
@@ -691,6 +899,12 @@ impl Checker<'_> {
                 None => ok = false,
             }
         }
+        if let Some(angle) = angle_arg {
+            match self.store(&angle.value, &Type::Float) {
+                Some(value) => converted.push(value),
+                None => ok = false,
+            }
+        }
         ok.then_some(StmtKind::Draw {
             shape,
             args: converted,
@@ -698,10 +912,11 @@ impl Checker<'_> {
         })
     }
 
-    /// Rules 3 to 5 on the form of `Draw.image`'s arguments (after named args
-    /// and a `Color` first): an image, sheet or string first or second; four
-    /// arguments with a non-`Color` last; six arguments with two numbers for
-    /// scale. Reports the first that applies and returns false, or returns true.
+    /// Rules on the form of `Draw.image`'s positional arguments (after named
+    /// args and a `Color` first): an image, sheet or string first or second;
+    /// four arguments with a non-`Color` last; six arguments with two numbers
+    /// for scale; six positional arguments (without `angle:`) whose 5th is
+    /// `Color`. Reports the first that applies and returns false, or returns true.
     fn image_form(
         &mut self,
         args: &[ast::Arg],
@@ -709,6 +924,7 @@ impl Checker<'_> {
         sheet_args: &[Option<(String, tir::ImageId, Span)>],
         color: &Type,
         span: Span,
+        no_angle: bool,
     ) -> bool {
         let form = tir::Shape::Image.form();
         for i in 0..args.len().min(2) {
@@ -741,6 +957,14 @@ impl Checker<'_> {
                 "`Draw.image` takes one scale",
                 span,
                 "the size of a texel in points: an image 16 texels wide at a scale of 2 is 32 points wide",
+            );
+            return false;
+        }
+        if no_angle && args.len() == 6 && values[4].as_ref().is_some_and(|v| v.ty == *color) {
+            self.err_label(
+                "`Draw.image` takes its angle by name",
+                span,
+                "write `Draw.image(x, y, image, scale, color, angle: a)`",
             );
             return false;
         }
@@ -850,6 +1074,12 @@ impl Checker<'_> {
             }
             "sprite" | "texture" | "picture" | "bitmap" | "blit" | "spr" => {
                 tir::Shape::Image.form()
+            }
+            "image_rotated" | "rotated_image" | "sprite_rotated" | "image_ex" | "texture_pro" => {
+                "Draw.image(x, y, image, scale, color, angle: a)".to_string()
+            }
+            "rect_rotated" | "rotated_rect" | "rect_pro" => {
+                "Draw.rect(x, y, width, height, color, angle: a)".to_string()
             }
             _ => tir::Shape::ALL
                 .into_iter()

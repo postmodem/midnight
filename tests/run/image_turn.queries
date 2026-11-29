@@ -1,0 +1,8 @@
+query Sprite: 1 tick, 6 rows
+  Entity(0v1) Sprite(id: 0, pic: RECT.turn_cw, w: 2, h: 4)
+  Entity(1v1) Sprite(id: 1, pic: RECT.turn_ccw, w: 2, h: 4)
+  Entity(2v1) Sprite(id: 2, pic: RECT.flip_x.flip_y, w: 4, h: 2)
+  Entity(3v1) Sprite(id: 3, pic: RECT.flip_x.turn_cw, w: 2, h: 4)
+  Entity(4v1) Sprite(id: 4, pic: RECT.flip_x.turn_ccw, w: 2, h: 4)
+  Entity(5v1) Sprite(id: 5, pic: Image(), w: 0, h: 0)
+resource Gallery: 1 tick, Gallery(cw: RECT.turn_cw, fx_cw: WALK[1].flip_x.turn_cw, fx_ccw: WALK[2].flip_x.turn_ccw, empty: Image())

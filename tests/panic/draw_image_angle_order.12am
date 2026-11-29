@@ -1,0 +1,14 @@
+# Out-of-range sheet index in `Draw.image(..., angle: ...)` stops before
+# evaluating the `angle:` expression.
+
+WALK = Sheet("art/walk.png", 2, 2)
+WHITE = Color(255, 255, 255)
+
+def bad_angle -> Float
+  puts "should not evaluate angle"
+  0.5
+end
+
+Window.open("Order", 64, 48)
+idx = 99
+Draw.image(0, 0, WALK[idx], 2, WHITE, angle: bad_angle())

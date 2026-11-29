@@ -206,8 +206,13 @@ void mn_json_image(MnBuilder *b, MnImage img) {
     mn_j_lit(b, "{\"name\":");
     mn_json_bytes(b, d->name, (int64_t)strlen(d->name));
     if (d->sheet) mn_j_int(b, "frame", (int64_t)img.frame);
-    mn_j_bool(b, "flip_x", (img.head & MN_IMAGE_FLIP_X) != 0);
-    mn_j_bool(b, "flip_y", (img.head & MN_IMAGE_FLIP_Y) != 0);
+    uint32_t o = (img.head >> 16) & 7u;
+    bool sw = (o & 4u) != 0;
+    bool flip_x = sw ? (o == 4u || o == 7u) : ((o & 1u) != 0);
+    bool flip_y = sw ? false : ((o & 2u) != 0);
+    mn_j_bool(b, "flip_x", flip_x);
+    mn_j_bool(b, "flip_y", flip_y);
+    if (sw) mn_j_str(b, "turn", (o == 5u || o == 7u) ? "cw" : "ccw");
     mn_j_lit(b, "}");
 }
 
@@ -1705,6 +1710,16 @@ void mn_sb_entity(MnBuilder *sb, MnEntity e) {
 }
 
 void mn_sb_image(MnBuilder *sb, MnImage img) {
+    static const char *const suffixes[8] = {
+        "",
+        ".flip_x",
+        ".flip_y",
+        ".flip_x.flip_y",
+        ".flip_x.turn_ccw",
+        ".turn_cw",
+        ".turn_ccw",
+        ".flip_x.turn_cw",
+    };
     uint32_t id = img.head & MN_IMAGE_ID_MASK;
     if (id == 0 || id > mn_image_count) {
         mn_sb_bytes(sb, "Image()", 7);
@@ -1717,8 +1732,8 @@ void mn_sb_image(MnBuilder *sb, MnImage img) {
         mn_sb_int(sb, (int64_t)img.frame);
         mn_sb_bytes(sb, "]", 1);
     }
-    if ((img.head & MN_IMAGE_FLIP_X) != 0) mn_sb_bytes(sb, ".flip_x", 7);
-    if ((img.head & MN_IMAGE_FLIP_Y) != 0) mn_sb_bytes(sb, ".flip_y", 7);
+    const char *suffix = suffixes[(img.head >> 16) & 7u];
+    mn_sb_bytes(sb, suffix, (int64_t)strlen(suffix));
 }
 
 MnString mn_to_s_image(MnImage img) {

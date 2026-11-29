@@ -1,0 +1,24 @@
+# expect: every quarter-turn alias on `Image` and quarter turns on a `Sheet` teach the right method
+# at: lines 8 to 20, image aliases; lines 21 to 23, sheet quarter turns
+
+HERO = Image("art/ok.png")
+WALK = Sheet("art/sheet.png", 4, 2)
+
+system check_turns
+  a = HERO.rotate_90
+  b = HERO.rot90
+  c = HERO.turn_right
+  d = HERO.rotate_270
+  e = HERO.turn_left
+  f = HERO.rotate_180
+  g = HERO.rotate(1.0)
+  h = HERO.rotate
+  i = HERO.rotated(1.0)
+  j = HERO.turn(1)
+  k = HERO.transpose
+  l = HERO.flip_diag
+  m = HERO.flip_diagonal
+  n = WALK.turn_cw
+  o = WALK.turn_ccw
+  p = WALK.turn_180
+end

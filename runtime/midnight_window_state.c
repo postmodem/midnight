@@ -249,6 +249,31 @@ void mn_draw_image(float x, float y, MnImage image, float scale, MnColor color) 
     record->color = color;
 }
 
+void mn_draw_image_angle(float x, float y, MnImage image, float scale, MnColor color,
+                         float angle) {
+    MnDraw *record = mn_draw();
+    record->kind = MN_DRAW_IMAGE_ROTATED;
+    record->n[0] = x;
+    record->n[1] = y;
+    record->n[2] = scale;
+    uint32_t words[2] = {image.head, image.frame};
+    memcpy(&record->n[3], words, sizeof words);
+    record->n[5] = angle;
+    record->color = color;
+}
+
+void mn_draw_rect_angle(float x, float y, float width, float height, MnColor color,
+                        float angle) {
+    MnDraw *record = mn_draw();
+    record->kind = MN_DRAW_RECT_ROTATED;
+    record->n[0] = x;
+    record->n[1] = y;
+    record->n[2] = width;
+    record->n[3] = height;
+    record->n[4] = angle;
+    record->color = color;
+}
+
 /* ---- The keyboard and the mouse ------------------------------------------ */
 
 /* Something that happened to the keyboard, the mouse or the focus. `which`
@@ -741,7 +766,7 @@ static void json_color(MnBuilder *b, MnColor color) {
 /* Whether `draws` lists a draw: every draw but those of nothing. */
 static bool draw_listed(const MnDraw *draw) {
     return (draw->kind >= MN_DRAW_RECT && draw->kind <= MN_DRAW_TEXT) ||
-           draw->kind == MN_DRAW_IMAGE;
+           (draw->kind >= MN_DRAW_IMAGE && draw->kind <= MN_DRAW_RECT_ROTATED);
 }
 
 /* Answers `draws` with a JSON line: the frame, its background, the number
@@ -750,7 +775,8 @@ static bool draw_listed(const MnDraw *draw) {
 static void draws_json(const MnDraws *frame, const char *text, const char *command,
                        int64_t count, int64_t from) {
     static const char *const shapes[] = {"",         "rect", "circle", "line",
-                                         "triangle", "text", "",       "image"};
+                                         "triangle", "text", "",       "image",
+                                         "image",    "rect"};
     static const char *const names[][6] = {
         {""},
         {"x", "y", "width", "height"},
@@ -760,8 +786,10 @@ static void draws_json(const MnDraws *frame, const char *text, const char *comma
         {"x", "y", "size"},
         {""},
         {"x", "y", "scale"},
+        {"x", "y", "scale"},
+        {"x", "y", "width", "height"},
     };
-    static const int numbers[] = {0, 4, 3, 5, 6, 3, 0, 3};
+    static const int numbers[] = {0, 4, 3, 5, 6, 3, 0, 3, 3, 4};
     MnBuilder b = {0};
     mn_drive_answer_begin(&b, command, mn_drive_line());
     mn_j_int(&b, "frame_tick", win.frame_tick);
@@ -790,7 +818,9 @@ static void draws_json(const MnDraws *frame, const char *text, const char *comma
                 memcpy(place, &draw->n[3], sizeof place);
                 mn_j_key(&b, "text");
                 mn_json_bytes(&b, place[1] ? text + place[0] : "", place[1]);
-            } else if (draw->kind == MN_DRAW_IMAGE && n == 2) {
+            } else if ((draw->kind == MN_DRAW_IMAGE ||
+                        draw->kind == MN_DRAW_IMAGE_ROTATED) &&
+                       n == 2) {
                 uint32_t words[2];
                 memcpy(words, &draw->n[3], sizeof words);
                 MnImage img = {words[0], words[1]};
@@ -802,6 +832,13 @@ static void draws_json(const MnDraws *frame, const char *text, const char *comma
         }
         mn_j_key(&b, "color");
         json_color(&b, draw->color);
+        if (draw->kind == MN_DRAW_IMAGE_ROTATED) {
+            mn_j_key(&b, "angle");
+            mn_json_float32(&b, draw->n[5]);
+        } else if (draw->kind == MN_DRAW_RECT_ROTATED) {
+            mn_j_key(&b, "angle");
+            mn_json_float32(&b, draw->n[4]);
+        }
         mn_j_lit(&b, "}");
     }
     mn_j_lit(&b, "]");
@@ -813,8 +850,10 @@ static void draws_json(const MnDraws *frame, const char *text, const char *comma
  * text, a line for the frame, one for its background and one for each
  * draw of the page. */
 static void window_draws(const char *text, int64_t from) {
-    static const char *const shapes[] = {"", "rect", "circle", "line", "triangle", "text"};
-    static const int numbers[] = {0, 4, 3, 5, 6, 3};
+    static const char *const shapes[] = {"",         "rect", "circle", "line",
+                                         "triangle", "text", "",       "",
+                                         "",         "rect"};
+    static const int numbers[] = {0, 4, 3, 5, 6, 3, 0, 0, 0, 4};
     /* The frame's records in order, those on the device brought back. */
     const DrawList *list = &drawing.frame;
     size_t total = 0;
@@ -920,7 +959,7 @@ static void window_draws(const char *text, int64_t from) {
             free(line.bytes);
             continue;
         }
-        if (draw->kind == MN_DRAW_IMAGE) {
+        if (draw->kind == MN_DRAW_IMAGE || draw->kind == MN_DRAW_IMAGE_ROTATED) {
             uint32_t words[2];
             memcpy(words, &draw->n[3], sizeof words);
             MnImage img = {words[0], words[1]};
@@ -937,10 +976,15 @@ static void window_draws(const char *text, int64_t from) {
             mn_sb_bytes(&line, number,
                         mn_format_number((double)draw->n[2], true, number));
             char color[64];
-            int color_len = snprintf(color, sizeof color, ", Color(%u, %u, %u, %u))\n",
+            int color_len = snprintf(color, sizeof color, ", Color(%u, %u, %u, %u)",
                                      (unsigned)draw->color.r, (unsigned)draw->color.g,
                                      (unsigned)draw->color.b, (unsigned)draw->color.a);
             mn_sb_bytes(&line, color, color_len);
+            if (draw->kind == MN_DRAW_IMAGE_ROTATED) {
+                mn_sb_bytes(&line, ", angle: ", 9);
+                mn_sb_float32(&line, draw->n[5]);
+            }
+            mn_sb_bytes(&line, ")\n", 2);
             mn_say(line.bytes, (size_t)line.len);
             free(line.bytes);
             continue;
@@ -952,9 +996,16 @@ static void window_draws(const char *text, int64_t from) {
             line[len++] = ',';
             line[len++] = ' ';
         }
-        snprintf(line + len, sizeof line - (size_t)len, "Color(%u, %u, %u, %u))",
-                 (unsigned)draw->color.r, (unsigned)draw->color.g,
-                 (unsigned)draw->color.b, (unsigned)draw->color.a);
+        len += snprintf(line + len, sizeof line - (size_t)len, "Color(%u, %u, %u, %u)",
+                        (unsigned)draw->color.r, (unsigned)draw->color.g,
+                        (unsigned)draw->color.b, (unsigned)draw->color.a);
+        if (draw->kind == MN_DRAW_RECT_ROTATED) {
+            memcpy(line + len, ", angle: ", 9);
+            len += 9;
+            len += mn_format_number((double)draw->n[4], true, line + len);
+        }
+        line[len++] = ')';
+        line[len] = '\0';
         mn_drive_answer("%s", line);
     }
     free(gathered);

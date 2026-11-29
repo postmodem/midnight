@@ -1416,6 +1416,12 @@ pub enum Builtin {
     ImageFlipX,
     /// (Image) -> Image; mirrored top to bottom (empty stays empty).
     ImageFlipY,
+    /// (Image) -> Image; turned 90 degrees clockwise (empty stays empty).
+    ImageTurnCw,
+    /// (Image) -> Image; turned 90 degrees counter-clockwise (empty stays empty).
+    ImageTurnCcw,
+    /// (Image) -> Image; turned 180 degrees (empty stays empty).
+    ImageTurn180,
 }
 
 /// Shared immutable traversal over a typed program, parents first.

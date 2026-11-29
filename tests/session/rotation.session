@@ -1,0 +1,15 @@
+midnight: drive: ready: 0 ticks, 0 bytes out
+midnight: drive: tick 2
+midnight: drive: ready: 2 ticks, 0 bytes out
+midnight: drive: draws: 2 ticks, 64x48, 2 draws
+midnight: drive:   Window.background = Color(0, 0, 0, 255)
+midnight: drive:   Draw.rect(10.0, 10.0, 8.0, 3.0, Color(220, 40, 40, 255), angle: 0.5)
+midnight: drive:   Draw.image(20.0, 10.0, CAR.turn_cw, 2.0, Color(255, 255, 255, 255), angle: 0.5)
+midnight: drive: ready: 2 ticks, 0 bytes out
+midnight: drive: query Car: 2 ticks, 1 row
+midnight: drive:   Entity(0v1) Car(pic: CAR.turn_cw, angle: 0.5)
+midnight: drive: ready: 2 ticks, 0 bytes out
+midnight: drive: resource Track: 2 ticks, Track(corner: CAR.flip_x.turn_ccw)
+midnight: drive: ready: 2 ticks, 0 bytes out
+midnight: drive: quit
+status 0

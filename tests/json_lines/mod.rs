@@ -261,20 +261,36 @@ fn is_const_name(name: &str) -> bool {
 }
 
 /// An image value as the text writes it: `Image()`, or `NAME`, optional
-/// `[frame]`, optional `.flip_x`, optional `.flip_y`.
+/// `[frame]`, optional `.flip_x`, optional `.flip_y`, optional `.turn_cw`
+/// or `.turn_ccw`.
 pub fn image_text(value: &Value) -> Result<String, String> {
     let members = value.members().ok_or("an image is an object")?;
     if members.is_empty() {
         return Ok("Image()".to_string());
     }
     let keys: Vec<&str> = members.iter().map(|(key, _)| key.as_str()).collect();
-    let (name, frame, flip_x, flip_y) = match keys.as_slice() {
-        ["name", "flip_x", "flip_y"] => (&members[0].1, None, &members[1].1, &members[2].1),
+    let (name, frame, flip_x, flip_y, turn) = match keys.as_slice() {
+        ["name", "flip_x", "flip_y"] => (&members[0].1, None, &members[1].1, &members[2].1, None),
+        ["name", "flip_x", "flip_y", "turn"] => (
+            &members[0].1,
+            None,
+            &members[1].1,
+            &members[2].1,
+            Some(&members[3].1),
+        ),
         ["name", "frame", "flip_x", "flip_y"] => (
             &members[0].1,
             Some(&members[1].1),
             &members[2].1,
             &members[3].1,
+            None,
+        ),
+        ["name", "frame", "flip_x", "flip_y", "turn"] => (
+            &members[0].1,
+            Some(&members[1].1),
+            &members[2].1,
+            &members[3].1,
+            Some(&members[4].1),
         ),
         _ => return Err(format!("not an image: {}", value.text())),
     };
@@ -296,6 +312,19 @@ pub fn image_text(value: &Value) -> Result<String, String> {
     let flip_y = flip_y
         .as_bool()
         .ok_or_else(|| format!("not a Boolean `flip_y`: {}", value.text()))?;
+    let turn = match turn {
+        Some(t) => {
+            let s = t
+                .as_str()
+                .filter(|s| matches!(*s, "cw" | "ccw"))
+                .ok_or_else(|| format!("not a turn: {}", value.text()))?;
+            if flip_y {
+                return Err(format!("`flip_y` with `turn`: {}", value.text()));
+            }
+            Some(s)
+        }
+        None => None,
+    };
     let mut out = name.to_string();
     if let Some(frame) = frame {
         out.push_str(&format!("[{frame}]"));
@@ -305,6 +334,9 @@ pub fn image_text(value: &Value) -> Result<String, String> {
     }
     if flip_y {
         out.push_str(".flip_y");
+    }
+    if let Some(turn) = turn {
+        out.push_str(&format!(".turn_{turn}"));
     }
     Ok(out)
 }
@@ -428,6 +460,18 @@ pub fn text_leaves(text: &str) -> Vec<String> {
                         if chars[i..].starts_with(&need) && boundary {
                             out.push_str(suffix);
                             i = after;
+                        }
+                    }
+                    for suffix in [".turn_cw", ".turn_ccw"] {
+                        let need: Vec<char> = suffix.chars().collect();
+                        let after = i + need.len();
+                        let boundary = chars
+                            .get(after)
+                            .is_none_or(|c| !(c.is_alphanumeric() || *c == '_'));
+                        if chars[i..].starts_with(&need) && boundary {
+                            out.push_str(suffix);
+                            i = after;
+                            break;
                         }
                     }
                     leaves.push(format!("s:{out}"));
@@ -581,6 +625,19 @@ fn answer_text(line: &Value) -> Result<Vec<String>, String> {
                     .iter()
                     .find(|(name, _)| *name == shape)
                     .ok_or_else(|| format!("no shape `{shape}`"))?;
+                let members = draw.members().ok_or("a draw is an object")?;
+                let keys: Vec<&str> = members.iter().map(|(key, _)| key.as_str()).collect();
+                let mut expected_keys = Vec::with_capacity(names.len() + 3);
+                expected_keys.push("shape");
+                expected_keys.extend_from_slice(names);
+                expected_keys.push("color");
+                let has_angle = matches!(shape, "rect" | "image") && draw.get("angle").is_some();
+                if has_angle {
+                    expected_keys.push("angle");
+                }
+                if keys != expected_keys {
+                    return Err(format!("unexpected members in draw: {}", draw.text()));
+                }
                 let mut args = Vec::new();
                 for name in names.iter() {
                     if *name == "text" {
@@ -594,6 +651,12 @@ fn answer_text(line: &Value) -> Result<Vec<String>, String> {
                     args.push(number_text(draw.get(name).ok_or(format!("no `{name}`"))?)?);
                 }
                 args.push(color_text(draw.get("color").ok_or("no color")?)?);
+                if has_angle {
+                    args.push(format!(
+                        "angle: {}",
+                        number_text(draw.get("angle").ok_or("no `angle`")?)?
+                    ));
+                }
                 lines.push(format!("  Draw.{shape}({})", args.join(", ")));
             }
             lines
@@ -1183,6 +1246,26 @@ mod tests {
                 r#"{"name":"MOTH","frame":2,"flip_x":true,"flip_y":true}"#,
                 "MOTH[2].flip_x.flip_y",
             ),
+            (
+                r#"{"name":"HERO","flip_x":false,"flip_y":false,"turn":"cw"}"#,
+                "HERO.turn_cw",
+            ),
+            (
+                r#"{"name":"HERO","flip_x":false,"flip_y":false,"turn":"ccw"}"#,
+                "HERO.turn_ccw",
+            ),
+            (
+                r#"{"name":"HERO","flip_x":true,"flip_y":false,"turn":"cw"}"#,
+                "HERO.flip_x.turn_cw",
+            ),
+            (
+                r#"{"name":"HERO","flip_x":true,"flip_y":false,"turn":"ccw"}"#,
+                "HERO.flip_x.turn_ccw",
+            ),
+            (
+                r#"{"name":"MOTH","frame":2,"flip_x":true,"flip_y":false,"turn":"cw"}"#,
+                "MOTH[2].flip_x.turn_cw",
+            ),
         ] {
             let value = parse_line(json).unwrap();
             assert_eq!(image_text(&value).as_deref(), Ok(expected), "{json}");
@@ -1197,6 +1280,10 @@ mod tests {
             r#"{"name":"MOTH","frame":2.0,"flip_x":false,"flip_y":false}"#,
             r#"{"name":"hero","flip_x":false,"flip_y":false}"#,
             r#"{"name":"HERO","flip_x":1,"flip_y":false}"#,
+            r#"{"name":"HERO","flip_x":false,"flip_y":true,"turn":"cw"}"#,
+            r#"{"name":"HERO","flip_x":true,"flip_y":true,"turn":"ccw"}"#,
+            r#"{"name":"HERO","flip_x":false,"flip_y":false,"turn":"180"}"#,
+            r#"{"name":"HERO","turn":"cw","flip_x":false,"flip_y":false}"#,
         ] {
             let value = parse_line(bad).unwrap();
             assert!(image_text(&value).is_err(), "{bad}");
@@ -1207,16 +1294,24 @@ mod tests {
     #[test]
     fn draws_image_in_runtime_text() {
         let line = parse_line(
-            r#"{"kind":"answer","name":"draws","command":"draws","line":2,"tick":1,"frame_tick":1,"width":320,"height":200,"background":[16,16,32,255],"count":2,"from":0,"draws":[{"shape":"image","x":40.0,"y":52.5,"image":{"name":"MOTH","frame":2,"flip_x":true,"flip_y":false},"scale":2.0,"color":[255,255,255,255]},{"shape":"image","x":0.0,"y":0.0,"image":{},"scale":1.0,"color":[10,20,30,40]}]}"#,
+            r#"{"kind":"answer","name":"draws","command":"draws","line":2,"tick":1,"frame_tick":1,"width":320,"height":200,"background":[16,16,32,255],"count":4,"from":0,"draws":[{"shape":"image","x":40.0,"y":52.5,"image":{"name":"MOTH","frame":2,"flip_x":true,"flip_y":false},"scale":2.0,"color":[255,255,255,255]},{"shape":"image","x":0.0,"y":0.0,"image":{},"scale":1.0,"color":[10,20,30,40]},{"shape":"rect","x":120.0,"y":80.0,"width":8.0,"height":3.0,"color":[24,24,30,140],"angle":0.5},{"shape":"image","x":40.0,"y":52.5,"image":{"name":"CAR","flip_x":true,"flip_y":false,"turn":"cw"},"scale":2.0,"color":[255,255,255,255],"angle":-0.25}]}"#,
         )
         .unwrap();
         let expected = concat!(
-            "midnight: drive: draws: 1 tick, 320x200, 2 draws\n",
+            "midnight: drive: draws: 1 tick, 320x200, 4 draws\n",
             "midnight: drive:   Window.background = Color(16, 16, 32, 255)\n",
             "midnight: drive:   Draw.image(40.0, 52.5, MOTH[2].flip_x, 2.0, Color(255, 255, 255, 255))\n",
             "midnight: drive:   Draw.image(0.0, 0.0, Image(), 1.0, Color(10, 20, 30, 40))\n",
+            "midnight: drive:   Draw.rect(120.0, 80.0, 8.0, 3.0, Color(24, 24, 30, 140), angle: 0.5)\n",
+            "midnight: drive:   Draw.image(40.0, 52.5, CAR.flip_x.turn_cw, 2.0, Color(255, 255, 255, 255), angle: -0.25)\n",
         );
         assert_eq!(runtime_text(&[line]).unwrap(), expected);
+
+        let bad_circle = parse_line(
+            r#"{"kind":"answer","name":"draws","command":"draws","line":2,"tick":1,"frame_tick":1,"width":320,"height":200,"background":[0,0,0,255],"count":1,"from":0,"draws":[{"shape":"circle","x":1.0,"y":2.0,"radius":3.0,"color":[255,255,255,255],"angle":0.5}]}"#,
+        )
+        .unwrap();
+        assert!(runtime_text(&[bad_circle]).is_err());
     }
 
     #[test]
@@ -1227,6 +1322,14 @@ mod tests {
             (
                 "MOTH[2].flip_x.flip_y",
                 r#"{"name":"MOTH","frame":2,"flip_x":true,"flip_y":true}"#,
+            ),
+            (
+                "HERO.turn_cw",
+                r#"{"name":"HERO","flip_x":false,"flip_y":false,"turn":"cw"}"#,
+            ),
+            (
+                "MOTH[2].flip_x.turn_ccw",
+                r#"{"name":"MOTH","frame":2,"flip_x":true,"flip_y":false,"turn":"ccw"}"#,
             ),
             (
                 "Moth(img: MOTH[2].flip_x, alt: Image(), plain: HERO, flip: HERO.flip_y, pics: [Image(), MOTH[0].flip_x.flip_y], x: 1.5)",

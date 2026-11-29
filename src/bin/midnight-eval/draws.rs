@@ -29,11 +29,13 @@ pub enum Shape {
         kind: String,
         numbers: Vec<u32>,
         color: [u32; 4],
+        angle: Option<u32>,
     },
     Image {
         image: String,
         numbers: Vec<u32>,
         color: [u32; 4],
+        angle: Option<u32>,
     },
     Other(String),
 }
@@ -135,7 +137,7 @@ fn color(s: &str) -> Option<[u32; 4]> {
 }
 
 /// Whether `s` is a valid image value as `draws` prints it: `Image()`, or
-/// `NAME`, optional `[frame]`, optional `.flip_x`, optional `.flip_y`.
+/// `NAME`, optional `[frame]`, and canonical flip/quarter-turn suffixes.
 fn is_image(s: &str) -> bool {
     if s == "Image()" {
         return true;
@@ -159,13 +161,16 @@ fn is_image(s: &str) -> bool {
         };
         rest = after_close;
     }
-    if let Some(after) = rest.strip_prefix(".flip_x") {
-        rest = after;
-    }
-    if let Some(after) = rest.strip_prefix(".flip_y") {
-        rest = after;
-    }
-    rest.is_empty()
+    matches!(
+        rest,
+        "" | ".flip_x"
+            | ".flip_y"
+            | ".flip_x.flip_y"
+            | ".turn_cw"
+            | ".turn_ccw"
+            | ".flip_x.turn_cw"
+            | ".flip_x.turn_ccw"
+    )
 }
 
 /// What a line of a `draws` answer draws.
@@ -189,7 +194,18 @@ pub fn shape(line: &str) -> Shape {
     let Some(at) = args.rfind("Color(") else {
         return other();
     };
-    let Some(c) = color(&args[at..]) else {
+    let (color_str, angle) = if let Some((c_part, a_part)) = args[at..].split_once(", angle: ") {
+        if !matches!(kind, "rect" | "image") {
+            return other();
+        }
+        let Some(a) = bits(a_part) else {
+            return other();
+        };
+        (c_part, Some(a))
+    } else {
+        (&args[at..], None)
+    };
+    let Some(c) = color(color_str) else {
         return other();
     };
     let prefix = &args[..at];
@@ -216,6 +232,7 @@ pub fn shape(line: &str) -> Shape {
             image: items[2].to_string(),
             numbers: vec![x, y, scale],
             color: c,
+            angle,
         };
     }
     let want = want.expect("checked above");
@@ -225,6 +242,7 @@ pub fn shape(line: &str) -> Shape {
             kind: kind.to_string(),
             numbers,
             color: c,
+            angle,
         },
         _ => other(),
     }
@@ -413,29 +431,38 @@ fn likeness(a: &Shape, b: &Shape) -> i64 {
             Shape::Draw {
                 numbers: an,
                 color: ac,
+                angle: aa,
                 ..
             },
             Shape::Draw {
                 numbers: bn,
                 color: bc,
+                angle: ba,
                 ..
             },
-        ) => an.iter().zip(bn).filter(|(x, y)| x == y).count() as i64 + i64::from(ac == bc),
+        ) => {
+            an.iter().zip(bn).filter(|(x, y)| x == y).count() as i64
+                + i64::from(ac == bc)
+                + i64::from(aa == ba)
+        }
         (
             Shape::Image {
                 image: ai,
                 numbers: an,
                 color: ac,
+                angle: aa,
             },
             Shape::Image {
                 image: bi,
                 numbers: bn,
                 color: bc,
+                angle: ba,
             },
         ) => {
             an.iter().zip(bn).filter(|(x, y)| x == y).count() as i64
                 + i64::from(ai == bi)
                 + i64::from(ac == bc)
+                + i64::from(aa == ba)
         }
         _ => 1,
     }
@@ -477,25 +504,29 @@ pub fn swapped(got: Option<&str>, want: Option<&str>) -> bool {
                 kind: gk,
                 numbers: gn,
                 color: gc,
+                angle: ga,
             },
             Shape::Draw {
                 kind: wk,
                 numbers: wn,
                 color: wc,
+                angle: wa,
             },
-        ) if gk == wk && gc == wc => (gn, wn),
+        ) if gk == wk && gc == wc && ga == wa => (gn, wn),
         (
             Shape::Image {
                 image: gi,
                 numbers: gn,
                 color: gc,
+                angle: ga,
             },
             Shape::Image {
                 image: wi,
                 numbers: wn,
                 color: wc,
+                angle: wa,
             },
-        ) if gi == wi && gc == wc => (gn, wn),
+        ) if gi == wi && gc == wc && ga == wa => (gn, wn),
         _ => return false,
     };
     let diff: Vec<usize> = (0..gn.len())
@@ -515,18 +546,20 @@ pub fn by_center(got: Option<&str>, want: Option<&str>) -> bool {
         Shape::Draw {
             kind: gk,
             numbers: gn,
+            angle: ga,
             ..
         },
         Shape::Draw {
             kind: wk,
             numbers: wn,
+            angle: wa,
             ..
         },
     ) = (&g, &w)
     else {
         return false;
     };
-    if gk != "rect" || wk != "rect" {
+    if gk != "rect" || wk != "rect" || ga != wa {
         return false;
     }
     let f = |b: u32| f32::from_bits(b) as f64;
@@ -569,6 +602,7 @@ mod tests {
                 image: "MOTH[2].flip_x".to_string(),
                 numbers: [40.0f32, 52.5, 2.0].iter().map(|x| x.to_bits()).collect(),
                 color: [255, 255, 255, 255],
+                angle: None,
             }
         );
         assert_eq!(
@@ -581,6 +615,7 @@ mod tests {
                 image: "Image()".to_string(),
                 numbers: [0.0f32, -0.0, 1.0].iter().map(|x| x.to_bits()).collect(),
                 color: [1, 2, 3, 4],
+                angle: None,
             }
         );
         assert!(matches!(
@@ -588,17 +623,32 @@ mod tests {
             Shape::Image { .. }
         ));
         assert!(matches!(
-            shape("Draw.image(1.0, 2.0, hero, 3.0, Color(0, 0, 0, 255))"),
-            Shape::Other(_)
+            shape("Draw.image(1.0, 2.0, HERO.turn_cw, 3.0, Color(0, 0, 0, 255))"),
+            Shape::Image { .. }
         ));
         assert!(matches!(
-            shape("Draw.image(1.0, 2.0, HERO.flip_y.flip_x, 3.0, Color(0, 0, 0, 255))"),
-            Shape::Other(_)
+            shape("Draw.image(1.0, 2.0, HERO.turn_ccw, 3.0, Color(0, 0, 0, 255))"),
+            Shape::Image { .. }
         ));
         assert!(matches!(
-            shape("Draw.image(1.0, 2.0, MOTH[], 3.0, Color(0, 0, 0, 255))"),
-            Shape::Other(_)
+            shape("Draw.image(1.0, 2.0, HERO.flip_x.turn_cw, 3.0, Color(0, 0, 0, 255))"),
+            Shape::Image { .. }
         ));
+        assert!(matches!(
+            shape("Draw.image(1.0, 2.0, MOTH[2].flip_x.turn_ccw, 3.0, Color(0, 0, 0, 255))"),
+            Shape::Image { .. }
+        ));
+        for bad in [
+            "Draw.image(1.0, 2.0, hero, 3.0, Color(0, 0, 0, 255))",
+            "Draw.image(1.0, 2.0, HERO.flip_y.flip_x, 3.0, Color(0, 0, 0, 255))",
+            "Draw.image(1.0, 2.0, HERO.flip_y.turn_cw, 3.0, Color(0, 0, 0, 255))",
+            "Draw.image(1.0, 2.0, HERO.flip_x.flip_y.turn_cw, 3.0, Color(0, 0, 0, 255))",
+            "Draw.image(1.0, 2.0, HERO.turn_cw.flip_x, 3.0, Color(0, 0, 0, 255))",
+            "Draw.image(1.0, 2.0, HERO.turn_180, 3.0, Color(0, 0, 0, 255))",
+            "Draw.image(1.0, 2.0, MOTH[], 3.0, Color(0, 0, 0, 255))",
+        ] {
+            assert!(matches!(shape(bad), Shape::Other(_)), "{bad}");
+        }
         assert!(swapped(
             Some("Draw.image(52.5, 40.0, MOTH[2].flip_x, 2.0, Color(255, 255, 255, 255))"),
             Some("Draw.image(40.0, 52.5, MOTH[2].flip_x, 2.0, Color(255, 255, 255, 255))"),
@@ -606,6 +656,70 @@ mod tests {
         assert!(!swapped(
             Some("Draw.image(52.5, 40.0, MOTH[3].flip_x, 2.0, Color(255, 255, 255, 255))"),
             Some("Draw.image(40.0, 52.5, MOTH[2].flip_x, 2.0, Color(255, 255, 255, 255))"),
+        ));
+    }
+
+    #[test]
+    fn parses_rotated_rect_and_image() {
+        let rotated_rect =
+            shape("Draw.rect(120.0, 80.0, 8.0, 3.0, Color(24, 24, 30, 140), angle: 0.5)");
+        assert_eq!(
+            rotated_rect,
+            Shape::Draw {
+                kind: "rect".to_string(),
+                numbers: [120.0f32, 80.0, 8.0, 3.0]
+                    .iter()
+                    .map(|x| x.to_bits())
+                    .collect(),
+                color: [24, 24, 30, 140],
+                angle: Some(0.5f32.to_bits()),
+            }
+        );
+        let upright_rect = shape("Draw.rect(120.0, 80.0, 8.0, 3.0, Color(24, 24, 30, 140))");
+        let zero_angle_rect =
+            shape("Draw.rect(120.0, 80.0, 8.0, 3.0, Color(24, 24, 30, 140), angle: 0.0)");
+        assert_ne!(upright_rect, zero_angle_rect);
+
+        let rotated_img = shape(
+            "Draw.image(40.0, 52.5, CAR.flip_x.turn_cw, 2.0, Color(255, 255, 255, 255), angle: -0.25)",
+        );
+        assert_eq!(
+            rotated_img,
+            Shape::Image {
+                image: "CAR.flip_x.turn_cw".to_string(),
+                numbers: [40.0f32, 52.5, 2.0].iter().map(|x| x.to_bits()).collect(),
+                color: [255, 255, 255, 255],
+                angle: Some((-0.25f32).to_bits()),
+            }
+        );
+        assert_ne!(
+            shape("Draw.image(40.0, 52.5, CAR, 2.0, Color(255, 255, 255, 255))"),
+            shape("Draw.image(40.0, 52.5, CAR, 2.0, Color(255, 255, 255, 255), angle: 0.0)")
+        );
+        assert!(matches!(
+            shape("Draw.circle(1.0, 2.0, 3.0, Color(0, 0, 0, 255), angle: 0.5)"),
+            Shape::Other(_)
+        ));
+        assert!(matches!(
+            shape("Draw.rect(1.0, 2.0, 3.0, 4.0, Color(0, 0, 0, 255), angle: bad)"),
+            Shape::Other(_)
+        ));
+
+        assert!(swapped(
+            Some("Draw.rect(80.0, 120.0, 8.0, 3.0, Color(24, 24, 30, 140), angle: 0.5)"),
+            Some("Draw.rect(120.0, 80.0, 8.0, 3.0, Color(24, 24, 30, 140), angle: 0.5)"),
+        ));
+        assert!(!swapped(
+            Some("Draw.rect(80.0, 120.0, 8.0, 3.0, Color(24, 24, 30, 140), angle: 0.5)"),
+            Some("Draw.rect(120.0, 80.0, 8.0, 3.0, Color(24, 24, 30, 140))"),
+        ));
+        assert!(by_center(
+            Some("Draw.rect(124.0, 81.5, 8.0, 3.0, Color(24, 24, 30, 140), angle: 0.5)"),
+            Some("Draw.rect(120.0, 80.0, 8.0, 3.0, Color(24, 24, 30, 140), angle: 0.5)"),
+        ));
+        assert!(!by_center(
+            Some("Draw.rect(124.0, 81.5, 8.0, 3.0, Color(24, 24, 30, 140), angle: 0.5)"),
+            Some("Draw.rect(120.0, 80.0, 8.0, 3.0, Color(24, 24, 30, 140))"),
         ));
     }
 }

@@ -1,0 +1,111 @@
+error: named options come after the positional arguments
+ --> tests/fail/draw_angle_form.12am:9:29
+  |
+9 |   Draw.image(0, 0, HERO, 2, angle: 0.5, WHITE)
+  |                             ^^^^^ write `Draw.image(x, y, image, scale, color, angle: a)`
+
+error: named options come after the positional arguments
+  --> tests/fail/draw_angle_form.12am:10:13
+   |
+10 |   Draw.rect(x: 0, 0, 8, 4, WHITE)
+   |             ^ write `Draw.rect(x, y, width, height, color, angle: a)`
+
+error: `angle` was already given
+  --> tests/fail/draw_angle_form.12am:11:48
+   |
+11 |   Draw.image(0, 0, HERO, 2, WHITE, angle: 0.5, angle: 1.0)
+   |                                                ^^^^^
+note: first given here
+  --> tests/fail/draw_angle_form.12am:11:36
+   |
+11 |   Draw.image(0, 0, HERO, 2, WHITE, angle: 0.5, angle: 1.0)
+   |                                    -----
+
+error: `angle` was already given
+  --> tests/fail/draw_angle_form.12am:12:44
+   |
+12 |   Draw.rect(0, 0, 8, 4, WHITE, angle: 0.5, angle: 1.0)
+   |                                            ^^^^^
+note: first given here
+  --> tests/fail/draw_angle_form.12am:12:32
+   |
+12 |   Draw.rect(0, 0, 8, 4, WHITE, angle: 0.5, angle: 1.0)
+   |                                -----
+
+error: `Draw.image` has no option `rotation`
+  --> tests/fail/draw_angle_form.12am:13:36
+   |
+13 |   Draw.image(0, 0, HERO, 2, WHITE, rotation: 0.5)
+   |                                    ^^^^^^^^ use `angle:` (in radians, clockwise)
+
+error: `Draw.rect` has no option `radians`
+  --> tests/fail/draw_angle_form.12am:14:32
+   |
+14 |   Draw.rect(0, 0, 8, 4, WHITE, radians: 0.5)
+   |                                ^^^^^^^ use `angle:` (in radians, clockwise)
+
+error: `Draw.image` has no option `degrees`
+  --> tests/fail/draw_angle_form.12am:15:36
+   |
+15 |   Draw.image(0, 0, HERO, 2, WHITE, degrees: 90)
+   |                                    ^^^^^^^ use `angle:` in radians: `deg * Math::PI / 180.0`
+
+error: `Draw.rect` has no option `deg`
+  --> tests/fail/draw_angle_form.12am:16:32
+   |
+16 |   Draw.rect(0, 0, 8, 4, WHITE, deg: 45)
+   |                                ^^^ use `angle:` in radians: `deg * Math::PI / 180.0`
+
+error: `Draw.image` rotates around its center
+  --> tests/fail/draw_angle_form.12am:17:36
+   |
+17 |   Draw.image(0, 0, HERO, 2, WHITE, pivot: 0)
+   |                                    ^^^^^ offset `x` and `y` with `Math.cos` and `Math.sin` to rotate around another point
+
+error: `Draw.rect` rotates around its center
+  --> tests/fail/draw_angle_form.12am:18:32
+   |
+18 |   Draw.rect(0, 0, 8, 4, WHITE, origin: 0)
+   |                                ^^^^^^ offset `x` and `y` with `Math.cos` and `Math.sin` to rotate around another point
+
+error: `Draw.image` has no option `flip_x`
+  --> tests/fail/draw_angle_form.12am:19:36
+   |
+19 |   Draw.image(0, 0, HERO, 2, WHITE, flip_x: true)
+   |                                    ^^^^^^ mirror the image value instead: `image.flip_x`
+
+error: `Draw.rect` has no option `flip_x`
+  --> tests/fail/draw_angle_form.12am:20:32
+   |
+20 |   Draw.rect(0, 0, 8, 4, WHITE, flip_x: true)
+   |                                ^^^^^^ only `angle:` is given by name: `Draw.rect(x, y, width, height, color, angle: a)`
+
+error: `Draw.image` has no option `foo`
+  --> tests/fail/draw_angle_form.12am:21:36
+   |
+21 |   Draw.image(0, 0, HERO, 2, WHITE, foo: 1)
+   |                                    ^^^ only `angle:` is given by name: `Draw.image(x, y, image, scale, color, angle: a)`
+
+error: `Draw.image` takes 5 arguments before `angle:`, but 4 were given
+  --> tests/fail/draw_angle_form.12am:22:3
+   |
+22 |   Draw.image(0, 0, HERO, WHITE, angle: 0.5)
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Draw.image(x, y, image, scale, color, angle: a)`
+
+error: `Draw.rect` takes its angle by name
+  --> tests/fail/draw_angle_form.12am:23:3
+   |
+23 |   Draw.rect(0, 0, 8, 4, WHITE, 0.5)
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ write `Draw.rect(x, y, width, height, color, angle: a)`
+
+error: `Draw.rect` takes its angle by name
+  --> tests/fail/draw_angle_form.12am:24:3
+   |
+24 |   Draw.rect(0, 0, 8, 4, 0.5, WHITE)
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ write `Draw.rect(x, y, width, height, color, angle: a)`
+
+error: expected `Float`, found `String`
+  --> tests/fail/draw_angle_form.12am:25:43
+   |
+25 |   Draw.image(0, 0, HERO, 2, WHITE, angle: "nope")
+   |                                           ^^^^^^

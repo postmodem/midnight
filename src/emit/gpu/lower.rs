@@ -988,11 +988,18 @@ impl<'l, 'a> BodyCx<'l, 'a> {
                 );
                 let exprs: Vec<&'a TExpr> = args.iter().collect();
                 let mut values = self.operands(&exprs);
+                let angle = (matches!(shape, Shape::Image | Shape::Rect) && values.len() == 6)
+                    .then(|| values.pop().expect("a rotated draw has an angle"));
                 let mut color = values.pop().expect("a draw has a color");
                 if !color.e.is_path() {
                     color = self.temp(color);
                 }
-                let words = if *shape == Shape::Image {
+                let kind = match (shape, angle.is_some()) {
+                    (Shape::Image, true) => 8,
+                    (Shape::Rect, true) => 9,
+                    _ => shape.kind(),
+                };
+                let mut words = if *shape == Shape::Image {
                     let scale = values.pop().expect("Draw.image has scale");
                     let mut image = values.pop().expect("Draw.image has image");
                     if !image.e.is_path() {
@@ -1013,6 +1020,9 @@ impl<'l, 'a> BodyCx<'l, 'a> {
                         .map(|value| DrawWord::F32(value.e))
                         .collect()
                 };
+                if let Some(angle) = angle {
+                    words.push(DrawWord::F32(angle.e));
+                }
                 let block = self
                     .block
                     .as_mut()
@@ -1021,7 +1031,7 @@ impl<'l, 'a> BodyCx<'l, 'a> {
                 block.draws += 1;
                 self.out.push(Stmt::Draw {
                     slot,
-                    kind: shape.kind(),
+                    kind,
                     words,
                     color: color.e,
                 });
@@ -1705,12 +1715,12 @@ impl<'l, 'a> BodyCx<'l, 'a> {
                 };
                 self.temp(value)
             }
-            Builtin::ImageFlipX | Builtin::ImageFlipY => {
+            Builtin::ImageFlipX | Builtin::ImageFlipY | Builtin::ImageTurn180 => {
                 let img = self.once(values.remove(0));
-                let bit = if op == Builtin::ImageFlipX {
-                    1u32 << 16
-                } else {
-                    1u32 << 17
+                let mask = match op {
+                    Builtin::ImageFlipX => 1u32 << 16,
+                    Builtin::ImageFlipY => 1u32 << 17,
+                    _ => (1u32 << 16) | (1u32 << 17),
                 };
                 let head = field(img.e.clone(), "head");
                 let frame = field(img.e, "frame");
@@ -1722,10 +1732,53 @@ impl<'l, 'a> BodyCx<'l, 'a> {
                 let flipped = choose(
                     empty,
                     Expr::U32(0),
-                    binary(BinOp::BitXor, head, Expr::Hex(bit)),
+                    binary(BinOp::BitXor, head, Expr::Hex(mask)),
                 );
                 self.temp(Val {
                     e: Expr::Construct(Ty::Image, vec![flipped, frame]),
+                    ty,
+                    fixed,
+                })
+            }
+            Builtin::ImageTurnCw | Builtin::ImageTurnCcw => {
+                let img = self.once(values.remove(0));
+                let head = field(img.e.clone(), "head");
+                let frame = field(img.e, "frame");
+                let id = binary(BinOp::BitAnd, head.clone(), Expr::Hex(0xffff));
+                let empty = compare(BinOp::Eq, id.clone(), Expr::U32(0));
+                let fx = binary(
+                    BinOp::BitAnd,
+                    binary(BinOp::Shr, head.clone(), Expr::U32(16)),
+                    Expr::U32(1),
+                );
+                let fy = binary(
+                    BinOp::BitAnd,
+                    binary(BinOp::Shr, head.clone(), Expr::U32(17)),
+                    Expr::U32(1),
+                );
+                let sw = binary(
+                    BinOp::BitAnd,
+                    binary(BinOp::Shr, head, Expr::U32(18)),
+                    Expr::U32(1),
+                );
+                let (nfx, nfy) = if op == Builtin::ImageTurnCw {
+                    (binary(BinOp::BitXor, fy, Expr::U32(1)), fx)
+                } else {
+                    (fy, binary(BinOp::BitXor, fx, Expr::U32(1)))
+                };
+                let nsw = binary(BinOp::BitXor, sw, Expr::U32(1));
+                let no = binary(
+                    BinOp::BitOr,
+                    binary(BinOp::BitOr, nfx, binary(BinOp::Shl, nfy, Expr::U32(1))),
+                    binary(BinOp::Shl, nsw, Expr::U32(2)),
+                );
+                let turned = choose(
+                    empty,
+                    Expr::U32(0),
+                    binary(BinOp::BitOr, id, binary(BinOp::Shl, no, Expr::U32(16))),
+                );
+                self.temp(Val {
+                    e: Expr::Construct(Ty::Image, vec![turned, frame]),
                     ty,
                     fixed,
                 })

@@ -1,0 +1,23 @@
+const_dims 2x4 2x4 4x2 4x2
+id1 true true
+id2 true true
+id3 true true
+noncomm true true
+flip_y_turns true true
+empty true true true
+rt_dims 4x2 2x4 4x2
+sheet_rt 2x2 WALK[2].turn_cw
+o0 RECT
+o1 RECT.flip_x
+o2 RECT.flip_y
+o3 RECT.flip_x.flip_y
+o5 RECT.turn_cw
+o6 RECT.turn_ccw
+o7 RECT.flip_x.turn_cw == RECT.flip_x.turn_cw
+o4 RECT.flip_x.turn_ccw == RECT.flip_x.turn_ccw
+gpu 0 RECT.turn_cw 2x4 rt=2x4
+gpu 1 RECT.turn_ccw 2x4 rt=2x4
+gpu 2 RECT.flip_x.flip_y 4x2 rt=4x2
+gpu 3 RECT.flip_x.turn_cw 2x4 rt=2x4
+gpu 4 RECT.flip_x.turn_ccw 2x4 rt=2x4
+gpu 5 Image() 0x0 rt=0x0

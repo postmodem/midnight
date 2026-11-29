@@ -969,12 +969,14 @@ impl<'a> FnCx<'a, '_> {
     /// draw of text or an image hands its arguments to the runtime.
     fn draw(&mut self, shape: Shape, args: &'a [Expr]) {
         let exprs: Vec<&'a Expr> = args.iter().collect();
-        let values = self.operands(&exprs, Want::Peek);
-        let (color_value, nums) = values.split_last().expect("a draw has a color");
-        let color = args.last().expect("a draw has a color");
-        let color_name = self.declare(&color.ty, &color_value.c);
+        let mut values = self.operands(&exprs, Want::Peek);
+        let angle = (matches!(shape, Shape::Image | Shape::Rect) && values.len() == 6)
+            .then(|| values.pop().expect("a rotated draw has an angle"));
+        let color_value = values.pop().expect("a draw has a color");
+        let color_arg = &args[values.len()];
+        let color_name = self.declare(&color_arg.ty, &color_value.c);
         if shape == Shape::Text {
-            let [x, y, text, size] = nums else {
+            let [x, y, text, size] = values.as_slice() else {
                 unreachable!("a draw of text has five arguments")
             };
             let color = self.tmp();
@@ -987,22 +989,44 @@ impl<'a> FnCx<'a, '_> {
             return;
         }
         if shape == Shape::Image {
-            let [x, y, image, scale] = nums else {
-                unreachable!("a draw of an image has five arguments")
+            let [x, y, image, scale] = values.as_slice() else {
+                unreachable!("a draw of an image has five positional arguments")
+            };
+            let color = self.tmp();
+            self.line(&format!("MnColor {color};"));
+            self.line(&format!("memcpy(&{color}, &{color_name}, sizeof {color});"));
+            if let Some(angle) = angle {
+                self.line(&format!(
+                    "mn_draw_image_angle((float)({}), (float)({}), {}, (float)({}), {color}, (float)({}));",
+                    x.c, y.c, image.c, scale.c, angle.c
+                ));
+            } else {
+                self.line(&format!(
+                    "mn_draw_image((float)({}), (float)({}), {}, (float)({}), {color});",
+                    x.c, y.c, image.c, scale.c
+                ));
+            }
+            return;
+        }
+        if shape == Shape::Rect
+            && let Some(angle) = angle
+        {
+            let [x, y, w, h] = values.as_slice() else {
+                unreachable!("a draw of a rectangle has five positional arguments")
             };
             let color = self.tmp();
             self.line(&format!("MnColor {color};"));
             self.line(&format!("memcpy(&{color}, &{color_name}, sizeof {color});"));
             self.line(&format!(
-                "mn_draw_image((float)({}), (float)({}), {}, (float)({}), {color});",
-                x.c, y.c, image.c, scale.c
+                "mn_draw_rect_angle((float)({}), (float)({}), (float)({}), (float)({}), {color}, (float)({}));",
+                x.c, y.c, w.c, h.c, angle.c
             ));
             return;
         }
         let record = self.tmp();
         self.line(&format!("MnDraw *const {record} = mn_draw();"));
         self.line(&format!("{record}->kind = {};", draw_kind(shape)));
-        for (index, num) in nums.iter().enumerate() {
+        for (index, num) in values.iter().enumerate() {
             self.line(&format!("{record}->n[{index}] = (float)({});", num.c));
         }
         self.line(&format!(

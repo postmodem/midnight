@@ -1,14 +1,14 @@
-error: `Draw.image` takes no arguments by name
+error: named options come after the positional arguments
   --> tests/fail/draw_image_form.12am:10:14
    |
 10 |   Draw.image(x: 8, 8, HERO, 2, WHITE)
-   |              ^ its arguments go by position: `Draw.image(x, y, image, scale, color)`
+   |              ^ write `Draw.image(x, y, image, scale, color, angle: a)`
 
-error: `Draw.image` takes no arguments by name
+error: named options come after the positional arguments
   --> tests/fail/draw_image_form.12am:11:14
    |
 11 |   Draw.image(image: HERO, 8, 8, 2, WHITE)
-   |              ^^^^^ its arguments go by position: `Draw.image(x, y, image, scale, color)`
+   |              ^^^^^ write `Draw.image(x, y, image, scale, color, angle: a)`
 
 error: `Draw.image` takes its color last
   --> tests/fail/draw_image_form.12am:12:14
@@ -70,11 +70,11 @@ error: `Draw.image` takes 5 arguments, but 4 were given
 21 |   Draw.image(8, 8, HERO, WHITE)
    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Draw.image(x, y, image, scale, color)`
 
-error: `Draw.image` takes 5 arguments, but 6 were given
+error: `Draw.image` takes its angle by name
   --> tests/fail/draw_image_form.12am:22:3
    |
 22 |   Draw.image(8, 8, HERO, 2, WHITE, 1)
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Draw.image(x, y, image, scale, color)`
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ write `Draw.image(x, y, image, scale, color, angle: a)`
 
 error: `Draw.image` takes 5 arguments, but 7 were given
   --> tests/fail/draw_image_form.12am:23:3

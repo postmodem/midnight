@@ -1,0 +1,3 @@
+tests/run/draw_angle.12am:39: 4 rows in 4 pieces on 4 threads
+tests/run/draw_angle.12am:46: 2 rows in 2 pieces on 2 threads
+tests/run/draw_angle.12am:53: 2 rows in 2 pieces on 2 threads

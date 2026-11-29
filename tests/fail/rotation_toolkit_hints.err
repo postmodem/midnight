@@ -1,0 +1,47 @@
+error: `Draw` has no `image_rotated`
+ --> tests/fail/rotation_toolkit_hints.12am:9:8
+  |
+9 |   Draw.image_rotated(0, 0, HERO, 2, WHITE, 0.5)
+  |        ^^^^^^^^^^^^^ write `Draw.image(x, y, image, scale, color, angle: a)`
+
+error: `Draw` has no `rect_rotated`
+  --> tests/fail/rotation_toolkit_hints.12am:10:8
+   |
+10 |   Draw.rect_rotated(0, 0, 8, 4, WHITE, 0.5)
+   |        ^^^^^^^^^^^^ write `Draw.rect(x, y, width, height, color, angle: a)`
+
+error: unknown function `Math.radians`
+  --> tests/fail/rotation_toolkit_hints.12am:11:12
+   |
+11 |   a = Math.radians(90.0)
+   |            ^^^^^^^ angles are in radians: multiply degrees by `Math::PI / 180.0`
+
+error: unknown function `Math.degrees`
+  --> tests/fail/rotation_toolkit_hints.12am:12:12
+   |
+12 |   b = Math.degrees(1.0)
+   |            ^^^^^^^ angles are in radians: multiply by `180.0 / Math::PI`
+
+error: unknown function `deg_to_rad`
+  --> tests/fail/rotation_toolkit_hints.12am:13:7
+   |
+13 |   c = deg_to_rad(90.0)
+   |       ^^^^^^^^^^ angles are in radians: multiply degrees by `Math::PI / 180.0`
+
+error: unknown function `radians`
+  --> tests/fail/rotation_toolkit_hints.12am:14:7
+   |
+14 |   d = radians(90.0)
+   |       ^^^^^^^ angles are in radians: multiply degrees by `Math::PI / 180.0`
+
+error: unknown function `rad_to_deg`
+  --> tests/fail/rotation_toolkit_hints.12am:15:7
+   |
+15 |   e = rad_to_deg(1.0)
+   |       ^^^^^^^^^^ angles are in radians: multiply by `180.0 / Math::PI`
+
+error: unknown function `degrees`
+  --> tests/fail/rotation_toolkit_hints.12am:16:7
+   |
+16 |   f = degrees(1.0)
+   |       ^^^^^^^ angles are in radians: multiply by `180.0 / Math::PI`

@@ -1,0 +1,95 @@
+error: unknown method `rotate_90` for `Image`
+ --> tests/fail/image_turn_aliases.12am:8:12
+  |
+8 |   a = HERO.rotate_90
+  |            ^^^^^^^^^ turn 90 degrees clockwise with `.turn_cw`
+
+error: unknown method `rot90` for `Image`
+ --> tests/fail/image_turn_aliases.12am:9:12
+  |
+9 |   b = HERO.rot90
+  |            ^^^^^ turn 90 degrees clockwise with `.turn_cw`
+
+error: unknown method `turn_right` for `Image`
+  --> tests/fail/image_turn_aliases.12am:10:12
+   |
+10 |   c = HERO.turn_right
+   |            ^^^^^^^^^^ turn 90 degrees clockwise with `.turn_cw`
+
+error: unknown method `rotate_270` for `Image`
+  --> tests/fail/image_turn_aliases.12am:11:12
+   |
+11 |   d = HERO.rotate_270
+   |            ^^^^^^^^^^ turn 90 degrees counter-clockwise with `.turn_ccw`
+
+error: unknown method `turn_left` for `Image`
+  --> tests/fail/image_turn_aliases.12am:12:12
+   |
+12 |   e = HERO.turn_left
+   |            ^^^^^^^^^ turn 90 degrees counter-clockwise with `.turn_ccw`
+
+error: unknown method `rotate_180` for `Image`
+  --> tests/fail/image_turn_aliases.12am:13:12
+   |
+13 |   f = HERO.rotate_180
+   |            ^^^^^^^^^^ turn 180 degrees with `.turn_180`
+
+error: unknown method `rotate` for `Image`
+  --> tests/fail/image_turn_aliases.12am:14:12
+   |
+14 |   g = HERO.rotate(1.0)
+   |            ^^^^^^ use `.turn_cw`, `.turn_ccw` or `.turn_180` for quarter turns, or `angle:` on `Draw.image`
+
+error: unknown method `rotate` for `Image`
+  --> tests/fail/image_turn_aliases.12am:15:12
+   |
+15 |   h = HERO.rotate
+   |            ^^^^^^ use `.turn_cw`, `.turn_ccw` or `.turn_180` for quarter turns, or `angle:` on `Draw.image`
+
+error: unknown method `rotated` for `Image`
+  --> tests/fail/image_turn_aliases.12am:16:12
+   |
+16 |   i = HERO.rotated(1.0)
+   |            ^^^^^^^ use `.turn_cw`, `.turn_ccw` or `.turn_180` for quarter turns, or `angle:` on `Draw.image`
+
+error: unknown method `turn` for `Image`
+  --> tests/fail/image_turn_aliases.12am:17:12
+   |
+17 |   j = HERO.turn(1)
+   |            ^^^^ use `.turn_cw`, `.turn_ccw` or `.turn_180` for quarter turns, or `angle:` on `Draw.image`
+
+error: unknown method `transpose` for `Image`
+  --> tests/fail/image_turn_aliases.12am:18:12
+   |
+18 |   k = HERO.transpose
+   |            ^^^^^^^^^ combine `.flip_x` with `.turn_cw` or `.turn_ccw`
+
+error: unknown method `flip_diag` for `Image`
+  --> tests/fail/image_turn_aliases.12am:19:12
+   |
+19 |   l = HERO.flip_diag
+   |            ^^^^^^^^^ combine `.flip_x` with `.turn_cw` or `.turn_ccw`
+
+error: unknown method `flip_diagonal` for `Image`
+  --> tests/fail/image_turn_aliases.12am:20:12
+   |
+20 |   m = HERO.flip_diagonal
+   |            ^^^^^^^^^^^^^ combine `.flip_x` with `.turn_cw` or `.turn_ccw`
+
+error: a sheet has `frames`, `columns` and `rows`
+  --> tests/fail/image_turn_aliases.12am:21:12
+   |
+21 |   n = WALK.turn_cw
+   |            ^^^^^^^ pick a frame first: `WALK[i].turn_cw`
+
+error: a sheet has `frames`, `columns` and `rows`
+  --> tests/fail/image_turn_aliases.12am:22:12
+   |
+22 |   o = WALK.turn_ccw
+   |            ^^^^^^^^ pick a frame first: `WALK[i].turn_ccw`
+
+error: a sheet has `frames`, `columns` and `rows`
+  --> tests/fail/image_turn_aliases.12am:23:12
+   |
+23 |   p = WALK.turn_180
+   |            ^^^^^^^^ pick a frame first: `WALK[i].turn_180`

@@ -1,0 +1,30 @@
+# json: run
+# Quarter-turned images and rotated draws in JSON (`format` 2).
+
+WHITE = Color(255, 255, 255)
+RED = Color(220, 40, 40)
+TILE = Image(2, 1, [RED, WHITE], ["01"])
+WALK = Sheet("art/walk.png", 2, 2)
+
+component Item
+  pic: Image = Image()
+end
+
+resource Showcase
+  cw: Image = TILE.turn_cw
+  ccw: Image = WALK[1].flip_x.turn_ccw
+end
+
+system show
+  Draw.rect(10, 20, 8, 3, RED, angle: 0.5)
+  Draw.rect(12, 22, 8, 3, RED, angle: 0.0)
+  Draw.image(4, 8, TILE.flip_x.turn_cw, 2, WHITE, angle: -0.25)
+  Draw.image(24, 8, WALK[2].turn_ccw, 2, WHITE)
+end
+
+spawn Item(TILE.turn_cw)
+spawn Item(TILE.flip_x.turn_cw)
+spawn Item(TILE.flip_x.turn_ccw)
+spawn Item(TILE.turn_180)
+Window.open("JsonRot", 64, 48)
+World.tick

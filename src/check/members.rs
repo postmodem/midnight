@@ -112,7 +112,9 @@ fn builtin_method_names(ty: &Type) -> &'static [&'static str] {
             "to_s",
         ],
         Type::Entity => &["has?", "add", "remove", "despawn", "alive?", "to_s"],
-        Type::Image => &["width", "height", "flip_x", "flip_y", "to_s"],
+        Type::Image => &[
+            "width", "height", "flip_x", "flip_y", "turn_cw", "turn_ccw", "turn_180", "to_s",
+        ],
         _ => &["to_s"],
     }
 }
@@ -739,13 +741,32 @@ impl Checker<'_> {
             return None;
         }
         let Some((_, wanted, op)) = MATH_FUNCTIONS.iter().find(|f| f.0 == function) else {
-            let candidates: Vec<String> = MATH_FUNCTIONS.iter().map(|f| f.0.to_string()).collect();
-            self.unknown(
-                format!("unknown function `Math.{function}`"),
-                name.span,
-                function,
-                &candidates,
-            );
+            match function {
+                "radians" | "rad" | "deg_to_rad" | "to_radians" => {
+                    self.err_label(
+                        format!("unknown function `Math.{function}`"),
+                        name.span,
+                        "angles are in radians: multiply degrees by `Math::PI / 180.0`",
+                    );
+                }
+                "degrees" | "deg" | "rad_to_deg" | "to_degrees" => {
+                    self.err_label(
+                        format!("unknown function `Math.{function}`"),
+                        name.span,
+                        "angles are in radians: multiply by `180.0 / Math::PI`",
+                    );
+                }
+                _ => {
+                    let candidates: Vec<String> =
+                        MATH_FUNCTIONS.iter().map(|f| f.0.to_string()).collect();
+                    self.unknown(
+                        format!("unknown function `Math.{function}`"),
+                        name.span,
+                        function,
+                        &candidates,
+                    );
+                }
+            }
             for arg in args {
                 self.probe(&arg.value);
             }
@@ -1388,6 +1409,17 @@ impl Checker<'_> {
                 }
                 None
             }
+            "turn_cw" | "turn_ccw" | "turn_180" => {
+                self.err_label(
+                    "a sheet has `frames`, `columns` and `rows`",
+                    name.span,
+                    format!("pick a frame first: `{owner}[i].{member}`"),
+                );
+                for arg in args {
+                    self.probe(&arg.value);
+                }
+                None
+            }
             _ => {
                 const CANDIDATES: [&str; 5] = ["frames", "columns", "rows", "first", "last"];
                 let label = match util::closest(member, CANDIDATES) {
@@ -1496,7 +1528,7 @@ impl Checker<'_> {
         let method = name.name.as_str();
         match method {
             "to_s" => self.builtin_method(recv, name, Some(args), span),
-            "flip_x" | "flip_y" => {
+            "flip_x" | "flip_y" | "turn_cw" | "turn_ccw" | "turn_180" => {
                 self.no_keywords(method, args);
                 if !self.arity(method, 0, args.len(), span) {
                     for arg in args {
@@ -1504,10 +1536,12 @@ impl Checker<'_> {
                     }
                     return None;
                 }
-                let op = if method == "flip_x" {
-                    Builtin::ImageFlipX
-                } else {
-                    Builtin::ImageFlipY
+                let op = match method {
+                    "flip_x" => Builtin::ImageFlipX,
+                    "flip_y" => Builtin::ImageFlipY,
+                    "turn_cw" => Builtin::ImageTurnCw,
+                    "turn_ccw" => Builtin::ImageTurnCcw,
+                    _ => Builtin::ImageTurn180,
                 };
                 Some(builtin(op, vec![recv], Type::Image, span))
             }
@@ -1567,6 +1601,63 @@ impl Checker<'_> {
                     format!("unknown method `{method}` for `Image`"),
                     name.span,
                     "`.flip_x` mirrors left to right and `.flip_y` top to bottom",
+                );
+                for arg in args {
+                    self.probe(&arg.value);
+                }
+                None
+            }
+            "rotate_90" | "rot90" | "rotate90" | "turn_90" | "turn90" | "turn_right"
+            | "rotate_cw" | "cw" | "rotated_cw" => {
+                self.err_label(
+                    format!("unknown method `{method}` for `Image`"),
+                    name.span,
+                    "turn 90 degrees clockwise with `.turn_cw`",
+                );
+                for arg in args {
+                    self.probe(&arg.value);
+                }
+                None
+            }
+            "rotate_270" | "rot270" | "rotate270" | "turn_270" | "turn270" | "turn_left"
+            | "rotate_ccw" | "ccw" | "rotated_ccw" => {
+                self.err_label(
+                    format!("unknown method `{method}` for `Image`"),
+                    name.span,
+                    "turn 90 degrees counter-clockwise with `.turn_ccw`",
+                );
+                for arg in args {
+                    self.probe(&arg.value);
+                }
+                None
+            }
+            "rotate_180" | "rot180" | "rotate180" | "turn180" => {
+                self.err_label(
+                    format!("unknown method `{method}` for `Image`"),
+                    name.span,
+                    "turn 180 degrees with `.turn_180`",
+                );
+                for arg in args {
+                    self.probe(&arg.value);
+                }
+                None
+            }
+            "rotate" | "rotated" | "turn" => {
+                self.err_label(
+                    format!("unknown method `{method}` for `Image`"),
+                    name.span,
+                    "use `.turn_cw`, `.turn_ccw` or `.turn_180` for quarter turns, or `angle:` on `Draw.image`",
+                );
+                for arg in args {
+                    self.probe(&arg.value);
+                }
+                None
+            }
+            "transpose" | "flip_d" | "flip_diag" | "flip_diagonal" => {
+                self.err_label(
+                    format!("unknown method `{method}` for `Image`"),
+                    name.span,
+                    "combine `.flip_x` with `.turn_cw` or `.turn_ccw`",
                 );
                 for arg in args {
                     self.probe(&arg.value);

@@ -1,0 +1,26 @@
+# expect: every `angle:` and named-option form diagnostic on `Draw.image` and `Draw.rect`
+# at: lines 9 to 25, named before positional, duplicate `angle:`, unknown named options, wrong positional count with `angle:`, 6 positional args on `Draw.rect`, and wrong type for `angle:`
+
+HERO = Image("art/ok.png")
+WHITE = Color(255, 255, 255)
+Window.open("Angles", 64, 48)
+
+system bad_draws
+  Draw.image(0, 0, HERO, 2, angle: 0.5, WHITE)
+  Draw.rect(x: 0, 0, 8, 4, WHITE)
+  Draw.image(0, 0, HERO, 2, WHITE, angle: 0.5, angle: 1.0)
+  Draw.rect(0, 0, 8, 4, WHITE, angle: 0.5, angle: 1.0)
+  Draw.image(0, 0, HERO, 2, WHITE, rotation: 0.5)
+  Draw.rect(0, 0, 8, 4, WHITE, radians: 0.5)
+  Draw.image(0, 0, HERO, 2, WHITE, degrees: 90)
+  Draw.rect(0, 0, 8, 4, WHITE, deg: 45)
+  Draw.image(0, 0, HERO, 2, WHITE, pivot: 0)
+  Draw.rect(0, 0, 8, 4, WHITE, origin: 0)
+  Draw.image(0, 0, HERO, 2, WHITE, flip_x: true)
+  Draw.rect(0, 0, 8, 4, WHITE, flip_x: true)
+  Draw.image(0, 0, HERO, 2, WHITE, foo: 1)
+  Draw.image(0, 0, HERO, WHITE, angle: 0.5)
+  Draw.rect(0, 0, 8, 4, WHITE, 0.5)
+  Draw.rect(0, 0, 8, 4, 0.5, WHITE)
+  Draw.image(0, 0, HERO, 2, WHITE, angle: "nope")
+end

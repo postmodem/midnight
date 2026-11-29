@@ -1,0 +1,103 @@
+# Rotated `Draw.image` and `Draw.rect`: ordinary code, functions, split loops,
+# plain and strict GPU systems, left-to-right evaluation order, and edge angles.
+
+WHITE = Color(255, 255, 255)
+RED = Color(220, 40, 40)
+BLUE = Color(40, 80, 220)
+CAR = Image(4, 2, [RED, BLUE], ["0001", "0111"])
+
+component Mover
+  id: Int32
+  x: Float32
+  y: Float32
+  angle: Float32
+end
+
+tag Strict
+
+def log_num(tag_name: String, v: Float) -> Float
+  puts "arg #{tag_name}"
+  v
+end
+
+def log_img(tag_name: String, v: Image) -> Image
+  puts "arg #{tag_name}"
+  v
+end
+
+def log_col(tag_name: String, v: Color) -> Color
+  puts "arg #{tag_name}"
+  v
+end
+
+def draw_helper(x: Float, y: Float, a: Float)
+  Draw.rect(x, y, 8, 4, RED, angle: a)
+  Draw.image(x + 12, y, CAR.turn_cw, 2, WHITE, angle: a)
+end
+
+system split_draw
+  each Mover do |m|
+    Draw.rect(m.x, m.y, 6, 3, RED, angle: m.angle)
+    Draw.image(m.x + 10, m.y, CAR.flip_x.turn_cw, 2, WHITE, angle: m.angle)
+  end
+end
+
+gpu system plain_gpu_draw
+  each Mover, without: Strict do |m|
+    Draw.rect(m.x, m.y + 20, 4, 2, BLUE, angle: m.angle)
+    Draw.image(m.x, m.y + 30, CAR.turn_ccw, 2, WHITE, angle: m.angle)
+  end
+end
+
+strict gpu system strict_gpu_draw
+  each Mover, with: Strict do |m|
+    a = Math.atan2(m.y, m.x)
+    Draw.rect(m.x, m.y + 40, 5, 3, RED, angle: a)
+    Draw.image(m.x, m.y + 50, CAR, 2, WHITE, angle: a)
+  end
+end
+
+system edge_draws
+  draw_helper(4, 8, 0.5)
+  # Edge angles: Int coercion, +0.0, -0.0, subnormal, NaN, +-Infinity, negative, huge
+  Draw.rect(1, 2, 10, 6, RED, angle: 1)
+  Draw.rect(2, 3, 10, 6, RED, angle: 0.0)
+  Draw.rect(3, 4, 10, 6, RED, angle: -0.0)
+  Draw.rect(4, 5, 10, 6, RED, angle: 1.0e-40)
+  Draw.rect(5, 6, 10, 6, RED, angle: 0.0 / 0.0)
+  Draw.rect(6, 7, 10, 6, RED, angle: 1.0 / 0.0)
+  Draw.rect(7, 8, 10, 6, RED, angle: -1.0 / 0.0)
+  Draw.image(8, 9, CAR, 2, WHITE, angle: -0.25)
+  Draw.image(9, 10, CAR, 2, WHITE, angle: 1.0e20)
+  Draw.image(10, 11, CAR, 2, WHITE, angle: 7.729178921232104e28)
+
+  # Left-to-right evaluation order on both rotated statements
+  Draw.rect(
+    log_num("rx", 1.0),
+    log_num("ry", 2.0),
+    log_num("rw", 3.0),
+    log_num("rh", 4.0),
+    log_col("rc", WHITE),
+    angle: log_num("ra", 0.25)
+  )
+  Draw.image(
+    log_num("ix", 5.0),
+    log_num("iy", 6.0),
+    log_img("ii", CAR),
+    log_num("is", 2.0),
+    log_col("ic", WHITE),
+    angle: log_num("ia", -0.5)
+  )
+end
+
+# Rotated draw before Window.open is ignored without error
+Draw.rect(0, 0, 4, 4, RED, angle: 0.5)
+Draw.image(0, 0, CAR, 2, WHITE, angle: 0.5)
+
+spawn Mover(0, 4.0, 2.0, 0.25)
+spawn Mover(1, 8.0, 4.0, -0.5)
+spawn Mover(2, 12.0, 6.0, 1.0), Strict
+spawn Mover(3, 16.0, 8.0, -1.0), Strict
+
+Window.open("Angle", 128, 96)
+World.tick

@@ -198,7 +198,11 @@ pub fn fold(expr: &Expr, known: &[Option<Folded>]) -> Option<Folded> {
         ExprKind::Builtin { op, args }
             if matches!(
                 op,
-                crate::tir::Builtin::ImageFlipX | crate::tir::Builtin::ImageFlipY
+                crate::tir::Builtin::ImageFlipX
+                    | crate::tir::Builtin::ImageFlipY
+                    | crate::tir::Builtin::ImageTurnCw
+                    | crate::tir::Builtin::ImageTurnCcw
+                    | crate::tir::Builtin::ImageTurn180
             ) =>
         {
             let [inner] = args.as_slice() else {
@@ -210,12 +214,19 @@ pub fn fold(expr: &Expr, known: &[Option<Folded>]) -> Option<Folded> {
             if head & 0xffff == 0 {
                 return Some(Folded::Image(0, 0));
             }
-            let bit = if *op == crate::tir::Builtin::ImageFlipX {
-                1u32 << 16
-            } else {
-                1u32 << 17
+            let o = (head >> 16) & 7;
+            let fx = o & 1;
+            let fy = (o >> 1) & 1;
+            let sw = (o >> 2) & 1;
+            let no = match op {
+                crate::tir::Builtin::ImageFlipX => o ^ 1,
+                crate::tir::Builtin::ImageFlipY => o ^ 2,
+                crate::tir::Builtin::ImageTurn180 => o ^ 3,
+                crate::tir::Builtin::ImageTurnCw => (fy ^ 1) | (fx << 1) | ((sw ^ 1) << 2),
+                crate::tir::Builtin::ImageTurnCcw => fy | ((fx ^ 1) << 1) | ((sw ^ 1) << 2),
+                _ => unreachable!(),
             };
-            Some(Folded::Image(head ^ bit, frame))
+            Some(Folded::Image((head & 0xffff) | (no << 16), frame))
         }
         ExprKind::Read(Place {
             kind: PlaceKind::Const(id),
