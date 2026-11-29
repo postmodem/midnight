@@ -14,6 +14,9 @@ const GPU_H: &str = include_str!("../runtime/midnight_gpu.h");
 const GPU_C: &str = include_str!("../runtime/midnight_gpu.c");
 const WINDOW_STATE_C: &str = include_str!("../runtime/midnight_window_state.c");
 const PNG_C: &str = include_str!("../runtime/midnight_png.c");
+const RENDER_H: &str = include_str!("../runtime/midnight_render.h");
+const RENDER_C: &str = include_str!("../runtime/midnight_render.c");
+const RENDER_2D_C: &str = include_str!("../runtime/midnight_render_2d.c");
 const WINDOW_H: &str = include_str!("../runtime/midnight_window.h");
 const WINDOW_C: &str = include_str!("../runtime/midnight_window.c");
 const LOOPS_C: &str = include_str!("../runtime/midnight_loops.c");
@@ -115,7 +118,11 @@ impl Message {
             many => format!("{} are", many.join(" and ")),
         };
         if *window {
-            format!("{missing} not set; the window will run only headless, and capture nothing")
+            if variables.as_slice() == ["MIDNIGHT_WINDOW_FLAGS"] {
+                format!("{missing} not set; the window will run only headless")
+            } else {
+                format!("{missing} not set; the window will run only headless, and capture nothing")
+            }
         } else {
             format!("{missing} not set; GPU systems will run on the CPU")
         }
@@ -291,12 +298,12 @@ fn flags_variable(name: &str) -> Option<String> {
         .filter(|flags| !flags.trim().is_empty())
 }
 
-/// The flags that build and link `midnight_gpu.c` and, for a window,
-/// `midnight_window.c`. The device part is built for a GPU system when
-/// `MIDNIGHT_GPU_FLAGS` is set, and for a window when that and
-/// `MIDNIGHT_WINDOW_FLAGS` both are; the window part for a window when
-/// both are. Says on standard error what runs without them.
-fn part_flags(gpu: bool, window: bool, format: Format) -> (Option<String>, Option<String>) {
+/// The flags that build and link `midnight_gpu.c`, the offscreen renderer
+/// (`midnight_render*.c`), and `midnight_window.c`. The offscreen renderer is
+/// built for a window whenever `MIDNIGHT_GPU_FLAGS` is set; the shown window
+/// runtime is built when `MIDNIGHT_WINDOW_FLAGS` is also set. Says on standard
+/// error what runs without them.
+fn part_flags(gpu: bool, window: bool, format: Format) -> (Option<String>, bool, Option<String>) {
     let gpu_flags = flags_variable("MIDNIGHT_GPU_FLAGS");
     let window_flags = flags_variable("MIDNIGHT_WINDOW_FLAGS");
     if gpu && gpu_flags.is_none() {
@@ -322,9 +329,10 @@ fn part_flags(gpu: bool, window: bool, format: Format) -> (Option<String>, Optio
             eprint!("{}", message.render(format));
         }
     }
-    let frames = window && gpu_flags.is_some() && window_flags.is_some();
-    let device = (gpu || frames).then_some(gpu_flags).flatten();
-    (device, window_flags.filter(|_| frames))
+    let render = window && gpu_flags.is_some();
+    let show = render && window_flags.is_some();
+    let device = (gpu || render).then_some(gpu_flags).flatten();
+    (device, render, window_flags.filter(|_| show))
 }
 
 fn compile_in(
@@ -355,7 +363,7 @@ fn compile_in(
     write("midnight_internal.h", INTERNAL_H)?;
     write("midnight_rt.c", RUNTIME_C)?;
     write("midnight_drive.c", DRIVE_C)?;
-    let (gpu_flags, window_flags) = part_flags(gpu, window, format);
+    let (gpu_flags, render, window_flags) = part_flags(gpu, window, format);
     if gpu || window {
         write("midnight_gpu_host.c", GPU_HOST_C)?;
     }
@@ -366,10 +374,11 @@ fn compile_in(
     if window {
         write("midnight_window_state.c", WINDOW_STATE_C)?;
     }
-    if window_flags.is_some() {
+    if render {
         write("midnight_png.c", PNG_C)?;
-        write("midnight_window.h", WINDOW_H)?;
-        write("midnight_window.c", WINDOW_C)?;
+        write("midnight_render.h", RENDER_H)?;
+        write("midnight_render.c", RENDER_C)?;
+        write("midnight_render_2d.c", RENDER_2D_C)?;
         if text {
             write("midnight_font.h", &font_header(FONT))?;
         }
@@ -377,6 +386,10 @@ fn compile_in(
             let data: &[u8] = if bytes.is_empty() { &[0u8; 4] } else { bytes };
             write_bytes("midnight_images.bin", data)?;
         }
+    }
+    if window_flags.is_some() {
+        write("midnight_window.h", WINDOW_H)?;
+        write("midnight_window.c", WINDOW_C)?;
     }
     if threads {
         write("midnight_loops.c", LOOPS_C)?;
@@ -407,21 +420,25 @@ fn compile_in(
         command.arg("-DMN_GPU");
     }
     // The runtime keeps the window's state and reads MIDNIGHT_WINDOW and
-    // MIDNIGHT_GPU when the program has a window, and
-    // shows it and draws its frames when midnight_window.c is built with it.
+    // MIDNIGHT_GPU when the program has a window; renders frames offscreen
+    // when MIDNIGHT_GPU_FLAGS is set; and shows the window when
+    // MIDNIGHT_WINDOW_FLAGS is also set.
     if window {
         command.arg("-DMN_WINDOW");
     }
-    if window_flags.is_some() {
-        command.arg("-DMN_FRAMES");
-        // midnight_window.c draws text with the font of midnight_font.h.
+    if render {
+        command.arg("-DMN_RENDER");
+        // midnight_render_2d.c draws text with the font of midnight_font.h.
         if text {
             command.arg("-DMN_TEXT");
         }
-        // midnight_window.c reads declared images from midnight_images.bin.
+        // midnight_render_2d.c reads declared images from midnight_images.bin.
         if images.is_some() {
             command.arg("-DMN_IMAGES");
         }
+    }
+    if window_flags.is_some() {
+        command.arg("-DMN_WINDOW_SHOW");
     }
     // The runtime reads MIDNIGHT_THREADS and splits loops when the pool is
     // built with it.
@@ -443,8 +460,12 @@ fn compile_in(
     if window {
         command.arg(dir.join("midnight_window_state.c"));
     }
-    if window_flags.is_some() {
+    if render {
         command.arg(dir.join("midnight_png.c"));
+        command.arg(dir.join("midnight_render.c"));
+        command.arg(dir.join("midnight_render_2d.c"));
+    }
+    if window_flags.is_some() {
         command.arg(dir.join("midnight_window.c"));
     }
     if threads {

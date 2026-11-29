@@ -180,6 +180,7 @@
           "image_stats"
           "the_limit_of_texels"
           "session_capture"
+          "window_headless_capture_without_sdl"
         ];
 
       # The suite's ThreadSanitizer tests.

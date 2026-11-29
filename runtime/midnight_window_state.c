@@ -9,6 +9,7 @@
 #include "midnight_internal.h"
 
 #include <errno.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -100,8 +101,8 @@ static struct {
     DrawList frame;
     /* Which per-table GPU draw-record buffer (0 or 1) the current tick writes. */
     uint32_t slot;
-#ifdef MN_FRAMES
-    /* The last frame's spans as midnight_window.c is given them. */
+#ifdef MN_RENDER
+    /* The last frame's spans as midnight_render.c is given them. */
     MnSpan *view;
     size_t view_capacity;
 #endif
@@ -523,7 +524,7 @@ bool mn_button_released(uint32_t button) {
     return button < MN_MOUSE_BUTTON_COUNT && input.button_released[button];
 }
 
-#ifdef MN_FRAMES
+#ifdef MN_WINDOW_SHOW
 /* What the desktop says. A driven window takes its input from its
  * commands, and these drop what they are given. */
 
@@ -724,8 +725,8 @@ static bool drive_input(const char *text, char **words, int count) {
     return true;
 }
 
-#ifdef MN_FRAMES
-const char *mn_window_device(struct WGPUSurfaceImpl *surface) {
+#ifdef MN_RENDER
+const char *mn_render_device(struct WGPUSurfaceImpl *surface) {
     return mn_gpu_device_start_rt(surface);
 }
 #endif
@@ -755,8 +756,8 @@ static int64_t scaled_by(int64_t points, int64_t num, int64_t den) {
 }
 
 static void window_capture(const char *text, const char *file);
-#ifdef MN_FRAMES
-static void window_draw(void);
+#ifdef MN_WINDOW_SHOW
+static bool window_present(void);
 #endif
 
 /* A color as JSON: `[r,g,b,a]`. */
@@ -1109,8 +1110,8 @@ void mn_window_command(const char *text, char **words, int count) {
             mn_drive_fail("`render` takes nothing, or a number from 0 to 1");
         }
         mn_window_render(alpha);
-#ifdef MN_FRAMES
-        if (win.shown) window_draw();
+#ifdef MN_WINDOW_SHOW
+        if (win.shown) window_present();
 #endif
 #ifdef MN_GPU
         if (!win.shown) mn_gpu_device_submit();
@@ -1159,7 +1160,7 @@ static void window_frame(void) {
 /* Shows a window of win.width by win.height points titled `title` and
  * sets the sizes the desktop gave it; or returns why it can't be shown. */
 static const char *window_show(MnString title, const char **how) {
-#ifndef MN_FRAMES
+#ifndef MN_WINDOW_SHOW
     (void)title;
     (void)how;
     return "the program was built without the window flags";
@@ -1182,8 +1183,8 @@ static const char *window_show(MnString title, const char **how) {
 #endif
 }
 
-#ifdef MN_FRAMES
-/* The last frame, for midnight_window.c. */
+#ifdef MN_RENDER
+/* The last frame, for midnight_render.c and midnight_window.c. */
 static MnFrame frame_now(void) {
     const DrawList *list = &drawing.frame;
     if (list->span_count > drawing.view_capacity) {
@@ -1218,17 +1219,19 @@ static MnFrame frame_now(void) {
     frame.number = win.frame_number;
     return frame;
 }
+#endif
 
+#ifdef MN_WINDOW_SHOW
 /* Renders the last frame and shows it on the desktop. */
-static void window_draw(void) {
+static bool window_present(void) {
     MnFrame frame = frame_now();
-    mn_window_draw(&frame);
+    return mn_window_present(&frame);
 }
 #endif
 
 /* Takes a shown window off the desktop. */
 static void window_hide(void) {
-#ifdef MN_FRAMES
+#ifdef MN_WINDOW_SHOW
     if (win.shown) mn_window_close();
 #endif
     win.shown = false;
@@ -1291,8 +1294,8 @@ void mn_window_open(MnString title, int64_t width, int64_t height, MnLoc loc) {
     window->open = true;
     list_clear(&drawing.list);
     window_frame();
-#ifdef MN_FRAMES
-    if (win.shown) window_draw();
+#ifdef MN_WINDOW_SHOW
+    if (win.shown) window_present();
 #endif
     if (win.info && mn_json_lines) {
         /* `how` is `headless`, or the driver and the present mode. */
@@ -1316,52 +1319,189 @@ void mn_window_open(MnString title, int64_t width, int64_t height, MnLoc loc) {
     }
 }
 
-#ifdef MN_FRAMES
-/* Holds a tick of a shown window that is not driven until `Time.dt` after
- * the tick before it was due. A tick that begins late is due when it
- * begins; the first after Window.open begins at once. */
-static void window_pace(void) {
+#ifdef MN_WINDOW_SHOW
+static int64_t monotonic_ns(void) {
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
-    int64_t now_ns = (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
+    return (int64_t)now.tv_sec * INT64_C(1000000000) + now.tv_nsec;
+}
+
+static void sleep_until_ns(int64_t target_ns, int64_t now_ns) {
+    if (target_ns <= now_ns) return;
+    fflush(stdout);
+#if defined(__APPLE__)
+    int64_t wait_ns = target_ns - now_ns;
+    struct timespec pause = {(time_t)(wait_ns / INT64_C(1000000000)),
+                             (long)(wait_ns % INT64_C(1000000000))};
+    struct timespec rem = {0};
+    while (nanosleep(&pause, &rem) == -1 && errno == EINTR) {
+        pause = rem;
+    }
+#else
+    struct timespec due = {(time_t)(target_ns / INT64_C(1000000000)),
+                           (long)(target_ns % INT64_C(1000000000))};
+    while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &due, NULL) == EINTR) {
+    }
+#endif
+}
+
+static int64_t dt_ns_of(double dt) {
+    if (dt < 1e9) {
+        int64_t ns = (int64_t)(dt * 1e9);
+        return ns > 0 ? ns : 1;
+    }
+    return INT64_C(1000000000000000000);
+}
+
+/* Holds a manual tick of a shown window that is not driven until `Time.dt`
+ * after the tick before it was due. A tick that begins late is due when it
+ * begins; the first after Window.open begins at once. */
+static void window_pace(void) {
+    int64_t now_ns = monotonic_ns();
     double dt = mn_time.dt;
     if (!win.paced || !(dt > 0.0)) {
         win.paced = true;
         win.due = now_ns;
         return;
     }
-    win.due += dt < 1e9 ? (int64_t)(dt * 1e9) : INT64_C(1000000000000000000);
+    win.due += dt_ns_of(dt);
     if (win.due <= now_ns) {
         win.due = now_ns;
         return;
     }
-    fflush(stdout);
-#if defined(__APPLE__)
-    int64_t wait_ns = win.due - now_ns;
-    struct timespec pause = {(time_t)(wait_ns / 1000000000),
-                             (long)(wait_ns % 1000000000)};
-    struct timespec rem = {0};
-    while (nanosleep(&pause, &rem) == -1 && errno == EINTR) {
-        pause = rem;
+    sleep_until_ns(win.due, now_ns);
+}
+
+/* Integer-nanosecond fixed-timestep accumulator loop for shown, undriven
+ * `World.run`. Returns true when it ran the loop, or false to fall back to the
+ * unpaced loop (no window open, headless, or driven). */
+bool mn_window_run_shown(void (*step)(void)) {
+    if (!win.open || !win.shown || mn_drive_is_active()) return false;
+    int64_t last_ns = monotonic_ns();
+    int64_t next_present_ns = last_ns;
+    int64_t acc_ns = (mn_time.dt > 0.0) ? dt_ns_of(mn_time.dt) : 0;
+    bool presented = false;
+    while (!mn_world.stop_requested) {
+        double dt = mn_time.dt;
+        int64_t dt_ns = (dt > 0.0) ? dt_ns_of(dt) : 0;
+        int64_t now_ns = monotonic_ns();
+        if (mn_window_is_hidden()) {
+            if (dt_ns > 0 && acc_ns < dt_ns) {
+                int64_t wait_ns = dt_ns - acc_ns;
+                if (wait_ns > INT64_C(16666667)) wait_ns = INT64_C(16666667);
+                sleep_until_ns(now_ns + wait_ns, now_ns);
+                now_ns = monotonic_ns();
+            }
+            next_present_ns = now_ns;
+        } else if (!presented || !mn_window_present_is_fifo()) {
+            int64_t period_ns = mn_window_refresh_ns();
+            if (period_ns > 0) {
+                if (next_present_ns > now_ns) {
+                    sleep_until_ns(next_present_ns, now_ns);
+                    now_ns = monotonic_ns();
+                }
+                if (now_ns - next_present_ns >= period_ns) {
+                    next_present_ns = now_ns + period_ns;
+                } else {
+                    next_present_ns += period_ns;
+                }
+            }
+        } else {
+            next_present_ns = now_ns;
+        }
+
+        int64_t raw_ns = now_ns - last_ns;
+        if (raw_ns < 0) raw_ns = 0;
+        last_ns = now_ns;
+        if (dt_ns > 0) {
+            int64_t half_dt = dt_ns / 2;
+            int64_t frame_ns = raw_ns;
+            int64_t diff_full = raw_ns - dt_ns;
+            int64_t diff_half = raw_ns - half_dt;
+            if (diff_full >= -INT64_C(200000) && diff_full <= INT64_C(200000)) {
+                frame_ns = dt_ns;
+            } else if (diff_half >= -INT64_C(200000) &&
+                       diff_half <= INT64_C(200000)) {
+                frame_ns = half_dt;
+            }
+            int64_t max_frame_ns = INT64_C(250000000);
+            int64_t eight_dt = dt_ns > INT64_C(125000000000000000)
+                                   ? INT64_C(1000000000000000000)
+                                   : dt_ns * 8;
+            if (eight_dt > max_frame_ns) max_frame_ns = eight_dt;
+            if (frame_ns > max_frame_ns) frame_ns = max_frame_ns;
+            acc_ns += frame_ns;
+        }
+
+        MnWindowSizes sizes;
+        mn_window_poll(&sizes);
+        win.width = sizes.width;
+        win.height = sizes.height;
+        win.pixel_width = sizes.pixel_width;
+        win.pixel_height = sizes.pixel_height;
+        if (sizes.closed) {
+            win.closing = true;
+            if (dt_ns > 0 && acc_ns < dt_ns) acc_ns = dt_ns;
+        }
+
+        int ticks = 0;
+        if (dt_ns == 0) {
+            if (!mn_world.stop_requested) {
+                step();
+                ticks = 1;
+            }
+        } else {
+            while (acc_ns >= dt_ns && ticks < 8 && !mn_world.stop_requested) {
+                step();
+                acc_ns -= dt_ns;
+                ticks++;
+                dt = mn_time.dt;
+                if (!(dt > 0.0)) {
+                    dt_ns = 0;
+                    break;
+                }
+                dt_ns = dt_ns_of(dt);
+            }
+            if (ticks == 8 && dt_ns > 0 && acc_ns >= dt_ns) {
+                acc_ns = 0;
+            }
+        }
+
+        presented = false;
+        if (win.open && !mn_window_is_hidden() && !mn_world.stop_requested) {
+            const MnWindow *window = mn_window_program->window;
+            bool skip_static = ticks == 0 &&
+                               !mn_world.program->render_uses_alpha &&
+                               !win.frame_dirty;
+            bool skip_size = win.pixel_width == 0 || win.pixel_height == 0 ||
+                             win.pixel_width != window->pixel_width ||
+                             win.pixel_height != window->pixel_height;
+            if (!skip_static && !skip_size) {
+                double alpha = 1.0;
+                if (dt_ns > 0) {
+                    alpha = (double)acc_ns / (double)dt_ns;
+                    if (alpha < 0.0) alpha = 0.0;
+                    if (alpha >= 1.0) alpha = nextafter(1.0, 0.0);
+                }
+                mn_window_render(alpha);
+                presented = window_present();
+            }
+        }
     }
-#else
-    struct timespec due = {(time_t)(win.due / 1000000000), (long)(win.due % 1000000000)};
-    while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &due, NULL) == EINTR) {
-    }
-#endif
+    return true;
 }
 #endif
 
 /* What happens before the first system of a tick runs. */
-void mn_window_tick_begin(void) {
+void mn_window_tick_begin(bool poll_and_pace) {
     if (!win.open) {
         input.count = 0;
         input_assign();
         return;
     }
     if (mn_drive_is_done()) win.closing = true;
-#ifdef MN_FRAMES
-    if (win.shown) {
+#ifdef MN_WINDOW_SHOW
+    if (win.shown && poll_and_pace) {
         if (!mn_drive_is_active()) window_pace();
         MnWindowSizes sizes;
         mn_window_poll(&sizes);
@@ -1371,6 +1511,8 @@ void mn_window_tick_begin(void) {
         win.pixel_height = sizes.pixel_height;
         if (sizes.closed) win.closing = true;
     }
+#else
+    (void)poll_and_pace;
 #endif
     MnWindow *window = mn_window_program->window;
     if (window->width != win.width || window->height != win.height ||
@@ -1435,21 +1577,22 @@ void mn_window_render(double alpha) {
 void mn_window_tick_end(void) {
     if (!win.open) return;
     win.frame_dirty = true;
-#ifdef MN_FRAMES
+#ifdef MN_WINDOW_SHOW
     if (win.shown && mn_drive_is_active() &&
         (mn_drive_tick_is_last() || mn_world.stop_requested)) {
         mn_window_render(1.0);
-        window_draw();
+        window_present();
     }
 #endif
 }
 
 /* Presents a shown undriven window after a manual tick. */
 void mn_window_manual_present(void) {
-#ifdef MN_FRAMES
-    if (win.open && win.shown && !mn_drive_is_active()) {
+#ifdef MN_WINDOW_SHOW
+    if (win.open && win.shown && !mn_drive_is_active() &&
+        !mn_window_is_hidden()) {
         mn_window_render(1.0);
-        window_draw();
+        window_present();
     }
 #endif
 }
@@ -1459,15 +1602,15 @@ void mn_window_manual_present(void) {
  * pixels. */
 static void window_capture(const char *text, const char *file) {
     if (*file == '\0') mn_drive_fail("`capture` takes the name of a file");
-#ifndef MN_FRAMES
+#ifndef MN_RENDER
     (void)text;
-    mn_drive_fail("can't capture: the program was built without the window flags");
+    mn_drive_fail("can't capture: the program was built without the GPU flags");
 #else
     if (win.frame_dirty) mn_window_render(1.0);
     MnFrame frame = frame_now();
     size_t size = (size_t)frame.width * frame.height * 4;
     unsigned char *rgba = mn_drive_hold(mn_malloc(size));
-    const char *unable = mn_window_read(&frame, rgba);
+    const char *unable = mn_render_read(&frame, rgba);
     if (unable) mn_drive_fail("can't capture: %s", unable);
     MnPngOut png = {0};
     mn_png_make(&png, frame.width, frame.height, rgba);
@@ -1507,12 +1650,15 @@ void mn_window_finish_rt(void) {
     win.open = false;
     list_free(&drawing.list);
     list_free(&drawing.frame);
-#ifdef MN_FRAMES
+#ifdef MN_RENDER
     free(drawing.view);
 #endif
     memset(&drawing, 0, sizeof drawing);
     window_hide();
-#ifdef MN_FRAMES
+#ifdef MN_WINDOW_SHOW
     mn_window_finish();
+#endif
+#ifdef MN_RENDER
+    mn_render_finish();
 #endif
 }

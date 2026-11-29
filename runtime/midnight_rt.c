@@ -1143,15 +1143,17 @@ static void events_discard(uint32_t event, uint64_t until) {
 
 /* ---- Systems and ticks --------------------------------------------------- */
 
-static void sim_tick(void) {
+static void sim_tick(bool poll_and_pace) {
     MnWorld *w = &mn_world;
     const MnProgram *program = w->program;
 #ifdef MN_WINDOW
     mn_window_input_clear();
+#else
+    (void)poll_and_pace;
 #endif
     mn_drive_tick_begin();
 #ifdef MN_WINDOW
-    mn_window_tick_begin();
+    mn_window_tick_begin(poll_and_pace);
 #endif
 #if defined(MN_GPU_SYSTEMS) || defined(MN_WINDOW)
     mn_gpu_stats_line();
@@ -1177,6 +1179,10 @@ static void sim_tick(void) {
     mn_drive_tick_end();
 }
 
+#ifdef MN_WINDOW_SHOW
+static void sim_tick_decoupled(void) { sim_tick(false); }
+#endif
+
 void mn_tick(MnLoc loc) {
     if (mn_world.in_tick) {
         mn_panic(loc, "World.tick called while a tick is in progress");
@@ -1184,7 +1190,7 @@ void mn_tick(MnLoc loc) {
     if (mn_world.defer_depth != 0) {
         mn_panic(loc, "World.tick called inside an `every`");
     }
-    sim_tick();
+    sim_tick(true);
 #ifdef MN_WINDOW
     mn_window_manual_present();
 #endif
@@ -1198,11 +1204,11 @@ void mn_run(MnLoc loc) {
         mn_panic(loc, "World.run called inside an `every`");
     }
     mn_world.stop_requested = false;
-    do {
-        sim_tick();
-#ifdef MN_WINDOW
-        mn_window_manual_present();
+#ifdef MN_WINDOW_SHOW
+    if (mn_window_run_shown(sim_tick_decoupled)) return;
 #endif
+    do {
+        sim_tick(true);
     } while (!mn_world.stop_requested);
 }
 

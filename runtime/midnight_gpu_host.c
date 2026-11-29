@@ -454,7 +454,7 @@ void mn_gpu_start(void) {
     mn_gpu_read_options();
     mn_gpu_rows = mn_gpu_options.rows;
 #ifdef MN_GPU
-#ifdef MN_FRAMES
+#ifdef MN_WINDOW_SHOW
     if (mn_window_is_headless()) mn_gpu_device_start_rt(NULL);
 #else
     mn_gpu_device_start_rt(NULL);

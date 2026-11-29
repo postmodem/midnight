@@ -11,7 +11,10 @@
 #ifdef MN_GPU
 #include "midnight_gpu.h"
 #endif
-#ifdef MN_FRAMES
+#ifdef MN_RENDER
+#include "midnight_render.h"
+#endif
+#ifdef MN_WINDOW_SHOW
 #include "midnight_window.h"
 #endif
 #ifdef MN_THREADS
@@ -113,12 +116,15 @@ int mn_drive_words(char *text, char **words, int most);
 #ifdef MN_WINDOW
 void mn_window_start(void);
 void mn_window_input_clear(void);
-void mn_window_tick_begin(void);
+void mn_window_tick_begin(bool poll_and_pace);
 void mn_window_clear_dirty(void);
 void mn_window_exit_in_tick(void);
 void mn_window_tick_end(void);
 void mn_window_render(double alpha);
 void mn_window_manual_present(void);
+#ifdef MN_WINDOW_SHOW
+bool mn_window_run_shown(void (*step)(void));
+#endif
 void mn_window_finish_rt(void);
 
 bool mn_window_is_open(void);
@@ -131,9 +137,9 @@ void mn_window_gpu_spans(const MnGpuBlock *block, void *state, uint32_t slot);
 #endif
 #endif
 
-/* ---- PNG encoding (midnight_png.c, under MN_FRAMES) ---------------------- */
+/* ---- PNG encoding (midnight_png.c, under MN_RENDER) ---------------------- */
 
-#ifdef MN_FRAMES
+#ifdef MN_RENDER
 typedef struct MnPngOut {
     unsigned char *data;
     size_t len;

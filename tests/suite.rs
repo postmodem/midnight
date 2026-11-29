@@ -5177,12 +5177,20 @@ fn a_window_that_cannot_be_shown_is_an_error() {
 fn a_window_built_without_the_flags_runs_headless() {
     let dir = scratch("window-without-flags");
     let cases = [
-        ("MIDNIGHT_WINDOW_FLAGS", "MIDNIGHT_WINDOW_FLAGS is"),
-        ("MIDNIGHT_GPU_FLAGS", "MIDNIGHT_GPU_FLAGS is"),
+        (
+            "MIDNIGHT_WINDOW_FLAGS",
+            "midnight: MIDNIGHT_WINDOW_FLAGS is not set; the window will run only headless\n",
+            "can't capture: the program has no device",
+        ),
+        (
+            "MIDNIGHT_GPU_FLAGS",
+            "midnight: MIDNIGHT_GPU_FLAGS is not set; the window will run only headless, and capture nothing\n",
+            "can't capture: the program was built without the GPU flags",
+        ),
     ];
     let mut failures = Vec::new();
     let mut runs = 0;
-    for (unset, said) in cases {
+    for (unset, line, capture_err) in cases {
         for source in ["tests/run/window_gpu.12am", "tests/run/frame_sizes.12am"] {
             for mode in MODES {
                 runs += 1;
@@ -5200,11 +5208,8 @@ fn a_window_built_without_the_flags_runs_headless() {
                     command.arg("--debug");
                 }
                 let output = command.output().expect("run midnight");
-                let line = format!(
-                    "midnight: {said} not set; the window will run only headless, and capture nothing\n"
-                );
                 let stderr = text(&output.stderr);
-                if !output.status.success() || !stderr.ends_with(&line) {
+                if !output.status.success() || !stderr.ends_with(line) {
                     failures.push(format!("{label}: the build said\n{stderr}"));
                     continue;
                 }
@@ -5219,8 +5224,6 @@ fn a_window_built_without_the_flags_runs_headless() {
                 }
                 let commands = dir.join("capture.drive");
                 std::fs::write(&commands, "capture frame.png\n").expect("write commands");
-                // No device: the capture is refused for the build's flags
-                // before one would be used.
                 let mut command = Command::new(&exe);
                 command
                     .env("MIDNIGHT_GPU", "off")
@@ -5228,10 +5231,7 @@ fn a_window_built_without_the_flags_runs_headless() {
                     .env("MIDNIGHT_DRIVE", &commands)
                     .current_dir(&dir);
                 let run = run_within(&mut command, PANIC_LIMIT);
-                let expected = format!(
-                    "{}:1: can't capture: the program was built without the window flags\n",
-                    commands.display()
-                );
+                let expected = format!("{}:1: {capture_err}\n", commands.display());
                 if run.status != Some(1) || run.drive != expected {
                     failures.push(format!(
                         "{label}: a capture exited with {:?}\n--- answers\n{}---",
@@ -7247,10 +7247,38 @@ end
 puts clock - start
 ";
 
+const KEEPS_TIME_RUN: &str = "\
+component Dot
+  x: Float
+  prev_x: Float
+end
+
+system step
+  every Dot do |d|
+    d.prev_x = d.x
+    d.x += 1.0
+  end
+  World.stop if Time.tick >= 119
+end
+
+render system show
+  every Dot do |d|
+    rx = Math.lerp(d.prev_x, d.x, Time.alpha)
+    Draw.circle(rx, 100.0, 6.0, Color(255, 200, 0))
+  end
+end
+
+spawn Dot(10.0, 10.0)
+Window.open(\"TITLE\", 320, 200)
+start = clock
+World.run
+puts clock - start
+";
+
 /// Window mode: 120 ticks of a window take 1.9 to 2.3 seconds with the
 /// output at 60 Hz, at 144 Hz, and with the window on a workspace that is
-/// not shown, in release and debug builds, for a program that draws
-/// nothing and for one that draws ten thousand shapes a tick.
+/// not shown, in release and debug builds, for manual `World.tick` (empty
+/// and drawing 10,000 shapes) and decoupled `World.run` with `Time.alpha`.
 #[test]
 fn window_keeps_time() {
     let Some(device) = window_device() else {
@@ -7267,7 +7295,11 @@ fn window_keeps_time() {
     ];
     let mut failures = Vec::new();
     let mut times = Vec::new();
-    let programs = [("", KEEPS_TIME), (", drawing", KEEPS_TIME_DRAWING)];
+    let programs = [
+        ("", KEEPS_TIME),
+        (", drawing", KEEPS_TIME_DRAWING),
+        (", run", KEEPS_TIME_RUN),
+    ];
     for mode in MODES {
         for ((what, title, output), (drawing, program)) in cases
             .iter()
@@ -9274,4 +9306,195 @@ fn render_post_exit_and_gpu_error_in_session() {
     }
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// GPU test: a program built with `MIDNIGHT_GPU_FLAGS` set and
+/// `MIDNIGHT_WINDOW_FLAGS` unset links zero SDL 3, emits the headless-only
+/// `no_flags` warning, captures a PNG matching the reference renderer when run
+/// headless, and fails cleanly when run without `MIDNIGHT_WINDOW=headless`.
+#[test]
+fn window_headless_capture_without_sdl() {
+    let Some(device) = Device::from_env() else {
+        return;
+    };
+    let dir = scratch("headless-capture-no-sdl");
+    let source = Path::new("tests/run/rotate_all.12am");
+    let assets_dir = dir.join("assets");
+    std::fs::create_dir_all(&assets_dir).unwrap();
+    let assets = load_program_assets(source, &assets_dir).expect("load rotate_all assets");
+    let drive_path = dir.join("cap.drive");
+    std::fs::write(&drive_path, "tick\ndraws\ncapture out.png\n").unwrap();
+
+    for mode in MODES {
+        let exe = exe_path(&dir, source, mode);
+        let mut build_cmd = midnight();
+        build_cmd
+            .arg("build")
+            .arg(source)
+            .arg("-o")
+            .arg(&exe)
+            .env("MIDNIGHT_CFLAGS", STRICT_CFLAGS)
+            .env_remove("MIDNIGHT_WINDOW_FLAGS");
+        if mode == Mode::Debug {
+            build_cmd.arg("--debug");
+        }
+        let built = build_cmd.output().expect("build without window flags");
+        let build_err = text(&built.stderr);
+        assert!(
+            built.status.success(),
+            "{mode:?}: build failed:\n{build_err}"
+        );
+        assert_eq!(
+            build_err,
+            "midnight: MIDNIGHT_WINDOW_FLAGS is not set; the window will run only headless\n",
+            "{mode:?}"
+        );
+
+        // 1. Headless capture works and matches the reference renderer.
+        let run_dir = dir.join(format!("{mode:?}"));
+        std::fs::create_dir_all(&run_dir).unwrap();
+        let mut cap_cmd = Command::new(&exe);
+        cap_cmd
+            .env("MIDNIGHT_WINDOW", "headless")
+            .env("MIDNIGHT_DRIVE", &drive_path)
+            .current_dir(&run_dir);
+        no_display(&mut cap_cmd);
+        on_device(&mut cap_cmd, device);
+        let cap_run = run_within(&mut cap_cmd, RUN_LIMIT);
+        assert_eq!(
+            cap_run.status,
+            Some(0),
+            "{mode:?}: capture failed: stderr={}\ndrive={}",
+            cap_run.stderr,
+            cap_run.drive
+        );
+        let frame_lines: Vec<&str> = cap_run
+            .drive
+            .lines()
+            .skip_while(|line| !line.starts_with("draws: "))
+            .take_while(|line| !line.starts_with("capture "))
+            .collect();
+        let frame = render::parse(&frame_lines.join("\n")).expect("parse draws");
+        let png_bytes = std::fs::read(run_dir.join("out.png")).expect("read out.png");
+        let (width, height, pixels) = png_pixels(&png_bytes).expect("decode out.png");
+        let expected = render::render_with_images(&frame, width, height, &assets);
+        render::agrees(&expected, &pixels)
+            .unwrap_or_else(|msg| panic!("{mode:?}: capture mismatch: {msg}"));
+
+        // 2. Showing a window without `headless` fails cleanly.
+        let mut show_cmd = Command::new(&exe);
+        show_cmd.env_remove("MIDNIGHT_WINDOW");
+        no_display(&mut show_cmd);
+        on_device(&mut show_cmd, device);
+        let show_run = run_within(&mut show_cmd, PANIC_LIMIT);
+        assert_eq!(
+            show_run.status,
+            Some(1),
+            "{mode:?}: stderr={}",
+            show_run.stderr
+        );
+        assert!(
+            show_run
+                .stderr
+                .contains("the program was built without the window flags"),
+            "{mode:?}: stderr={}",
+            show_run.stderr
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Window mode: decoupled `World.run` with `Time.dt = 1.0 / 30` (30 Hz sim)
+/// and `Time.alpha` interpolation completes ~30 simulation ticks in ~1 s at
+/// 60 Hz, 144 Hz, and on the hidden workspace, and responds promptly to close.
+#[test]
+fn window_decoupled_run() {
+    let Some(device) = window_device() else {
+        return;
+    };
+    let _compositor = COMPOSITOR
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    let dir = scratch("window-decoupled-run");
+
+    let prog_src = "\
+component Dot
+  x: Float
+  prev_x: Float
+end
+
+system step
+  every Dot do |d|
+    d.prev_x = d.x
+    d.x += 4.0
+  end
+  World.stop if Time.tick >= 29
+end
+
+render system show
+  every Dot do |d|
+    rx = Math.lerp(d.prev_x, d.x, Time.alpha)
+    Draw.circle(rx, 80.0, 8.0, Color(240, 180, 40))
+  end
+end
+
+Time.dt = 1.0 / 30
+spawn Dot(10.0, 10.0)
+Window.open(\"TITLE\", 320, 200)
+start = clock
+World.run
+puts \"#{Time.tick} #{clock - start}\"
+";
+
+    let cases = [
+        ("at 60 Hz", "midnight decoupled", "1280x720@60Hz"),
+        ("at 144 Hz", "midnight decoupled", "1280x720@144Hz"),
+        ("not shown", "midnight hidden", "1280x720@60Hz"),
+    ];
+    let mut failures = Vec::new();
+    for mode in MODES {
+        for (what, title, output) in cases {
+            let label = format!("{what} ({mode:?})");
+            let source = dir.join(format!("{}.12am", title.replace(' ', "_")));
+            std::fs::write(&source, prog_src.replace("TITLE", title)).unwrap();
+            let exe = dir.join(format!("{}-{mode:?}", title.replace(' ', "_")));
+            if let Err(msg) = build(&source, &exe, mode) {
+                failures.push(msg);
+                continue;
+            }
+            sway(&["output", "HEADLESS-1", "mode", output]);
+            let mut shown = Shown::start(&exe, &dir, None, device);
+            let opened = shown.wait_for(Duration::from_secs(30), |said| {
+                said.contains("midnight: window: ")
+            });
+            let visible = if opened { sway_shows(title) } else { None };
+            let mut run = shown.finish(Duration::from_secs(30));
+            let said = window_said(&mut run, device);
+            let parts: Vec<&str> = run.stdout.split_whitespace().collect();
+            let ticks = parts.first().and_then(|s| s.parse::<u64>().ok());
+            let seconds = parts.get(1).and_then(|s| s.parse::<f64>().ok());
+            let shown_as_asked = visible == Some(title != "midnight hidden");
+            if run.status != Some(0)
+                || !run.stderr.is_empty()
+                || said.is_err()
+                || !shown_as_asked
+                || ticks != Some(30)
+                || !seconds.is_some_and(|s| (0.85..=1.4).contains(&s))
+            {
+                failures.push(format!(
+                    "{label}: status={:?}, said={said:?}, shown={visible:?}, ticks={ticks:?}, secs={seconds:?}\n--- stdout\n{}--- stderr\n{}---",
+                    run.status, run.stdout, run.stderr
+                ));
+            }
+        }
+    }
+
+    sway(&["output", "HEADLESS-1", "mode", "1280x720@60Hz"]);
+    let _ = std::fs::remove_dir_all(&dir);
+    report(
+        "decoupled World.run runs",
+        cases.len() * MODES.len(),
+        failures,
+    );
 }

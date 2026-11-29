@@ -1,6 +1,6 @@
 /*
  * PNG encoding for frame capture: CRC-32, fixed-Huffman deflate, and
- * unfiltered RGBA8 PNG chunks. Compiled only when MN_FRAMES is defined.
+ * unfiltered RGBA8 PNG chunks. Compiled only when MN_RENDER is defined.
  */
 
 #include "midnight_internal.h"
