@@ -20,9 +20,9 @@ The expected output of the `cores_*` programs is what each prints on one
 thread, read against its source; every run on several threads must give
 the same.
 
-Counts: 348 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
-394 in `tests/fail`, 101 in `tests/panic`, 16 in `tests/plan`, 44 in
-`tests/loops`, 14 in `tests/json`, 10 in `tests/session`, 3 in
+Counts: 358 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
+419 in `tests/fail`, 103 in `tests/panic`, 17 in `tests/plan`, 45 in
+`tests/loops`, 17 in `tests/json`, 11 in `tests/session`, 3 in
 `tests/assets`, and 176 PNGs in `tests/png`.
 
 ## A first program, The model
@@ -45,7 +45,7 @@ Counts: 348 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
 | Function and method names ending in `?` and `!` | `lex_names`, `fn_question_bang_names`, `fn_mutual_recursion`, `struct_methods` |
 | `a!=b` is `a != b` | `lex_names` |
 | Conditional operator written with spaces after a `?` name | `lex_names`, `fn_question_bang_names`, `fn_mutual_recursion` |
-| Keywords are reserved, `gpu` and `strict` included | `fail/syntax_keyword_as_variable`, `fail/syntax_gpu_reserved`, `fail/syntax_strict_reserved` |
+| Keywords are reserved, `gpu`, `strict` and `render` included | `fail/syntax_keyword_as_variable`, `fail/syntax_gpu_reserved`, `fail/syntax_strict_reserved`, `fail/render_as_keyword` |
 | Built-in names can't be redefined | `fail/builtin_type_redefined`, `fail/builtin_compact_type_redefined`, `fail/builtin_name_redefined_constant`, `fail/window_builtin_window`, `fail/window_builtin_color`, `fail/window_builtin_event`, `fail/input_builtin_names` |
 | `Int` literals: `42`, `1_000_000`, `0xff`, `0b1010` | `lex_int_literals`, `tos_int`, `const_expressions` |
 | `Float` literals: `3.14`, `1_000.5`, `1e-3`, `2.5e6` | `lex_float_literals`, `tos_float` |
@@ -326,6 +326,9 @@ Counts: 348 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
 | `Time.tick`: ticks completed, `0` during the first tick, read-only | `time_fields`, `time_default_dt`, `fail/readonly_time_tick` |
 | `Time.dt`: starts at `1.0 / 60`, writable | `time_default_dt`, `time_fields`, `system_first_program` |
 | `Time.elapsed`: goes up by `Time.dt` at the end of each tick, read-only | `time_fields`, `time_default_dt`, `fail/readonly_time_elapsed` |
+| `render system`, `gpu render system`, `strict gpu render system`: run after simulation, read-only over simulation state, require `Window.open`, modifier ordering | `render_alpha`, `render_alpha_gpu`, `examples/drift`, `examples/flock`, `fail/render_header_*`, `fail/strict_render_system_not_gpu`, `fail/render_without_window`, `fail/render_readonly_writes`, `fail/render_readonly_effects`, `fail/render_gpu_forbidden`, `fail/render_uncalled_mixed` |
+| `Time.alpha`: interpolation fraction in `[0, 1]` inside render systems and render-only helpers, read-only, rejected outside render and in constants | `render_alpha`, `render_alpha_gpu`, `examples/drift`, `examples/flock`, `fail/render_only_in_sim`, `fail/render_alpha_assign`, `fail/render_alpha_const` |
+| Decoupled `World.run`: fixed-timestep simulation accumulator decoupled from variable display refresh rate and hidden-workspace pacing | `window_keeps_time`, `window_decoupled_run` |
 
 ## Driving
 
@@ -388,6 +391,7 @@ Counts: 348 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
 | `answer` of every command, `drive_error`, `drive_unopened`, `unknown_word`, `window_opened` | `drive_errors`, `drive_answers`, `query_errors`, `only_programs_with_a_window_read_the_window_variables`, `json/drive_window` |
 | `format` 2; `ready`, `refused`, a page of `draws` with `count` and `from`, `quit` | `json/session`, `json/drive_window`, `session_programs` |
 | Optional `"turn"` on `Image` (`"cw"` or `"ccw"`, `"flip_y"` false) and optional `"angle"` on `"rect"` and `"image"` draws | `json/rotation`, `session/rotation`, `programs_in_json` |
+| Optional `"render": true` on `transfer` and `loop`; `render [ALPHA]` answer with `"alpha"` | `json/render_plan`, `json/render_loops`, `json/render_run`, `session/render`, `programs_in_json` |
 | `session`, `session_listed`, `session_error` | `session_commands` |
 | `threads`, `threads_split` | `splits_match_expected`, `only_programs_that_split_read_the_threads_variable` |
 | `gpu_device`, `gpu_strict`, `stats`, the `.frames` answers | `gpu_stats_match_expected`, `window_frames` (GPU mode) |
@@ -424,7 +428,7 @@ run inside `tests/window/compositor.sh`.
 | Emitting a built-in event is a compile error | `fail/window_emit_builtin` |
 | Closing the window ends `World.run`, after one last tick | `window_events`, `window_runs_out`, `examples/window`; with a window: `window_closes` |
 | A loop of the program's own on `Window.open?` | `window_loop` |
-| Ticks keep real time while a window is shown: 120 ticks at 60 Hz, at 144 Hz, on a workspace that is not shown | `window_keeps_time` |
+| Ticks keep real time while a window is shown: 120 ticks at 60 Hz, at 144 Hz, on a workspace that is not shown (manual `World.tick` and decoupled `World.run`) | `window_keeps_time`, `window_decoupled_run` |
 | A frame for each tick, of the pixel size, filled with the background, alpha ignored | `frame_sizes`, `frame_bytes`; `frames_are_the_colors_painted` |
 | Every byte of a color is exact in a frame, on every device | `frame_bytes`, `window_frames` on hardware and `llvmpipe`; `frames_are_the_colors_painted` |
 | A frame shown in a window is the frame captured | `window_shown` |
@@ -437,7 +441,7 @@ run inside `tests/window/compositor.sh`.
 | `resize` or `scale` in a program that is not headless | `window_shown_takes_no_resize` |
 | A `capture` to a file that can't be written; a file of commands that can't be opened | `window_frames`, `drive_errors` |
 | Commands from a named pipe, with a window shown | `window_shown` |
-| Without `MIDNIGHT_GPU_FLAGS` or `MIDNIGHT_WINDOW_FLAGS`: one line from `midnight`, the program runs headless and captures nothing | `a_window_built_without_the_flags_runs_headless` |
+| Without `MIDNIGHT_GPU_FLAGS` or `MIDNIGHT_WINDOW_FLAGS`: one line from `midnight`, headless `capture` works with `MIDNIGHT_GPU_FLAGS` alone (no SDL 3), and without `MIDNIGHT_GPU_FLAGS` the program runs headless and captures nothing | `a_window_built_without_the_flags_runs_headless`, `window_headless_capture_without_sdl` |
 
 ## Drawing
 
@@ -452,8 +456,8 @@ reference renderer, `tests/render/mod.rs`, at four scales.
 | A size of zero, a negative `width`, `height` and `radius`, a NaN in each position, `Infinity`, `-0.0`, a number in exponent form | `draw_shapes`; pixels: `shapes_that_cover_nothing` |
 | `Draw` is built in, not a value, has no fields; a draw is a statement with its parentheses and every argument by position | `fail/draw_as_value`, `fail/draw_arguments` |
 | A program that names `Draw` has a window; a variant named `Draw` gives none | `draw_window`; `a_variant_named_like_a_built_in_gives_no_window` |
-| Where a draw may stand: a function, `on`, every loop, top-level code | `draw_places`, `draw_order` |
-| The frame: the draws since the tick before, top-level code first; `Window.open` begins a list; nothing carried into the next frame | `draw_order`, `draw_window` |
+| Where a draw may stand: a `render system`, `gpu render system`, and render-only helper `def`s (rejected in simulation systems, top-level code and `on`) | `draw_places`, `draw_order`, `fail/render_only_in_sim`, `fail/render_readonly_effects` |
+| The frame: rendered by render systems (lazily on demand in headless mode on `draws`/`capture`/`render [ALPHA]`; `Window.open` begins an empty frame; `exit` mid-tick does not render half-mutated state) | `draw_order`, `draw_window`, `render_alpha`, `render_alpha_gpu`, `render_lazy_stats`, `render_exit_unrendered`, `session/render`, `render_post_exit_and_gpu_error_in_session` |
 | A draw with no window open evaluates its arguments and is dropped; a window opened again | `draw_window` |
 | Order: systems in source order, statements in theirs, entities in visiting order; an argument that draws comes first | `draw_order`, `draw_mixed` |
 | A program that draws and opens no window | `fail/draw_without_window` |
@@ -899,6 +903,7 @@ prints, with the programs whose `.loops` file shows it and the unit test in
 | `v.clamp(lo, hi)` for Int and Float | `num_clamp` |
 | `min(a, b)`, `max(a, b)` | `num_min_max` |
 | `Math.sqrt`, `sin`, `cos`, `tan`, `atan2`, `exp`, `log` | `math_functions`, `math_trig_exact` (`.split`: exact 64-bit `sin`/`cos`/`tan`/`atan2`, all 49 `atan2` specials, subnormals, Kahan's worst double, constants, split loop), `trig64_is_exact_across_modes` (`tests/runtime/trig64.c`: release, debug, software `NO_FMA`, hardware FMA) |
+| `Math.lerp(a, b, t)` and `Math.lerp_angle(from, to, t)`: exact 64-bit, split loops, plain GPU and strict GPU 32-bit endpoints, `a == b` identity, monotonicity, shortest-arc `±π` wrapping, `NaN`/non-finite, constant expressions, and alias hints | `math_lerp`, `math_lerp_gpu`, `render_alpha`, `render_alpha_gpu`, `examples/drift`, `examples/flock`, `fail/math_lerp` |
 | `Math::PI`, `Math::E` | `math_constants`, `const_expressions` |
 
 ### Strings
@@ -1063,6 +1068,7 @@ the rule for where a column lives.
 | Components with no GPU copy never appear | `plan/despawn`, `plan/spawn` |
 | Top-level code in the loop that ticks is the step `top level` | `plan/top_level` |
 | Columns are lined up within a plan | `plan/despawn`, `plan/add_remove`, `plan/writer` |
+| Render systems plan after simulation systems regardless of source order (`render NAME` / `strict render NAME`), and `gpu system` → `gpu render system` transfers nothing | `plan/render`, `examples/flock`, `loops/render`, `json/render_plan`, `json/render_loops` |
 
 ## Runtime errors
 
@@ -1143,6 +1149,7 @@ the rule for where a column lives.
 | | argument order before draw | `panic/sheet_index_draw_order` | `frame index 8 out of range for sheet WALK (8 frames)` |
 | | argument order before `angle:` evaluation | `panic/draw_image_angle_order` | `index 99 out of range for WALK, which has 8 frames` |
 | | in a GPU block (unbounded) | `panic/sheet_index_gpu` | `frame index out of range` |
+| | in a `gpu render system` triggered by lazy `draws` or explicit `render ALPHA` | `panic/render_gpu_error_draws`, `panic/render_gpu_error_render`, `render_post_exit_and_gpu_error_in_session` | `frame index out of range` |
 | | in a loop on several cores (earliest row) | `panic/sheet_index_cores` | `frame index 8 out of range for sheet WALK (8 frames)` |
 | No window can be shown | each reason the suite can reach | `a_window_that_cannot_be_shown_is_an_error` (suite) | `Window.open: no window can be shown: REASON; set MIDNIGHT_WINDOW=headless to run without one` |
 | A failure in a GPU system (the message names no value) | `Int` `/` by zero | `panic/gpu_division_by_zero` | `division by zero` |
@@ -1676,3 +1683,9 @@ against that header.
 | `Color.hex` format diagnostics (missing `#`, length, invalid digits, whitespace, control char, backtick, UTF-8) | `color_hex.12am` | 4 to 19 | The window: Color |
 | `Color.hex` call diagnostics (unknown method, arity, keyword arg, non-literal/constant/interpolated, non-place assignment) | `color_hex_calls.12am` | 7 to 17 | The window: Color |
 | `Color.hex` inside written `Image` palettes (inline malformed, `do` block, failed constants) | `color_hex_palette.12am` | 4 to 12 | Drawing: Images |
+| `render` is a reserved keyword and can't be used as a variable or function name | `render_as_keyword.12am` | 4, 6 | Lexical structure: keywords |
+| invalid `render` / `gpu` / `strict` system modifier orderings and `strict render system` without `gpu` | `render_header_gpu_order.12am`, `render_header_gpu_strict.12am`, `render_header_gpu_strict_render.12am`, `render_header_misplaced.12am`, `render_header_render_strict.12am`, `render_header_strict_gpu_order.12am`, `strict_render_system_not_gpu.12am` | 4 | Systems and ticks; GPU systems |
+| `Draw.*` and `Time.alpha` outside a render system (directly, in top-level code, in constants/defaults, and through helpers) and assigning to `Time.alpha` | `render_only_in_sim.12am`, `render_alpha_assign.12am`, `render_alpha_const.12am` | 5 to 26 | Systems and ticks; Drawing |
+| `render system` declared in a program that never calls `Window.open` | `render_without_window.12am` | 4 | Systems and ticks; Drawing |
+| render system read-only isolation (component/resource/field/list writes, `spawn`/`despawn`/`add`/`remove`/`emit`/`on`/`rand`/`puts`/`print`/`clock`/`sleep`/`exit`/`World.*`/`Window.open`, directly and via helpers, uncalled mixed helpers, and `gpu render system` restrictions) | `render_readonly_writes.12am`, `render_readonly_effects.12am`, `render_uncalled_mixed.12am`, `render_gpu_forbidden.12am` | 5 to 48 | Systems and ticks; Drawing; GPU systems |
+| `Math.lerp` and `Math.lerp_angle` argument counts, types and toolkit alias hints (`lerp`, `mix`, `lerp_angle`, `Math.mix`, `Math.angle_lerp`) | `math_lerp.12am` | 4 to 15 | Built-ins: Numbers |

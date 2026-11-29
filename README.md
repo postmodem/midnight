@@ -118,26 +118,29 @@ on every device and on the CPU, at a cost in speed. `Math.sin`, `Math.cos`,
 
 ![Moths fluttering toward a glowing lantern in Midnight](docs/moths.gif)
 
-`Window.open` shows a window, and every tick ends with a frame of what it
-drew. Six statements draw: four shapes (`Draw.rect`, `Draw.circle`,
-`Draw.line`, `Draw.triangle`), `Draw.text` in a built-in pixel font,
+`Window.open` shows a window, and read-only `render system`s draw each frame
+at the display's refresh rate (interpolating between fixed simulation ticks
+with `Time.alpha`, `Math.lerp` and `Math.lerp_angle`). Six statements draw:
+four shapes (`Draw.rect`, `Draw.circle`, `Draw.line`, `Draw.triangle`),
+`Draw.text` in a built-in pixel font,
 [monogram](https://datagoblin.itch.io/monogram), whose characters all have
 one width so a score is centered with arithmetic, and `Draw.image` for PNG
 images, sprite sheets (`Image`, `Sheet`) and small inline pictures declared
 at the top level and checked when the program is built. Images support
 mirrors and quarter turns (`.turn_cw`, `.turn_ccw`, `.turn_180`), and
 `Draw.image` and `Draw.rect` accept an optional `angle:` in radians
-clockwise around the center. Shapes and images work in GPU systems too,
-where nothing travels back to the CPU.
+clockwise around the center. Shapes and images work in `gpu render system`s
+too, where nothing travels back to the CPU.
 
 ```ruby
-system show
+render system show
   Draw.rect(0, 190, 320, 10, Color(40, 40, 60))
   every Ball do |ball|
-    Draw.circle(ball.x, ball.y, 4, Color(255, 200, 0))
+    rx = Math.lerp(ball.prev_x, ball.x, Time.alpha)
+    ry = Math.lerp(ball.prev_y, ball.y, Time.alpha)
+    Draw.circle(rx, ry, 4, Color(255, 200, 0))
   end
   Draw.text(8, 8, "SCORE #{Score.points.to_s.rjust(5, "0")}", 24, Color(255, 255, 255))
-  World.stop if Keyboard.pressed?(Key::Escape)
 end
 ```
 
@@ -289,12 +292,12 @@ run them.
 
 ## Status
 
-Midnight is at 0.14 and young. Until 1.0 a better syntax is worth a
+Midnight is at 0.15 and young. Until 1.0 a better syntax is worth a
 breaking change, and every spec that changes the language raises the
 minor version.
 
 There is no sound or 3D yet, and no files or command-line arguments.
-[Not in 0.14](docs/language.md#not-in-014) lists everything the language
+[Not in 0.15](docs/language.md#not-in-015) lists everything the language
 leaves out.
 
 It is tested on `x86_64-linux`: GPU systems on an NVIDIA device, on an AMD

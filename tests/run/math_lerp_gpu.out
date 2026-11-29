@@ -4,7 +4,6 @@
 3: plain 0.30000001192092896 0.30000001192092896 | strict 0.30000001192092896 0.30000001192092896
 4: plain Infinity -0.0 | strict Infinity -0.0
 5: plain Infinity -0.0 | strict Infinity -0.0
-6: plain -Infinity -0.0 | strict -Infinity -0.0
 7: plain NaN NaN | strict NaN NaN
 8: plain NaN NaN | strict NaN NaN
 9: plain NaN NaN | strict NaN NaN
@@ -16,4 +15,5 @@
 15: plain 1.5707963705062866 1.5707963705062866 | strict 1.5707963705062866 1.5707963705062866
 16: plain -1.5707963705062866 1.5707963705062866 | strict -1.5707963705062866 1.5707963705062866
 17: plain 6.5331854820251465 0.25 | strict 6.5331854820251465 0.25
+6: plain Infinity 0.0 | strict -Infinity -0.0
 18: plain Infinity 0.0 | strict Infinity 1.0005271035279194e-42

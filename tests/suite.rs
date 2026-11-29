@@ -2645,7 +2645,7 @@ fn window_frames() {
         .env("MIDNIGHT_DRIVE", &commands)
         .current_dir(&dir);
     on_device(&mut command, device);
-    let mut run = run_within(&mut command, PANIC_LIMIT);
+    let mut run = run_within(&mut command, RUN_LIMIT);
     let said = device_said(&mut run, device);
     let expected = format!(
         "tick\n{}:2: can't capture: can't write missing/frame.png: No such file or directory\n",
@@ -9334,7 +9334,9 @@ fn window_headless_capture_without_sdl() {
             .arg("-o")
             .arg(&exe)
             .env("MIDNIGHT_CFLAGS", STRICT_CFLAGS)
-            .env_remove("MIDNIGHT_WINDOW_FLAGS");
+            // Empty rather than removed so Nix's `wrapProgram --set-default`
+            // does not refill `MIDNIGHT_WINDOW_FLAGS`.
+            .env("MIDNIGHT_WINDOW_FLAGS", "");
         if mode == Mode::Debug {
             build_cmd.arg("--debug");
         }
@@ -9386,7 +9388,7 @@ fn window_headless_capture_without_sdl() {
         show_cmd.env_remove("MIDNIGHT_WINDOW");
         no_display(&mut show_cmd);
         on_device(&mut show_cmd, device);
-        let show_run = run_within(&mut show_cmd, PANIC_LIMIT);
+        let show_run = run_within(&mut show_cmd, RUN_LIMIT);
         assert_eq!(
             show_run.status,
             Some(1),

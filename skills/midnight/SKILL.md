@@ -88,8 +88,14 @@ Sessions run windows headless. `capture` needs a device: don't set
 `MIDNIGHT_GPU=off` when you will want a frame. `midnight session start
 --debug` builds the program with the debug checks.
 
-## Images and rotation
+## Rendering, images and rotation
 
+- Put all `Draw.*` calls in a `render system` or `gpu render system` (never
+  in simulation `system`s or top-level code). Render systems are read-only
+  over simulation state; use `Time.alpha` with `Math.lerp` / `Math.lerp_angle`
+  to interpolate between saved `prev` and current fields in `World.run`.
+- Headless ticks render lazily on `draws`, `capture`, or `render [ALPHA]`
+  (e.g. `render 0.5` checks mid-tick interpolation without touching state).
 - Declare pictures as top-level constants (`HERO = Image("art/hero.png")`,
   `WALK = Sheet("art/walk.png", 16, 16)`), never inside a system or draw.
   Write inline pictures (`Image(w, h, colors, rows)`) only when small: up

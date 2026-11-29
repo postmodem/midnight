@@ -149,8 +149,8 @@ With `MIDNIGHT_TEST_GPU=software` (llvmpipe) or
 `gpu_programs`, `gpu_stats_match_plan`, `gpu_stats_match_expected`,
 `gpu_driver_finds_its_parts`, `gpu_strict_div_sqrt`, `gpu_strict_trig`,
 `window_frames`, `window_drawn`, `text_stats`, `image_stats`,
-`the_limit_of_texels` and `session_capture` also run, on release and debug
-builds.
+`the_limit_of_texels`, `session_capture` and
+`window_headless_capture_without_sdl` also run, on release and debug builds.
 Without it they do nothing. `checks.gpu` is the software mode in the build
 sandbox; `apps.gpu-test` is the hardware mode, on the device the Vulkan
 loader finds, which a `VK_DRIVER_FILES` the caller sets chooses.
@@ -248,6 +248,11 @@ loader finds, which a `VK_DRIVER_FILES` the caller sets chooses.
   pictures (33,554,432 texels, not kept in git), checks that it builds,
   lists its total and draws its last texel on the device, and requires one
   1 by 1 picture more to fail with the texel-limit compile error.
+- `window_headless_capture_without_sdl` builds a windowed program with
+  `MIDNIGHT_GPU_FLAGS` set and `MIDNIGHT_WINDOW_FLAGS` unset, checks the
+  `no_flags` warning, verifies that headless `capture` agrees with the
+  reference renderer without linking SDL 3, and checks that opening a shown
+  window fails with `"the program was built without the window flags"`.
 - The first three and `window_frames` print the device they ran on. In
   GPU mode `UPDATE_EXPECT=1` rewrites `.stats` and `.frames` files and no
   others.
@@ -258,9 +263,9 @@ loader finds, which a `VK_DRIVER_FILES` the caller sets chooses.
 
 With `MIDNIGHT_TEST_WINDOW=1`, inside `tests/window/compositor.sh` (the
 tests fail outside it), `window_shown`, `window_shown_takes_no_resize`,
-`window_keeps_time`, `window_closes`, `window_resized`, `window_input`,
-`input_client_refuses_a_desktop` and `input_client_takes_its_commands`
-run, one at a time, in release and debug builds where they build a
+`window_keeps_time`, `window_decoupled_run`, `window_closes`, `window_resized`,
+`window_input`, `input_client_refuses_a_desktop` and
+`input_client_takes_its_commands` run, one at a time, in release and debug builds where they build a
 program, on the device `MIDNIGHT_TEST_GPU` names or the hardware one.
 `tests/window/test.sh` runs the smoke program and then these;
 `checks.window` runs it in the build sandbox (sway with pixman,
@@ -287,9 +292,13 @@ only `tests/window/input.c` types or clicks, as below.
   pixels. It runs the programs of `window_drawn` with no `resize` or
   `scale` too, each capture held to the reference renderer.
 - `window_keeps_time`: 120 ticks in 1.9 to 2.3 seconds with the output at
-  60 Hz, at 144 Hz, and with the window on a workspace that is not shown.
-  A second program, which draws ten thousand shapes a tick, is held to
-  the same.
+  60 Hz, at 144 Hz, and with the window on a workspace that is not shown —
+  both for manual `World.tick` loops (including a second program drawing ten
+  thousand shapes a tick) and for decoupled `World.run` with `Time.alpha`.
+- `window_decoupled_run`: runs a `World.run` program with `Time.dt = 1.0 / 30`
+  on a shown output and on a hidden workspace, verifying that simulation
+  ticks keep their fixed 30 Hz rate while visible rendering runs decoupled
+  at display refresh rate and exits cleanly on close.
 - `window_closes` and `window_resized`: a close and a resize by the
   compositor reach the program as the events.
 - `window_input` runs `tests/run/input_events.12am` with a window, not

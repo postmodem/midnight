@@ -57,20 +57,26 @@ A program with no GPU system and no window depends on libc and libm alone.
   Linux, Metal on macOS), with the flags in `MIDNIGHT_GPU_FLAGS`. Without
   that variable `midnight` says so in one line and builds the program with
   the C functions of its GPU systems only.
-- A program with a window is also built with
-  `runtime/midnight_window_state.c`, `runtime/midnight_png.c` and
-  `runtime/midnight_window.c`, and linked against
-  [SDL 3](https://libsdl.org), with the flags in `MIDNIGHT_WINDOW_FLAGS`.
-  Without either variable `midnight` says so in one line and builds a
-  program that runs only headless and captures nothing.
+- A program with a window is built with `runtime/midnight_window_state.c`.
+  When `MIDNIGHT_GPU_FLAGS` is set, it is also built with `-DMN_RENDER`,
+  `runtime/midnight_png.c`, `runtime/midnight_render.c`, and
+  `runtime/midnight_render_2d.c`, enabling offscreen frame rendering and
+  headless `capture` with zero SDL 3 dependency. When `MIDNIGHT_WINDOW_FLAGS`
+  is also set, it adds `-DMN_WINDOW_SHOW` and `runtime/midnight_window.c`,
+  linking against [SDL 3](https://libsdl.org) to show a window on the desktop.
+  Without `MIDNIGHT_WINDOW_FLAGS` alone, `midnight` says so in one line and
+  builds a program that runs only headless (while still supporting `capture`);
+  without `MIDNIGHT_GPU_FLAGS`, it says so and builds a program that runs only
+  headless and captures nothing.
 - A program that draws images (`Draw.image`) also writes
-  `midnight_images.bin` beside `runtime/midnight_window.c`—every declared
+  `midnight_images.bin` beside `runtime/midnight_render_2d.c`—every declared
   image and sheet's texels, four bytes each (red, green, blue, alpha)—and
-  compiles with `-DMN_IMAGES`. `midnight_window.c` embeds those bytes into
-  the executable with `#embed` (a C23 feature, under a pragma that leaves
-  the rest of the build flags as C11), so the executable holds four bytes
-  per texel; a debug executable adds AddressSanitizer padding as well. A
-  program with no `Draw.image` is built without `-DMN_IMAGES`.
+  compiles with `-DMN_IMAGES` (whenever `-DMN_RENDER` is active).
+  `midnight_render_2d.c` embeds those bytes into the executable with `#embed`
+  (a C23 feature, under a pragma that leaves the rest of the build flags as
+  C11), so the executable holds four bytes per texel; a debug executable adds
+  AddressSanitizer padding as well. A program with no `Draw.image` is built
+  without `-DMN_IMAGES`.
 
 The packaged compiler and the dev shell set both variables. Their runpaths
 are how a program finds its libraries, so `midnight` removes

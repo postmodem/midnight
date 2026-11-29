@@ -1,6 +1,6 @@
 # The Midnight language
 
-This is Midnight 0.14.
+This is Midnight 0.15.
 
 Midnight is a compiled, statically typed language for games and
 simulations, built around the entity-component-system (ECS) pattern. Its
@@ -15,7 +15,7 @@ compiler and this document disagree, one of them has a bug.
 - [Entities](#entities) · [Queries](#queries) · [Structural changes inside `every`](#structural-changes-inside-every) · [Systems and ticks](#systems-and-ticks) · [Events](#events) · [Built-ins](#built-ins) · [Programs and files](#programs-and-files)
 - [Driving](#driving) · [The window](#the-window) · [Drawing](#drawing) · [Keyboard and mouse](#keyboard-and-mouse)
 - [GPU systems](#gpu-systems) · [Several cores](#several-cores) · [What things cost](#what-things-cost)
-- [Errors](#errors) · [Grammar](#grammar) · [Not in 0.14](#not-in-014) · [Specs](#specs)
+- [Errors](#errors) · [Grammar](#grammar) · [Not in 0.15](#not-in-015) · [Specs](#specs)
 
 ## A first program
 
@@ -109,11 +109,12 @@ conditional operator with spaces: `ok ? 1 : 2`.
 
 ```
 break case component def do else elsif emit end enum event every false gpu
-if loop next on print puts require resource return self spawn strict struct
-system tag then true unless until when while
+if loop next on print puts render require resource return self spawn strict
+struct system tag then true unless until when while
 ```
 
-`gpu` is used in one place, before `system`: see [GPU systems](#gpu-systems).
+`gpu`, `strict` and `render` are used before `system`: see
+[Systems and ticks](#systems-and-ticks) and [GPU systems](#gpu-systems).
 
 The names `Int`, `Float`, `Bool`, `String`, `Entity`, `World`, `Time`,
 `Math`, `Window`, `Color`, `Image`, `Sheet`, `WindowResized`,
@@ -681,14 +682,33 @@ end
 
 A system is a named block of statements with no parameters. It has its own
 local variables, and `return` ends it early. Systems are not called by name.
-System names share a namespace with functions. A system declared with
-`gpu system` runs its queries on the GPU and follows rules of its own; see
-[GPU systems](#gpu-systems).
+System names share a namespace with functions. There are two kinds of system:
 
-- `World.tick` runs every system once, in source order (see
-  [Programs and files](#programs-and-files) for the order across files).
-- `World.run` calls `World.tick` repeatedly until a tick during which
-  `World.stop` was called has finished.
+- **Simulation systems** (`system`, `gpu system`, `strict gpu system`) update
+  world state. Each simulation tick runs every simulation system once, in
+  source order (see [Programs and files](#programs-and-files) for the order
+  across files).
+- **Render systems** (`render system`, `gpu render system`,
+  `strict gpu render system`) draw frames from read-only world state. Each
+  render pass runs every render system once, in source order. Modifiers must
+  appear in the order `[strict] [gpu] [render] system` (`strict` applies only
+  to `gpu` systems).
+
+Systems declared with `gpu` run their queries on the GPU and follow rules of
+their own; see [GPU systems](#gpu-systems). Render systems are strictly
+read-only and are the only place `Draw.*` statements and `Time.alpha` may be
+used (directly or through helper `def`s reachable only from render systems);
+see [Drawing](#drawing).
+
+- `World.tick` runs one simulation tick. When a window is open, shown and not
+  driven, `World.tick` paces to `Time.dt` and then runs one render pass at
+  `Time.alpha = 1.0` and presents the frame (skipped when hidden).
+- `World.run` runs repeatedly until `World.stop` is called during a tick. When
+  a window is open, shown and not driven, `World.run` decouples simulation from
+  rendering with a fixed-timestep accumulator loop: simulation ticks consume
+  exact `Time.dt` intervals while render passes run at the display's refresh
+  rate with `Time.alpha` in `[0.0, 1.0)`. Headless, driven, and windowless runs
+  execute unpaced simulation ticks (and headless runs render lazily on demand).
 - `World.stop` asks `World.run` to return. It has no effect outside
   `World.run`.
 
@@ -704,10 +724,12 @@ The built-in resource `Time` describes the clock of the simulation:
 | `Time.tick`    | `Int`   | Ticks completed. `0` during the first tick. Read-only. |
 | `Time.dt`      | `Float` | Simulated seconds per tick. Starts at `1.0 / 60`. Writable. |
 | `Time.elapsed` | `Float` | Simulated seconds completed. Read-only.              |
+| `Time.alpha`   | `Float` | Interpolation fraction for rendering (`[0.0, 1.0)` in decoupled `World.run`, `1.0` in manual `World.tick` and default headless/driven renders, or the explicit `ALPHA` of `render ALPHA`). Read-only; readable only in render systems and render-only helper `def`s. |
 
-At the end of each tick, `Time.tick` goes up by one and `Time.elapsed` by
-`Time.dt`. Ticks run as fast as they can; nothing waits for real time,
-unless a window is open: see [The window](#the-window).
+At the end of each simulation tick, `Time.tick` goes up by one and
+`Time.elapsed` by `Time.dt` (so render systems observe the completed tick
+count). Ticks run as fast as they can; nothing waits for real time, unless a
+window is open: see [The window](#the-window).
 
 ## Driving
 
@@ -1076,34 +1098,44 @@ end
 When a program ends, by its last statement, `exit` or a run-time error,
 its window closes.
 
-**Ticks keep real time while a window is open.** A tick does not begin
-until `Time.dt` real seconds after the tick before it began. With the
-default `Time.dt` that is sixty ticks a second, on every display. A tick
-that takes longer than `Time.dt` is followed at once by the next, and the
-time lost is not made up: the program runs slow, never in a burst. The
-first tick after `Window.open` begins at once. `Time.dt` is read each time,
-so a program that changes it changes its pace.
+**Ticks keep real time while a window is open.** In a shown, undriven window:
 
-Nothing about a tick depends on that wait. `Time.tick`, `Time.dt` and
-`Time.elapsed` are the simulated values they always were, and a program
-with no window open, a headless one, or a driven one ticks as fast as it
-can.
+- **`World.run`** runs a fixed-timestep accumulator loop in integer
+  nanoseconds:
+  - Simulation systems consume exact `Time.dt` quanta (with conservative ±0.2 ms
+    interval snapping to eliminate 59.94 Hz vs. 60 Hz phase-wrap stutters and
+    at most 8 catch-up ticks per frame; if persistently overloaded, the
+    accumulator clears so the simulation degrades cleanly to smooth slow motion).
+  - Render systems run at the display's refresh rate with `Time.alpha` in
+    `[0.0, 1.0)` (skipped on 0-tick frames when no render system reads
+    `Time.alpha` and no new tick has run, or during an interactive resize until
+    the next tick emits `WindowResized`).
+  - Surface presentation prefers `Mailbox`, then `Fifo`, then `Immediate`.
+    Non-blocking modes (and skipped `Fifo` frames) pace to the display's
+    refresh period queried from SDL 3 (falling back to 60 Hz).
+  - A window that is hidden, minimized or on another workspace skips rendering
+    and surface acquisition completely while keeping simulation ticks running at
+    their `Time.dt` pace (polling SDL events at least every 16.67 ms so unhide
+    and close respond promptly).
+- **Manual `World.tick`** keeps a 1:1 loop: each tick waits until `Time.dt`
+  real seconds after the tick before it began (the first after `Window.open`
+  begins at once), runs all simulation systems, and then runs all render
+  systems at `Time.alpha = 1.0` and presents the frame (skipped when hidden).
 
-**A frame for each tick.** When a tick ends while a window is open, the
-window shows a new **frame**: the window's size and background as they
-are then, and the list of what the tick drew (see [Drawing](#drawing)).
-Its picture is `Window.pixel_width` by `Window.pixel_height` pixels of the
-background with the draws over it, in order. A frame is first a list, and
-its picture is made from the list, on the device that GPU systems use: a
-window that is shown needs one (see [Without a display](#without-a-display)).
+Nothing about simulation depends on real time or display refresh rate.
+`Time.tick`, `Time.dt` and `Time.elapsed` are the simulated values they always
+were, `Time.alpha` cannot be read from simulation code, and a program with no
+window open, a headless one, or a driven one ticks as fast as it can.
 
-A shown window has each frame's picture made when its tick ends, once the
-device has finished the frame before: a program whose frames take the
-device longer than a tick runs slow, as one whose systems do. Showing a
-frame never waits for the display, so the display's rate changes neither
-the pace nor the output of a program. A window that is hidden, minimized
-or on another workspace has no pictures made and costs the program
-nothing more: its ticks go on, and so do its frames as lists.
+**A frame for each render pass.** Each render pass runs every render system in
+source order and produces a **frame**: the window's size and background as they
+are then, and the list of what the render systems drew (see
+[Drawing](#drawing)). Its picture is `Window.pixel_width` by
+`Window.pixel_height` pixels of the background with the draws over it, in
+order. A frame is first a list, and its picture is made from the list on the
+device that GPU systems use. Headless capture requires `MIDNIGHT_GPU_FLAGS`
+only (no SDL 3); showing a window on the desktop also requires
+`MIDNIGHT_WINDOW_FLAGS`.
 
 **Determinism.** A window brings its sizes, its closing, its focus and the
 keyboard and the mouse into a program from outside, and all of them enter
@@ -1161,9 +1193,22 @@ Each needs an open window.
 | `resize W H`   | The window becomes `W` by `H` points, each from 1 to 8192, as if resized at the desktop. Headless only. |
 | `scale S`      | A point becomes `S` pixels, a decimal number from 0.5 to 4 with at most six places; a pixel size is the size in points times `S`, halves rounded up. Headless only. |
 | `close`        | The window is closed, as if at the desktop.                |
+| `render`, `render ALPHA` | Run the program's render systems at `Time.alpha = 1.0` (or `ALPHA`, a non-negative decimal number from `0` to `1` with at most eight decimal places) to build the current frame, and present it when the window is shown. |
 | `capture FILE` | Write the last frame to `FILE` as a PNG.                   |
 | `draws`, `draws from N` | Print the last frame as text: its size, its background and its draws, in order, at most 100. See [The command `draws`](#the-command-draws). |
 
+- **Lazy headless rendering:** In headless mode, simulation ticks do not run
+  render systems automatically. Instead, `draws` or `capture` lazily runs the
+  render systems once at `Time.alpha = 1.0` if a new tick has completed since
+  the last render (and reuses that frame for subsequent `draws`/`capture` calls
+  until the next `tick` or `render`). On a shown driven window, the final tick
+  of `tick` or `tick N` renders and presents synchronously at `Time.alpha = 1.0`
+  before answering `tick`.
+- `render` and `render ALPHA` run the render systems immediately against the
+  current world state without advancing simulation ticks or mutating any
+  simulation state, including at tick 0 right after `Window.open`. Calling
+  `render` after `exit` ran mid-tick is an error (`can't \`render\`: the program
+  exited during a tick`).
 - `resize`, `scale` and `close` take effect in the tick that begins next,
   through the events above. `close` is carried out in its place among the
   commands of the keyboard and the mouse: in the tick it closes, what
@@ -1212,12 +1257,16 @@ so does a window the desktop makes larger than 8192 pixels on a side.
 component Ball
   x: Float32
   y: Float32
+  prev_x: Float32
+  prev_y: Float32
   dx: Float32
   dy: Float32
 end
 
 system move
   every Ball do |ball|
+    ball.prev_x = ball.x
+    ball.prev_y = ball.y
     ball.x += ball.dx
     ball.y += ball.dy
     ball.dx = -ball.dx if ball.x < 4.0 || ball.x > 316.0
@@ -1225,27 +1274,29 @@ system move
   end
 end
 
-system show
+render system show
   Draw.rect(0, 190, 320, 10, Color(40, 40, 60))
   every Ball do |ball|
-    Draw.circle(ball.x, ball.y, 4, Color(255, 200, 0))
+    rx = Math.lerp(ball.prev_x, ball.x, Time.alpha)
+    ry = Math.lerp(ball.prev_y, ball.y, Time.alpha)
+    Draw.circle(rx, ry, 4, Color(255, 200, 0))
   end
 end
 
 Window.background = Color(16, 16, 32)
 Window.open("Balls", 320, 200)
-spawn Ball(20, 30, 2, 1.5)
-spawn Ball(200, 90, -1, 2)
+spawn Ball(20, 30, 20, 30, 2, 1.5)
+spawn Ball(200, 90, 200, 90, -1, 2)
 World.run
 ```
 
-A program draws with statements. `Draw.rect`, `Draw.circle`, `Draw.line`,
-`Draw.triangle`, `Draw.text` and `Draw.image` each add one shape, text or
-image to the frame the tick ends with,
-and what is drawn later covers what was drawn earlier: systems in their
-order, statements in theirs. Nothing is drawn that the source does not
-draw, and there is no drawing state: a draw's position, size and color
-are its arguments.
+A program draws with statements inside `render system` (and `gpu render system`
+/ `strict gpu render system`). `Draw.rect`, `Draw.circle`, `Draw.line`,
+`Draw.triangle`, `Draw.text` and `Draw.image` each add one shape, text or image
+to the current render pass's frame, and what is drawn later covers what was
+drawn earlier: render systems in their source order, statements in theirs.
+Nothing is drawn that the source does not draw, and there is no drawing state:
+a draw's position, size and color are its arguments.
 
 `Draw` is a built-in name and can't be declared by a program. A program
 that names it has a window (see [The window](#the-window)). `Draw` is not
@@ -1308,38 +1359,57 @@ Draw.image(x, y, image, scale, color, angle: a)
   `angle`. A runtime error in an earlier argument (such as an out-of-range
   sheet index in `image`) stops the program before `angle` is evaluated.
 - Rotated `Draw.rect` and `Draw.image` are allowed everywhere the upright
-  statements are: ordinary systems, functions, top-level code, independent
-  loops on several cores, and GPU systems (strict and non-strict).
+  statements are: `render system`s, render-only helper `def`s, independent
+  loops on several cores inside `render system`s, and `gpu render system`s
+  (strict and non-strict).
 - `angle: 0` draws identically to the upright statement. A non-finite `angle`
   (`NaN`, `Infinity` or `-Infinity`) covers no pixels and is not a runtime
   error.
 - `Draw.circle`, `Draw.line`, `Draw.triangle` and `Draw.text` take no
   `angle:` (a compile error).
 
-**Where.** A draw may stand wherever a statement can: in a system, a
-function, top-level code, inside `every`, `on` and every loop. In a GPU
-system it follows the rules of
+**Where and read-only rules.** `Draw.*` statements and `Time.alpha` may appear
+only inside a render system (`render system`, `gpu render system`,
+`strict gpu render system`) or a helper `def` reachable solely from render
+systems. Writing a `Draw.*` statement or reading `Time.alpha` in a simulation
+`system`, `gpu system`, or top-level code (directly or through a helper `def`)
+is a compile error.
+
+Render systems are strictly **read-only** over simulation state (checked
+transitively across all called `def`s):
+
+- Allowed: reading component fields (`every`, `e[C]`, `e.has?(C)`, `e.alive?`,
+  `World.count`), constants, resource fields, `Time.tick`, `Time.dt`,
+  `Time.elapsed`, `Time.alpha`, `Window.*`, `Keyboard.*`, `Mouse.*`, local
+  variables (including mutating local lists), pure helper functions, and
+  `Draw.*` (subject to GPU rules in `gpu render system`).
+- Forbidden (compile error): writing any component field (`pos.x =`, `e[C] =`,
+  list mutators on component fields), writing any resource field (including
+  `Window.background =`, which must be set at top level or in a simulation
+  system), writing `Time.dt`, `spawn`, `despawn`, `add`, `remove`, `emit`,
+  `on`, `rand`, `rand(n)`, `srand`, `puts`, `print`, `clock`, `sleep`, `exit`,
+  `World.stop`, `World.tick`, `World.run`, and `Window.open`.
+
+In a `gpu render system`, draws also follow the rules of
 [Draws in a GPU system](#draws-in-a-gpu-system).
 
-**The frame.** While a window is open, each draw is added to a list. When
-a tick ends, the list becomes that tick's frame, with the window's size
-and background as they are then, and a new list begins. So the frame of a
-tick holds what was drawn since the tick before ended, in the order it was
-drawn: the draws of top-level code between two ticks come first, then
-those of the systems. `Window.open` begins a new list, and the frame it
-shows is the background.
+**Interpolation.** To render smoothly at higher refresh rates than the
+simulation tick rate, store the previous tick's pose on components (for
+example `prev_x`, `prev_y`, `prev_angle`), copy the current pose into `prev_*`
+at the start of the simulation system before integrating, and interpolate in
+the render system with `Math.lerp(prev, curr, Time.alpha)` and
+`Math.lerp_angle(prev_angle, angle, Time.alpha)`.
 
-A draw while no window is open adds nothing to any list: its arguments are
-evaluated, with everything that does, and the draw is dropped.
-
-A program draws again every tick whatever it wants to stay on screen.
-Nothing of a frame is carried into the next.
+**The frame.** Each render pass starts a fresh list, runs every render system
+in source order, and snapshots the list with the window's size and background
+as the new frame. `Window.open` begins with an empty frame of the background
+color. Nothing of a previous frame is carried into the next.
 
 **Order.** A draw covers what was drawn before it. The order is the order
-the statements run in: systems in source order, the statements of a system
-in theirs, and the entities of an `every` in visiting order. A draw is added
-when its arguments have been evaluated: in `Draw.rect(f(), 0, 8, 8, c)`,
-what `f` draws comes before the rectangle.
+the statements run in: render systems in source order, the statements of a
+render system in theirs, and the entities of an `every` in visiting order. A
+draw is added when its arguments have been evaluated: in
+`Draw.rect(f(), 0, 8, 8, c)`, what `f` draws comes before the rectangle.
 
 The visiting order of a query is deterministic and not specified (see
 [Queries](#queries)), and it changes when an entity is despawned: two
@@ -1347,7 +1417,7 @@ shapes of one `every` that overlap can change which is on top. What must be
 on top is drawn by a later statement:
 
 ```ruby
-system show
+render system show
   every Position, with: Floor do |pos|
     Draw.rect(pos.x, pos.y, 16, 16, Color(60, 60, 60))
   end
@@ -1357,9 +1427,9 @@ system show
 end
 ```
 
-**A program that draws opens a window.** A program that has a `Draw`
-statement and no `Window.open` anywhere is a compile error at its first
-draw:
+**A program that draws or declares a render system opens a window.** A program
+that declares a render system or has a `Draw` statement and no `Window.open`
+anywhere is a compile error:
 
 ```
 error: nothing opens a window for `Draw.rect` to draw in
@@ -1524,18 +1594,21 @@ center.
 ### Draws in a GPU system
 
 ```ruby
-gpu system show
+gpu render system show
   every Body do |body|
-    Draw.circle(body.x, body.y, 1.5, Color(255, 255, 255))
+    rx = Math.lerp(body.prev_x, body.x, Time.alpha)
+    ry = Math.lerp(body.prev_y, body.y, Time.alpha)
+    Draw.circle(rx, ry, 1.5, Color(255, 255, 255))
   end
 end
 ```
 
-A draw may stand directly in a GPU block: in the block itself, in an arm
-of an `if`, `unless` or `case` inside it, or before a modifier `if` or
-`unless`. It is a compile error in a loop inside the block, in the nested
-`every`, and in a function a GPU system calls, with the hint to draw from
-the block itself. A run thus makes each of the block's draws once at most.
+A draw may stand directly in a `gpu render system` (or `strict gpu render
+system`) block: in the block itself, in an arm of an `if`, `unless` or `case`
+inside it, or before a modifier `if` or `unless`. It is a compile error in a
+loop inside the block, in the nested `every`, and in a function a GPU system
+calls, with the hint to draw from the block itself. A run thus makes each of
+the block's draws once at most.
 
 ```
 error: a draw can't stand in a loop inside a GPU block
@@ -1576,7 +1649,7 @@ resource Score
   missed: Int = 0
 end
 
-system show
+render system show
   points = Score.points.to_s.rjust(5, "0")
   Draw.text(8, 8, "SCORE #{points}", 24, Color(255, 255, 255))
   if Score.missed >= 3
@@ -1701,7 +1774,7 @@ error: `Draw.text` can't stand in a GPU system
   --> stars.12am:14:5
    |
 14 |     Draw.text(star.x, star.y, "*", 12, Color(255, 255, 0))
-   |     ^^^^^^^^^ draw text from an ordinary system: a GPU system has no strings
+   |     ^^^^^^^^^ draw text in a `render system`: a GPU system has no strings
 ```
 
 It is the one error the statement gets there: its text is not checked
@@ -1738,7 +1811,7 @@ component Moth
   dx: Float32
 end
 
-system show
+render system show
   every Moth do |moth|
     wings = MOTH[(Time.tick / 6) % MOTH.frames]
     wings = wings.flip_x if moth.dx < 0
@@ -2539,12 +2612,14 @@ gpu system gravity
 end
 ```
 
-A system declared with `gpu system` runs its queries on the GPU, as compute
+A system declared with `gpu system` (or `gpu render system`, `strict gpu
+system`, `strict gpu render system`) runs its queries on the GPU, as compute
 shaders over the same component data the rest of the program uses. It is
-written in ordinary Midnight and takes its turn in the tick like any other
-system. The compiler checks that it is data-parallel: that the block of each
-`every` can run for every entity at once. Where no GPU can be used, the same
-system runs on the CPU and means the same thing.
+written in ordinary Midnight and takes its turn in the simulation tick (or
+render pass, for `gpu render system`) like any other system. The compiler
+checks that it is data-parallel: that the block of each `every` can run for
+every entity at once. Where no GPU can be used, the same system runs on the
+CPU and means the same thing.
 
 The body of a GPU system is one or more `every` statements and nothing else.
 Each of them is a **GPU block**, and one execution of a block, for one
@@ -2562,8 +2637,11 @@ one, these are allowed:
 - `while`, `until`, `loop` and the counting loops, with `break` and `next`;
 - constructing structs and components, reading and assigning their fields,
   and calling their methods and operators;
-- reading constants, resource fields and `Time`;
-- everything under [Numbers](#numbers), and `rand` and `rand(n)`;
+- reading constants, resource fields and `Time` (`Time.alpha` in a
+  `gpu render system` only);
+- everything under [Numbers](#numbers) (including `Math.lerp` and
+  `Math.lerp_angle`), and `rand` and `rand(n)` (in simulation `gpu system`s
+  only; forbidden in `gpu render system`);
 - `==` and `!=` on plain values, `Entity.none`, `Image()`, indexing a sheet
   (`SHEET[i]`, `SHEET.first`, `SHEET.last`), `.flip_x`, `.flip_y`,
   `.turn_cw`, `.turn_ccw`, `.turn_180`, and `.width` or `.height` of an
@@ -2571,9 +2649,9 @@ one, these are allowed:
 - calling functions that follow the rules below;
 - one nested `every`, directly inside the block: not inside a loop or a
   branch, and with no `every` inside it;
-- draws of shapes and images, directly in the block (including `Draw.rect`
-  and `Draw.image` with `angle:`, in both plain and strict GPU systems):
-  see [Draws in a GPU system](#draws-in-a-gpu-system).
+- draws of shapes and images, directly in the block of a `gpu render system`
+  (including `Draw.rect` and `Draw.image` with `angle:`, in both plain and
+  strict GPU render systems): see [Draws in a GPU system](#draws-in-a-gpu-system).
 
 Everything else is a compile error that names the construct and gives the
 reason: strings and lists in any form, `to_s`, `puts` and `print`, `spawn`,
@@ -3047,10 +3125,13 @@ overwrites it needs no upload, and an ordinary loop no download. This is a
 rule about cost; a program means the same whether or not a parameter is
 overwritten.
 
-**The plan.** Systems run in a fixed order, so the transfers follow from
-the source. `midnight plan FILE` prints the transfers of one tick, as ticks
-are once the program has settled, one line per transfer in the order they
-happen:
+**The plan.** Systems run in a fixed order — simulation systems in source order,
+then render systems in source order, then top-level code — so the transfers
+follow from the source. `midnight plan FILE` prints the transfers of one steady
+state tick plus render pass, one line per transfer in the order they happen
+(labeling render stages `render NAME` or `strict render NAME`, and keeping data
+written by a `gpu system` and read by a `gpu render system` on the GPU with no
+transfer):
 
 ```ruby
 component Position
@@ -3434,8 +3515,24 @@ A string inside a struct or list is shown quoted, with escapes.
 | `min(a, b)`, `max(a, b)`   | `Int` if both are `Int`, otherwise `Float`.       |
 
 `Math.sqrt`, `Math.sin`, `Math.cos`, `Math.tan`, `Math.atan2(y, x)`,
-`Math.exp` and `Math.log` take and return `Float`; angles are in radians.
+`Math.exp`, `Math.log`, `Math.lerp(a, b, t)` and
+`Math.lerp_angle(from, to, t)` take and return `Float`; angles are in radians.
 `Math::PI` and `Math::E` are constants.
+
+- **`Math.lerp(a, b, t)`** computes exact linear interpolation between `a` and
+  `b` by fraction `t` (no FMA; exact endpoints `Math.lerp(a, b, 0.0) == a` and
+  `Math.lerp(a, b, 1.0) == b`, exact stationary identity `Math.lerp(a, a, t) ==
+  a` for finite values, monotonic on `[0, 1]`, extrapolates outside `[0, 1]`).
+  Works in ordinary 64-bit code, constants, split loops, plain GPU systems and
+  `strict gpu` systems.
+- **`Math.lerp_angle(from, to, t)`** computes shortest-arc linear interpolation
+  between angles `from` and `to` (in radians) by fraction `t`, wrapping across
+  `±Math::PI` (breaking exact `±Math::PI` ties in the positive direction,
+  keeping full precision for deltas in `(-π, π]`, and returning `NaN` for
+  non-finite `from`/`to` or `NaN` `t`). Works everywhere `Math.lerp` works.
+  `Math.mix`, `Math.angle_lerp`, `Math.slerp_angle`, and bare `lerp`, `mix`
+  and `lerp_angle` (where the program defines none) are compile errors naming
+  `Math.lerp` or `Math.lerp_angle`.
 
 In ordinary code (top-level code, constants, functions, ordinary systems and
 independent loops on several cores), `Math.sin`, `Math.cos`, `Math.tan` and
@@ -3737,11 +3834,11 @@ operations:
 - nothing for reading a variable, a constant, a resource field, a field
   of `Time`, or `width` or `height` of an image the compiler knows, and
   nothing for assigning a whole variable;
-- 4 for `e[C]` and `World.count`;
-- 8 for `/`, `%`, `**` and a `Math` function (including `Math.sin`,
-  `Math.cos`, `Math.tan` and `Math.atan2` in both ordinary and GPU code),
-  and for `despawn`, `add`, `remove`, `emit` and a draw (upright or rotated
-  shapes and images alike);
+- 4 for `e[C]`, `World.count` and `Math.lerp`;
+- 8 for `/`, `%`, `**` and other `Math` functions (including `Math.lerp_angle`,
+  `Math.sin`, `Math.cos`, `Math.tan` and `Math.atan2` in both ordinary and GPU
+  code), and for `despawn`, `add`, `remove`, `emit` and a draw (upright or
+  rotated shapes and images alike);
 - for a branch, its condition and the heaviest of its arms;
 - for a loop that is not a query, 8 times its body;
 - for a call, the weight of the function, and 64 for one that recurses;
@@ -4018,7 +4115,7 @@ field       = IDENT ":" type [ "=" expr ]
 def         = "def" (IDENT | OPERATOR) [ "(" [ param { "," param } ] ")" ]
               [ "->" type ] NL block "end"
 param       = IDENT ":" type
-system      = [ "strict" ] [ "gpu" ] "system" IDENT NL block "end"
+system      = [ "strict" ] [ "gpu" ] [ "render" ] "system" IDENT NL block "end"
 type        = TYPE | "[" type "]"
 
 block       = { statement NL }
@@ -4083,7 +4180,7 @@ argument on `Draw.rect` and `Draw.image`; it is not an expression. The `NL` afte
 block, may be left out when the block goes on along the same line:
 `xs.length.times do |i| xs[i] *= 2 end`.
 
-## Not in 0.14
+## Not in 0.15
 
 These are deliberately absent from this version: optional values and `nil`,
 maps and sets, ranges and slices, string indexing, user-defined generics,
@@ -4097,8 +4194,9 @@ entities, and calling C libraries.
 A window leaves these out: sound, models and fonts as assets;
 more than one window at a time; closing, resizing, moving or renaming the
 window from the program, full screen and an icon; refusing a close the
-user asked for; and running faster or slower than real time while a
-window is open.
+user asked for; user VSync or frame-rate cap knobs; explicit `World.render`
+for manual loops; automatic `prev` tracking or mutable render-only state;
+and `Draw.clear`.
 
 Drawing leaves these out: loading or making pictures while a program runs;
 stretching an image to a separate width and height, custom rotation pivots

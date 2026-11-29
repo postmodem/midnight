@@ -37,7 +37,7 @@ The first line of every JSON form, from the compiler and from a program,
 is
 
 ```json
-{"kind":"midnight","format":3,"version":"0.14.0"}
+{"kind":"midnight","format":3,"version":"0.15.0"}
 ```
 
 `format` is the version of the forms on this page, an integer; `version`
@@ -132,7 +132,7 @@ writes the first line and nothing else.
 | ----------- | ----- |
 | `direction` | `upload` or `download` |
 | `component` | the component's name |
-| `from`, `to` | `{"system": NAME, "strict": BOOL}`, or `{"top_level": true}` for the top-level code |
+| `from`, `to` | `{"system": NAME, "strict": BOOL}` (plus optional `"render": true` for a render system), or `{"top_level": true}` for the top-level code |
 | `rows`      | true when only the rows concerned move |
 | `on`        | optional: the structural change the transfer happens because of: `spawn`, `despawn`, `add` or `remove` |
 
@@ -147,7 +147,7 @@ writes the first line and nothing else.
 | Member    | Value |
 | --------- | ----- |
 | `file`, `line` | where the `every` is |
-| `in`      | `{"system": NAME, "gpu": BOOL, "strict": BOOL}`, `{"def": NAME}` (`Vec2.length` for a method), or `{"top_level": true}` |
+| `in`      | `{"system": NAME, "gpu": BOOL, "strict": BOOL}` (plus optional `"render": true` for a render system), `{"def": NAME}` (`Vec2.length` for a method), or `{"top_level": true}` |
 | `terms`   | the terms' names in order; the text prints them after `every `, joined by `, ` |
 | `with`, `without` | the filters' names, which the text does not print |
 | `runs`    | `gpu`, `cores` or `one_core` |
@@ -251,6 +251,7 @@ the tick that last ended), then members by command:
 | ------- | ------- |
 | `tick`, `tick N` | `ran` (the ticks that ran), `ended` (true when the program ended first) |
 | `resize`, `scale`, `close`, `quit`, the keyboard and mouse commands | none |
+| `render`, `render ALPHA` | `alpha` (`Float`: `1.0` when omitted, or `ALPHA`) |
 | `capture FILE` | `file`, `frame_tick`, `pixel_width`, `pixel_height`, `crc` (eight hex digits, as the text) |
 | `draws`, `draws from N` | `frame_tick`, `width`, `height`, `background` (a color, with the `a` the program gave it), `count` (the draws in the frame, all of them), `from` (the first draw listed), `draws`: an array of at most 100 shapes |
 | `query …` | `count` (the entities that match, all of them), `from` (the first row listed), `rows`: an array of at most 100 rows |

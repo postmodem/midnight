@@ -1220,7 +1220,7 @@ mod tests {
 
     #[test]
     fn a_form_begins_with_the_midnight_line() {
-        let first = "{\"kind\":\"midnight\",\"format\":3,\"version\":\"0.14.0\"}\n";
+        let first = "{\"kind\":\"midnight\",\"format\":3,\"version\":\"0.15.0\"}\n";
         assert_eq!(parse_form(first).unwrap(), vec![]);
         let lines = parse_form(&format!("{first}{{\"kind\":\"x\"}}\n")).unwrap();
         assert_eq!(lines[0].kind(), "x");

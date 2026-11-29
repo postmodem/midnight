@@ -59,8 +59,8 @@ Environment:
   MIDNIGHT_GPU_FLAGS     flags that build and link the GPU runtime against
                          wgpu-native; without them GPU systems run on the CPU
   MIDNIGHT_WINDOW_FLAGS  flags that build and link the window runtime against
-                         SDL 3; without them and MIDNIGHT_GPU_FLAGS windows
-                         run only headless
+                         SDL 3; without them windows run only headless (while
+                         MIDNIGHT_GPU_FLAGS still enables headless capture)
 ";
 
 /// Exit status for a program with errors.

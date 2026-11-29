@@ -1,6 +1,6 @@
 # 0015 — Render and renderer decoupling
 
-- **Status:** approved
+- **Status:** implemented
 - **Depends on:** 0018
 
 ## Goal
@@ -1405,3 +1405,74 @@ The reference (`docs/language.md`) changes in these places:
     window rendering ends with no sanitizer report and no live buffer,
     headless and inside the window compositor.
 13. No test, check or app opens a window on the desktop it is run from.
+
+---
+
+## Outcome
+
+Implemented in Midnight **0.15.0** (JSON `format` stays `3`).
+
+### Verification
+
+- **Render systems, read-only isolation, and `Time.alpha`:**
+  Reserved `render`, parsed `[strict] [gpu] [render] system`, added
+  `System.render`, `TimeField::Alpha`, and
+  `Capabilities.{render_systems, render_uses_alpha}`, and enforced render-only
+  reachability (`Draw.*`, `Time.alpha`), `Window.open` presence, and full
+  transitive read-only isolation across CPU and GPU render systems (including
+  uncalled mixed helpers and mutual recursion). Covered by 17 new
+  `tests/fail/` diagnostics, checker unit tests, `tests/plan/render.12am`,
+  `tests/loops/render.12am`, `tests/json/render_{plan,loops,run}.12am`, and
+  `src/bin/midnight-eval/grade.rs` unit tests.
+- **Exact interpolation math (`Math.lerp` and `Math.lerp_angle`):**
+  Implemented across ordinary 64-bit C (`-ffp-contract=off`), constant
+  expressions, split loops (`cores`), plain 32-bit GPU systems, and
+  `strict gpu` systems (`s32_lerp`, `s32_lerp_angle`). Covered by
+  `tests/run/math_lerp.12am`, `tests/run/math_lerp_gpu.12am`, and
+  `tests/fail/math_lerp.12am` (including toolkit alias hints).
+- **Decoupled phases, lazy headless rendering, and `render [ALPHA]`:**
+  Split `MnProgram` into simulation and render system tables, added
+  phase-scoped `mn_gpu_submit()`, `sim_tick()`, `mn_window_render(alpha)`,
+  lazy headless rendering on `draws`/`capture`/`render`, and the
+  `render [ALPHA]` drive command (text and JSON `format: 3`). Covered by
+  `tests/run/render_alpha.12am`, `tests/run/render_alpha_gpu.12am`,
+  `tests/run/render_exit_unrendered.12am`, `tests/run/render_lazy_stats.12am`,
+  `tests/panic/render_gpu_error_{draws,render}.12am`,
+  `tests/session/render.12am`, `render_post_exit_and_gpu_error_in_session`,
+  and migrated tests, benchmarks, and examples (`examples/drift.12am` with
+  CPU `Math.lerp` + `Math.lerp_angle`, `examples/flock.12am` with zero-copy
+  `gpu system swirl` → `gpu render system show` and empty `midnight plan`).
+- **Three-way C runtime split and decoupled `World.run`:**
+  Split `runtime/midnight_window.c` into `runtime/midnight_render.h`/`.c`
+  (offscreen `RGBA8Unorm` target, serial-tracked view, readback),
+  `runtime/midnight_render_2d.c` (2D shapes, `MN_TEXT`, `MN_IMAGES` `#embed`,
+  zero SDL 3 / `WGPUSurface`), and `runtime/midnight_window.h`/`.c` (SDL 3,
+  `WGPUSurface`, serial-checked blit, `Mailbox` → `Fifo` → `Immediate`,
+  display refresh rate query, `FOCUS_GAINED` unhide, pre-render skip checks,
+  non-fatal `Timeout`). Decoupled `-DMN_RENDER` (`MIDNIGHT_GPU_FLAGS`) from
+  `-DMN_WINDOW_SHOW` (`MIDNIGHT_WINDOW_FLAGS`) in `src/driver.rs`, and
+  implemented the integer-nanosecond fixed-timestep accumulator loop in
+  `runtime/midnight_window_state.c`. Verified by
+  `window_headless_capture_without_sdl` (headless PNG capture matching the
+  reference renderer without SDL 3), `window_decoupled_run` (30 Hz simulation
+  decoupled from display refresh rate and hidden-workspace pacing), and
+  `window_keeps_time` (60 Hz, 144 Hz, and hidden workspace for both manual
+  `World.tick` and decoupled `World.run`).
+- **Full suite:** 469 compiler unit tests, 5 `midnight-eval` unit tests, 96
+  eval harness tests, 140 integration suite tests, `gpu_programs` (238 builds
+  of 119 programs), `window_drawn` (200 runs of 25 programs, 272 captures),
+  `window_frames` (8 runs of 4 programs, 530 captures),
+  `gpu_stats_match_expected` (36 runs of 18 programs), `window_headless_capture_without_sdl`,
+  `tsan_programs` and `tsan_pool_stress`, `window_shown`,
+  `window_keeps_time`, `window_decoupled_run`, `skill_is_short_and_works`
+  (`skills/midnight/SKILL.md` at 147 lines), `cargo clippy --all-targets -- -D warnings`,
+  `cargo fmt --check`, `nix flake check`, `nix run .#gpu-test`, and
+  `nix run .#window-test` all pass cleanly.
+
+### Differences from the design
+
+- In `tests/run/math_lerp_gpu.12am`, the `Math.lerp(-0.0, -0.0, 0.5)` signed-zero
+  check is tagged `StrictOnly` alongside the subnormal check: plain WGSL
+  allows contracting `(1.0 - t) * a` into `fma(-t, a, a)` on GPU devices
+  (yielding `+0.0`), whereas `strict gpu` forbids contraction and preserves
+  `-0.0` bit-identically across CPU and GPU devices.

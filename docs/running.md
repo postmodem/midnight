@@ -53,10 +53,11 @@ and the device then holds four bytes for each texel.
 MIDNIGHT_GPU=stats MIDNIGHT_WINDOW=headless MIDNIGHT_DRIVE=examples/flock.drive nix run . -- run examples/flock.12am
 ```
 
-runs `examples/flock.12am`, where a GPU system moves 100,000 points and
-draws them: after the first tick, which sends the points, nothing crosses
-between CPU and GPU memory until `draws` brings the shapes back to print
-them.
+runs `examples/flock.12am`, where `gpu system swirl` moves 100,000 points and
+`gpu render system show` draws them: after the first tick, which sends the
+points, nothing crosses between CPU and GPU memory, and headless rendering
+skips unobserved ticks until `draws` lazily renders and brings the shapes back
+to print them.
 
 With no device, because none was found or `off` is set, every GPU system
 runs on the CPU, its rows divided among the cores. A single `every` also
@@ -218,8 +219,9 @@ midnight drive [--session NAME] [--format json] -
 ## A window, headless and driven
 
 `MIDNIGHT_WINDOW=headless` runs a program with a window without a display:
-the window exists in the program only, and ticks run as fast as they can.
-`info` prints a line when a window opens.
+the window exists in the program only, ticks run as fast as they can, and
+render systems run lazily on demand when `draws`, `capture`, or `render [ALPHA]`
+is requested. `info` prints a line when a window opens.
 
 ```sh
 MIDNIGHT_WINDOW=headless MIDNIGHT_DRIVE=examples/shapes.drive nix run . -- run examples/shapes.12am

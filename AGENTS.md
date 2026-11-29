@@ -69,10 +69,17 @@ second binary of the crate. `README.md` has the overview.
   `midnight_gpu_host.c`, `midnight_window_state.c`, `midnight_png.c`,
   `midnight_loops.c`). Generated code never includes it.
 - `runtime/midnight_gpu.h` is what the runtime and `midnight_gpu.c` need
-  from each other, and what `midnight_window.c` needs of the device.
-  Generated code never includes it.
+  from each other, and what `midnight_render.c`, `midnight_render_2d.c` and
+  `midnight_window.c` need of the device. Generated code never includes it.
+- `runtime/midnight_render.h` is what the runtime, `midnight_render.c`,
+  `midnight_render_2d.c` and `midnight_window.c` need of the offscreen
+  renderer and its 2D pass (`MnSpan`, `MnFrame`, `mn_render_record`,
+  `mn_render_target_view`, `mn_render_read`, `mn_render_finish`).
+  `midnight_render.c` and `midnight_render_2d.c` use neither SDL 3 nor
+  `WGPUSurface`. Generated code never includes it.
 - `runtime/midnight_window.h` is what the runtime and `midnight_window.c`
-  need from each other. Generated code never includes it.
+  need from each other (SDL 3 window, input polling, `WGPUSurface`
+  presentation and blit). Generated code never includes it.
 - `runtime/midnight_pool.h` is what `midnight_loops.c` and `midnight_pool.c`
   need from each other. Generated code never includes it, and
   `midnight_pool.c` uses nothing of the rest of the runtime.
@@ -145,26 +152,30 @@ command that needs it.
   with neither links neither it nor `wgpu-native`.
 - `midnight_window_state.c` is compiled with `-DMN_WINDOW` only into
   programs with a window (using `clock_nanosleep` on Linux or `nanosleep`
-  on macOS for pacing when shown). `midnight_window.c` (C11 with libc,
-  libm, SDL 3 and `wgpu-native`; when built with `-DMN_IMAGES`, it uses the
-  C23 `#embed` extension under a pragma to embed `midnight_images.bin`) and
-  `midnight_png.c` are compiled, with `-DMN_FRAMES` and `midnight_gpu.c`,
-  only into programs with a window when `MIDNIGHT_GPU_FLAGS` and
-  `MIDNIGHT_WINDOW_FLAGS` are both set. `midnight_window.c` is called from
-  the thread that runs the ticks and no other. A headless window never
-  starts SDL.
+  on macOS for pacing when shown). `midnight_render.c`, `midnight_render_2d.c`
+  (C11 with libc, libm and `wgpu-native`; when built with `-DMN_IMAGES`,
+  `midnight_render_2d.c` uses the C23 `#embed` extension under a pragma to
+  embed `midnight_images.bin`), and `midnight_png.c` are compiled, with
+  `-DMN_RENDER` and `midnight_gpu.c`, into programs with a window whenever
+  `MIDNIGHT_GPU_FLAGS` is set, enabling headless `capture` without SDL 3.
+  `midnight_window.c` (C11 with libc, libm, SDL 3 and `wgpu-native`) is
+  compiled with `-DMN_WINDOW_SHOW` only when both `MIDNIGHT_GPU_FLAGS` and
+  `MIDNIGHT_WINDOW_FLAGS` are set. `midnight_render*.c` and
+  `midnight_window.c` are called from the thread that runs the ticks and no
+  other. A headless window never starts SDL.
 - In a program that draws text, the driver writes `midnight_font.h`, the
-  font's table made from `runtime/font.txt`, beside `midnight_window.c`,
-  and builds with `-DMN_TEXT`; only `midnight_window.c` includes the
-  header, and generated code never does. A program that draws no text is
-  built without either, and its C and shaders are those it had before
-  text existed.
+  font's table made from `runtime/font.txt`, beside `midnight_render_2d.c`,
+  and builds with `-DMN_TEXT` whenever `-DMN_RENDER` is enabled; only
+  `midnight_render_2d.c` includes the header, and generated code never does.
+  A program that draws no text is built without either, and its C and
+  shaders are those it had before text existed.
 - In a program that draws images (`Draw.image`), the driver writes
   `midnight_images.bin`, every declaration's RGBA texels in declaration
-  order, beside `midnight_window.c`, and builds with `-DMN_IMAGES`; only
-  `midnight_window.c` embeds the file via `#embed`, and generated code
-  never does. A program with no `Draw.image` is built without either, and
-  its generated shaders (and C, when it declares no image) are unchanged.
+  order, beside `midnight_render_2d.c`, and builds with `-DMN_IMAGES`
+  whenever `-DMN_RENDER` is enabled; only `midnight_render_2d.c` embeds the
+  file via `#embed`, and generated code never does. A program with no
+  `Draw.image` is built without either, and its generated shaders (and C,
+  when it declares no image) are unchanged.
 - All of them must stay free of anything that makes a program's output
   depend on addresses, hash order of pointers or wall-clock time (apart
   from `clock`, `sleep` and `srand` with no argument). With

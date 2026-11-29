@@ -52,7 +52,9 @@ spawn Case(2, 1.0e8, 1.0, neg_zero)
 spawn Case(3, 0.3, 0.3, 0.7)
 spawn Case(4, neg_zero, 0.0, 0.0)
 spawn Case(5, 0.0, neg_zero, 1.0)
-spawn Case(6, neg_zero, neg_zero, 0.5)
+# Plain WGSL may contract `(1.0 - t) * a` into `fma(-t, a, a)`, turning `-0.0`
+# into `+0.0`; `strict gpu` forbids contraction and preserves `-0.0`.
+spawn Case(6, neg_zero, neg_zero, 0.5), StrictOnly
 spawn Case(7, 1.0, 1.0, inf)
 spawn Case(8, inf, inf, 0.5)
 spawn Case(9, nan, 1.0, 0.5)
