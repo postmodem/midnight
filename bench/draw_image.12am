@@ -1,0 +1,77 @@
+# IMAGES opaque images of 16 by 16 pixels, drawn by a GPU system in a
+# window of 1920 by 1080 at a scale of 1, optionally over an image that
+# fills the window, for TICKS ticks with no pause between them. Prints
+# the time per tick.
+#
+# bench/draws.sh runs it with IMAGES and BACKDROP set to several values,
+# shown in the compositor of the window tests and headless, as it runs
+# bench/draw_frame.12am.
+
+IMAGES = 100_000
+BACKDROP = false
+TICKS = 200
+WHITE = Color(255, 255, 255)
+
+SPRITE_COLORS = [
+  Color(36, 48, 84),
+  Color(72, 132, 196),
+  Color(148, 204, 232),
+  Color(244, 224, 148)
+]
+
+SPRITE = Image(16, 16, SPRITE_COLORS, [
+  "0000000000000000",
+  "0111111111111110",
+  "0122222222222210",
+  "0122333333332210",
+  "0123322222233210",
+  "0123221111223210",
+  "0123211331123210",
+  "0123213333123210",
+  "0123213333123210",
+  "0123211331123210",
+  "0123221111223210",
+  "0123322222233210",
+  "0122333333332210",
+  "0122222222222210",
+  "0111111111111110",
+  "0000000000000000"
+])
+
+BACK = Image("art/backdrop.png")
+
+component Spot
+  x: Float32
+  y: Float32
+end
+
+system backdrop
+  Draw.image(0, 0, BACK, 1, WHITE) if BACKDROP
+end
+
+gpu system show
+  each Spot do |s|
+    Draw.image(s.x, s.y, SPRITE, 1, WHITE)
+  end
+end
+
+Time.dt = 0.0
+Window.open("Draw image", 1920, 1080)
+IMAGES.times do |i|
+  spawn Spot((i * 37) % 1904, (i * 101) % 1064)
+end
+
+# The first ticks build the pipelines and send the spots and texels.
+10.times do
+  World.tick
+end
+
+start = clock
+TICKS.times do
+  World.tick
+end
+seconds = clock - start
+
+puts "images: #{IMAGES}"
+puts "backdrop: #{BACKDROP}"
+puts "ms_per_tick: #{(seconds * 1000 / TICKS).round(3)}"

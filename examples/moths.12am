@@ -1,0 +1,187 @@
+# Moths flutter toward a warm lamp that follows the mouse through a night
+# sky. Each moth flaps through the frames of a sprite sheet and mirrors
+# when it turns; the moon is a PNG, and the lamp and stars are pictures
+# written in the source. Escape or closing the window ends the program.
+#
+#   nix run . -- run examples/moths.12am
+#
+# List the pictures the program is built from:
+#
+#   nix run . -- assets examples/moths.12am
+#
+# Run it headless, with its commands, to see its frames as text:
+#
+#   MIDNIGHT_WINDOW=headless MIDNIGHT_DRIVE=examples/moths.drive \
+#     nix run . -- run examples/moths.12am
+
+WHITE = Color(255, 255, 255)
+
+# Original pixel art for this repository, under the repository's license.
+MOTH = Sheet("art/moth.png", 16, 16)
+# Original pixel art for this repository, under the repository's license.
+MOON = Image("art/moon.png")
+
+LAMP_COLORS = [
+  Color(58, 52, 64),
+  Color(124, 92, 62),
+  Color(232, 146, 48),
+  Color(255, 208, 84),
+  Color(255, 248, 204),
+  Color(186, 114, 54)
+]
+
+# Original pixel art for this repository, under the repository's license.
+LAMP = Image(8, 12, LAMP_COLORS, [
+  "...00...",
+  "..0110..",
+  ".011110.",
+  "00000000",
+  ".023320.",
+  ".034430.",
+  ".034430.",
+  ".023320.",
+  ".052250.",
+  "00000000",
+  ".011110.",
+  "..0000.."
+])
+
+STAR_COLORS = [
+  Color(168, 184, 232),
+  Color(220, 228, 255),
+  Color(255, 255, 255)
+]
+
+# Original pixel art for this repository, under the repository's license.
+STAR = Image(5, 5, STAR_COLORS, [
+  "..0..",
+  "..1..",
+  "01210",
+  "..1..",
+  "..0.."
+])
+
+component Moth
+  x: Float
+  y: Float
+  dx: Float
+  dy: Float
+  pull: Float
+  swirl: Float
+  phase: Int
+  tint: Color
+end
+
+component Star
+  fx: Float
+  fy: Float
+  scale: Int
+  phase: Int
+  period: Int
+end
+
+resource Lamp
+  x: Float = 160.0
+  y: Float = 100.0
+end
+
+# A triangle wave between 0 and `top`, rising for half of `period` and
+# falling for the other half.
+def wave(tick: Int, phase: Int, period: Int, top: Int) -> Int
+  step = (tick + phase) % period
+  half = period / 2
+  level = step < half ? step : period - step
+  (level * top) / half
+end
+
+system guide
+  if Mouse.inside?
+    Lamp.x = Mouse.x
+    Lamp.y = Mouse.y
+  else
+    Lamp.x = Window.width / 2.0
+    Lamp.y = Window.height / 2.0
+  end
+  World.stop if Keyboard.pressed?(Key::Escape)
+end
+
+system flutter
+  each Moth do |moth|
+    tx = Lamp.x - moth.x
+    ty = Lamp.y - moth.y
+    dist = Math.sqrt(tx * tx + ty * ty)
+    if dist > 1.0
+      ux = tx / dist
+      uy = ty / dist
+      moth.dx += ux * moth.pull - uy * moth.swirl
+      moth.dy += uy * moth.pull + ux * moth.swirl
+    end
+    moth.dx *= 0.96
+    moth.dy *= 0.96
+    moth.x += moth.dx
+    moth.y += moth.dy
+  end
+end
+
+system show
+  each Star do |star|
+    alpha = 105 + wave(Time.tick, star.phase, star.period, 150)
+    Draw.image(
+      star.fx * Window.width,
+      star.fy * Window.height,
+      STAR,
+      star.scale,
+      Color(255, 250, 224, alpha)
+    )
+  end
+
+  moon_scale = (Window.height / 64).clamp(2, 8)
+  moon_size = MOON.width * moon_scale
+  moon_x = Window.width - moon_size - 20.0
+  moon_y = 16.0
+  Draw.circle(
+    moon_x + moon_size * 0.5,
+    moon_y + moon_size * 0.5,
+    moon_size * 0.68,
+    Color(210, 224, 255, 18)
+  )
+  Draw.image(moon_x, moon_y, MOON, moon_scale, WHITE)
+
+  pulse = wave(Time.tick, 0, 40, 4)
+  Draw.circle(Lamp.x, Lamp.y, 54.0 + pulse, Color(255, 190, 70, 28))
+  Draw.circle(Lamp.x, Lamp.y, 30.0 + pulse * 0.5, Color(255, 224, 118, 52))
+  Draw.image(Lamp.x - LAMP.width * 2, Lamp.y - LAMP.height * 2, LAMP, 4, WHITE)
+
+  each Moth do |moth|
+    wings = MOTH[((Time.tick + moth.phase) / 4) % MOTH.frames]
+    wings = wings.flip_x if moth.dx < 0.0
+    Draw.image(moth.x - wings.width, moth.y - wings.height, wings, 2, moth.tint)
+  end
+end
+
+Window.background = Color(16, 16, 32)
+Window.open("Moths", 320, 200)
+
+spawn Star(0.07, 0.11, 2, 0, 50)
+spawn Star(0.18, 0.28, 1, 14, 38)
+spawn Star(0.29, 0.09, 1, 27, 46)
+spawn Star(0.41, 0.21, 2, 9, 60)
+spawn Star(0.54, 0.10, 1, 31, 42)
+spawn Star(0.67, 0.24, 2, 17, 52)
+spawn Star(0.76, 0.12, 1, 4, 40)
+spawn Star(0.11, 0.62, 1, 19, 54)
+spawn Star(0.24, 0.81, 2, 11, 48)
+spawn Star(0.46, 0.74, 1, 22, 48)
+spawn Star(0.61, 0.58, 1, 33, 56)
+spawn Star(0.79, 0.66, 2, 6, 44)
+spawn Star(0.91, 0.52, 1, 25, 46)
+spawn Star(0.88, 0.84, 1, 13, 52)
+
+spawn Moth(44.0, 56.0, 1.4, 0.3, 0.24, 0.07, 0, WHITE)
+spawn Moth(268.0, 148.0, -1.2, -0.5, 0.22, -0.06, 4, Color(224, 255, 232))
+spawn Moth(64.0, 162.0, 1.1, -0.8, 0.26, -0.08, 8, Color(255, 232, 204))
+spawn Moth(248.0, 62.0, -1.5, 0.6, 0.20, 0.06, 12, Color(240, 228, 255))
+spawn Moth(148.0, 178.0, 0.4, -1.3, 0.25, 0.05, 2, Color(255, 246, 214))
+
+World.run
+puts "closed after #{Time.tick} ticks"

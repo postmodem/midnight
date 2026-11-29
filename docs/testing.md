@@ -21,6 +21,12 @@ from the language reference to individual tests.
   exactly that, with status 0. Each program begins with an `# expect:`
   comment that states the intent the `.loops` is reviewed against. Every
   reason `midnight loops` can print has a program here.
+- `tests/assets/NAME.12am` with `NAME.assets`: `assets_match_expected` runs
+  `midnight assets` and requires exactly that output, with status 0;
+  `UPDATE_EXPECT=1` rewrites `.assets` files. `assets_writes_its_images`
+  requires `--write` (at scales 1 and 3) to write the declared texels with
+  identical bytes across runs, and checks each error of `--write` and
+  `--scale`.
 - `examples/NAME.12am` with `NAME.out`: as `tests/run`.
 - Every program above runs with `MIDNIGHT_GPU=off`: GPU systems run their CPU
   implementation, so the suite needs no device and is exact.
@@ -37,6 +43,13 @@ from the language reference to individual tests.
 - Text: `font_file_is_the_font` requires `runtime/font.txt` to have the
   form, the 191 glyphs and the header the reference's "Text" and spec 0011
   give it, and the table the driver writes from it to hold the same bits.
+- Images and PNGs: `tests/png/` holds the 176 files of PngSuite with
+  `PngSuite.LICENSE` and `expected.txt`; `png_suite_is_read` requires
+  `midnight assets --format json` of a program declaring every valid file
+  to give those sizes and CRCs, and `check` of each corrupt file to give
+  its exact error. `images_are_the_files` requires the bytes of
+  `midnight_images.bin` the driver writes to match the texels `midnight
+  assets` reports, in order.
 - Every program runs with `MIDNIGHT_DRIVE` set to its `NAME.drive` file,
   `capture` lines blanked, or to an empty file, and a program with a
   window with `MIDNIGHT_WINDOW=headless`; the display variables name
@@ -72,7 +85,7 @@ from the language reference to individual tests.
   `check`, `plan` and `loops --format json` to every `.err`, `.plan`
   and `.loops` file.
 - `tests/json/NAME.12am` with `NAME.json`: exactly what `check`,
-  `plan` or `loops --format json` prints, as its first line `# json:
+  `plan`, `loops` or `assets --format json` prints, as its first line `# json:
   COMMAND` says, or, for `# json: run`, the standard error of a
   headless run with `NAME.drive` and `MIDNIGHT_FORMAT=json`; the first
   line's version is written `VERSION`. `UPDATE_EXPECT=1` rewrites them.
@@ -127,8 +140,8 @@ With `MIDNIGHT_TEST_GPU=software` (llvmpipe) or
 `MIDNIGHT_TEST_GPU=hardware` (the machine's GPU), the tests
 `gpu_programs`, `gpu_stats_match_plan`, `gpu_stats_match_expected`,
 `gpu_driver_finds_its_parts`, `gpu_strict_div_sqrt`, `window_frames`,
-`window_drawn`, `text_stats` and `session_capture` also run, on release
-and debug builds.
+`window_drawn`, `text_stats`, `image_stats`, `the_limit_of_texels` and
+`session_capture` also run, on release and debug builds.
 Without it they do nothing. `checks.gpu` is the software mode in the build
 sandbox; `apps.gpu-test` is the hardware mode, on the device the Vulkan
 loader finds, which a `VK_DRIVER_FILES` the caller sets chooses.
@@ -191,15 +204,25 @@ loader finds, which a `VK_DRIVER_FILES` the caller sets chooses.
   `tests/render/mod.rs`, the reference renderer, makes of that `draws`
   answer: every byte equal, but for a pixel under translucent draws,
   which may differ by one for each of them. The renderer states
-  "Which pixels a shape covers", "Color" and "Which pixels text covers"
-  apart from the shaders, reads the glyphs from `runtime/font.txt`, and
-  has unit tests of its own.
+  "Which pixels a shape covers", "Color", "Which pixels text covers" and
+  "Which pixels an image covers" apart from the shaders, reads the glyphs
+  from `runtime/font.txt` and declared images from the PNGs `midnight
+  assets --write` writes (via `check_drawn`), and has unit tests of its own.
 - `text_stats` runs `tests/run/text_stats.12am`, which draws shapes and
   text and captures a frame each tick, on the device with
   `MIDNIGHT_GPU=stats`, in both build modes, and requires the `stats`
   lines of `tests/run/text_stats_shapes.12am`, the same program with no
   `Draw.text`, run the same way: a span of shapes and text counts the
   uploads it counts without its text.
+- `image_stats` runs `tests/run/image_stats.12am`, which draws shapes, text
+  and images and captures a frame each tick, on the device with
+  `MIDNIGHT_GPU=stats`, in both build modes, and requires the `stats` lines
+  of `tests/run/image_stats_shapes.12am`, the same program with every
+  `Draw.image` removed.
+- `the_limit_of_texels` generates a program declaring two 4,096 by 4,096
+  pictures (33,554,432 texels, not kept in git), checks that it builds,
+  lists its total and draws its last texel on the device, and requires one
+  1 by 1 picture more to fail with the texel-limit compile error.
 - The first three and `window_frames` print the device they ran on. In
   GPU mode `UPDATE_EXPECT=1` rewrites `.stats` and `.frames` files and no
   others.

@@ -8,7 +8,7 @@ system` it also emits a WGSL shader, which the runtime runs through
 runs on the CPU, and an ordinary `each` the compiler finds independent, run
 in pieces on several threads, with the output of one. A program with a
 window shows it through SDL 3, takes the keyboard and the mouse from it,
-and draws its frames, shapes and text, on the same device, or runs headless. Any program
+and draws its frames, shapes, text and images, on the same device, or runs headless. Any program
 can be driven by commands, which let it run a tick at a time and print
 its entities and resources between ticks, from a file or, in a session,
 from standard input; `midnight session` holds a program in a session
@@ -33,6 +33,8 @@ second binary of the crate. `README.md` has the overview.
 - `runtime/font.txt` is the definition of every glyph `Draw.text` draws,
   part of the reference's "Text": the compiler makes the font's table from
   it and the reference renderer reads it. Nothing else holds the glyphs.
+- `docs/png.md` is the definition of how Midnight reads a PNG file, part of
+  the reference's "Images".
 - `skills/midnight/SKILL.md` is the guide for agents that work with
   Midnight, an Agent Skill of at most 150 lines: how to work, pointing
   into the reference for what things mean. A change to the reference or
@@ -83,7 +85,8 @@ nix develop -c cargo clippy --all-targets -- -D warnings
 nix develop -c cargo fmt
 nix develop -c cargo run -- run FILE.12am  # also: build, check, emit-c; add --debug
 nix develop -c cargo run -- loops FILE.12am  # where each loop runs, and what keeps one on one core
-nix develop -c cargo run -- check --format json FILE.12am  # JSON lines; also build, run, plan, loops
+nix develop -c cargo run -- assets FILE.12am # declared images and sheets; add --write DIR [--scale N]
+nix develop -c cargo run -- check --format json FILE.12am  # JSON lines; also build, run, plan, loops, assets
 nix develop -c cargo run -- session start FILE.12am  # then `drive 'tick 3' 'query Ball'`, `session stop`
 nix flake check                            # package, clippy, rustfmt, nixfmt, evals' harness, GPU programs on llvmpipe, ThreadSanitizer, windows
 nix run .#bench                            # timings against bench/baseline.c
@@ -136,17 +139,25 @@ command that needs it.
 - `midnight_window_state.c` is compiled with `-DMN_WINDOW` only into
   programs with a window (using `clock_nanosleep` on Linux or `nanosleep`
   on macOS for pacing when shown). `midnight_window.c` (C11 with libc,
-  libm, SDL 3 and `wgpu-native`) and `midnight_png.c` are compiled, with
-  `-DMN_FRAMES` and `midnight_gpu.c`, only into programs with a window when
-  `MIDNIGHT_GPU_FLAGS` and `MIDNIGHT_WINDOW_FLAGS` are both set.
-  `midnight_window.c` is called from the thread that runs the ticks and no
-  other. A headless window never starts SDL.
+  libm, SDL 3 and `wgpu-native`; when built with `-DMN_IMAGES`, it uses the
+  C23 `#embed` extension under a pragma to embed `midnight_images.bin`) and
+  `midnight_png.c` are compiled, with `-DMN_FRAMES` and `midnight_gpu.c`,
+  only into programs with a window when `MIDNIGHT_GPU_FLAGS` and
+  `MIDNIGHT_WINDOW_FLAGS` are both set. `midnight_window.c` is called from
+  the thread that runs the ticks and no other. A headless window never
+  starts SDL.
 - In a program that draws text, the driver writes `midnight_font.h`, the
   font's table made from `runtime/font.txt`, beside `midnight_window.c`,
   and builds with `-DMN_TEXT`; only `midnight_window.c` includes the
   header, and generated code never does. A program that draws no text is
   built without either, and its C and shaders are those it had before
   text existed.
+- In a program that draws images (`Draw.image`), the driver writes
+  `midnight_images.bin`, every declaration's RGBA texels in declaration
+  order, beside `midnight_window.c`, and builds with `-DMN_IMAGES`; only
+  `midnight_window.c` embeds the file via `#embed`, and generated code
+  never does. A program with no `Draw.image` is built without either, and
+  its generated shaders (and C, when it declares no image) are unchanged.
 - All of them must stay free of anything that makes a program's output
   depend on addresses, hash order of pointers or wall-clock time (apart
   from `clock`, `sleep` and `srand` with no argument). With

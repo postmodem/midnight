@@ -1,5 +1,5 @@
-# Measures what a frame of shapes costs the device. Runs inside the
-# compositor of the window tests:
+# Measures what a frame of shapes, text or images costs the device. Runs
+# inside the compositor of the window tests:
 #
 #   nix develop -c bash tests/window/compositor.sh bash bench/draws.sh
 #
@@ -7,8 +7,11 @@
 # drawn by its GPU system and, as a second program, by the same system
 # made ordinary, whose list is sent to the device every tick. Then
 # bench/draw_text.12am runs with 0, 10,000 and 100,000 characters of
-# text, in lines of 40 at 24 points, drawn by an ordinary system. Each runs
-# RUNS times (default 3) with its window shown and headless, and the
+# text, in lines of 40 at 24 points, drawn by an ordinary system. Then
+# bench/draw_image.12am runs with 0, 10,000, 100,000 and 1,000,000 opaque
+# images of 16 by 16 pixels, and 10,000 over a 1920 by 1080 image that
+# fills the window, drawn by its GPU system and by an ordinary one. Each
+# runs RUNS times (default 3) with its window shown and headless, and the
 # fastest run of each counts. A headless window makes no picture, so
 # "frame" is shown minus headless: the time a frame of those shapes adds
 # to a tick. The device is the one the Vulkan loader finds, which a
@@ -76,5 +79,31 @@ for characters in 0 10000 100000; do
   headless=$(best "$work/$name" headless)
   frame=$(awk -v a="$shown" -v b="$headless" 'BEGIN { printf "%.3f", a - b }')
   printf '%-10s %-11s %9s ms %9s ms %9s ms\n' "$characters" cpu "$shown" "$headless" "$frame"
+done
+cp -r "$here/bench/art" "$work/art"
+printf '\n%-14s %-11s %12s %12s %12s\n' images "drawn by" shown headless frame
+for spec in 0:false 10000:false 100000:false 1000000:false 10000:true; do
+  images=${spec%:*}
+  backdrop=${spec#*:}
+  label=$images
+  if [ "$backdrop" = true ]; then
+    label="${images}+bg"
+  fi
+  for side in gpu cpu; do
+    name="draw_image_${side}_${images}_${backdrop}"
+    if [ "$side" = gpu ]; then
+      sed -e "s/^IMAGES = .*/IMAGES = $images/" -e "s/^BACKDROP = .*/BACKDROP = $backdrop/" \
+        "$here/bench/draw_image.12am" > "$work/$name.12am"
+    else
+      sed -e "s/^IMAGES = .*/IMAGES = $images/" -e "s/^BACKDROP = .*/BACKDROP = $backdrop/" \
+        -e 's/^gpu system show/system show/' \
+        "$here/bench/draw_image.12am" > "$work/$name.12am"
+    fi
+    "${midnight[@]}" build "$work/$name.12am" -o "$work/$name"
+    shown=$(best "$work/$name" "")
+    headless=$(best "$work/$name" headless)
+    frame=$(awk -v a="$shown" -v b="$headless" 'BEGIN { printf "%.3f", a - b }')
+    printf '%-14s %-11s %9s ms %9s ms %9s ms\n' "$label" "$side" "$shown" "$headless" "$frame"
+  done
 done
 echo "device: $device"

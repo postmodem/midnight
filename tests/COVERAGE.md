@@ -20,9 +20,10 @@ The expected output of the `cores_*` programs is what each prints on one
 thread, read against its source; every run on several threads must give
 the same.
 
-Counts: 326 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
-377 in `tests/fail`, 94 in `tests/panic`, 16 in `tests/plan`, 41 in
-`tests/loops`, 11 in `tests/json`, 8 in `tests/session`.
+Counts: 339 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
+394 in `tests/fail`, 100 in `tests/panic`, 16 in `tests/plan`, 43 in
+`tests/loops`, 13 in `tests/json`, 9 in `tests/session`, 3 in
+`tests/assets`, and 176 PNGs in `tests/png`.
 
 ## A first program, The model
 
@@ -376,11 +377,11 @@ Counts: 326 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
 
 | Construct | Files |
 | --- | --- |
-| `--format text` and `json` on five commands; usage errors | `format_takes_one_word_on_five_commands` |
+| `--format text` and `json` on six commands (`check`, `build`, `run`, `plan`, `loops`, `assets`); usage errors | `format_takes_one_word_on_five_commands` |
 | The first line, on the streams the text uses; each line one object with `kind` | `json_programs`, `compiler_messages_in_json`, every test below |
 | `error` and `errors`: messages, labels, notes, files, whole spans with lines, columns and bytes; at most 20 | `fail_programs_in_json`, `json/check_*` |
 | `cant_read`, `no_flags`, `c_compiler`, `build_directory`; `cant_write` and `cant_run` by their text alone | `compiler_messages_in_json` |
-| `transfer` and `loop` | `plan_and_loops_in_json`, `json/plan`, `json/loops` |
+| `transfer`, `loop`, `asset` and `assets` | `plan_and_loops_in_json`, `assets_match_expected`, `json/plan`, `json/loops`, `json/assets` |
 | `MIDNIGHT_FORMAT`: `json`, `text`, any other value; `run --format json` and `--format text` | `the_format_variable_takes_one_word`, `run_passes_the_format` |
 | Every program's standard output unchanged and its standard error the same in JSON | `programs_in_json` |
 | `answer` of every command, `drive_error`, `drive_unopened`, `unknown_word`, `window_opened` | `drive_errors`, `drive_answers`, `query_errors`, `only_programs_with_a_window_read_the_window_variables`, `json/drive_window` |
@@ -453,7 +454,7 @@ reference renderer, `tests/render/mod.rs`, at four scales.
 | A draw with no window open evaluates its arguments and is dropped; a window opened again | `draw_window` |
 | Order: systems in source order, statements in theirs, entities in visiting order; an argument that draws comes first | `draw_order`, `draw_mixed` |
 | A program that draws and opens no window | `fail/draw_without_window` |
-| The names of other toolkits, unknown members, a color first, `Draw.sprite` and `Draw.image` not in this version | `fail/draw_shape_names`, `fail/draw_unknown_member`, `fail/draw_color_first`, `fail/draw_not_shapes` |
+| The names of other toolkits, unknown members, a color first, `Draw.sprite` and other toolkit names | `fail/draw_shape_names`, `fail/draw_unknown_member`, `fail/draw_color_first`, `fail/draw_not_shapes` |
 | Which pixels a shape covers: the examples, shared edges, a line one point wide, shapes far larger than the frame, the cut to the frame | the renderer's unit tests `the_examples_of_the_reference`, `rectangles_side_by_side_neither_overlap_nor_leave_a_gap`, `triangles_that_share_edges_cover_each_pixel_once`, `a_line_one_point_wide_is_one_row_or_column`, `shapes_far_larger_than_the_frame`, `a_frame_of_every_size_is_covered_by_its_own_rectangle`; on devices `draw_many`, `draw_huge` in `window_drawn` and `window_frames` |
 | Color: the bytes as they are, the rule for a translucent draw, a pixel under translucent draws within one step of the rule for each | `the_color_rule`; `draw_layers`, `examples/shapes` in `window_drawn` |
 | An opaque frame is the same bytes on every device | the `.frames` files of `draw_many` and `draw_huge`, in `window_frames` on hardware and `llvmpipe` |
@@ -492,6 +493,28 @@ reference renderer, `tests/render/mod.rs`, at four scales.
 | Which pixels text covers: characters and lines share their bounds; a size of 12 at a scale of 1 is the font pixel for pixel; sizes that make `u` inexact; the replacement glyph and `ð`; `"\n"` at the start, twice and at the end; a NaN, a size of zero and a negative one; a draw of text read back from `draws` | the renderer's unit tests `characters_and_lines_share_their_bounds`, `a_size_of_twelve_at_a_scale_of_one_is_the_font`, `sizes_that_make_u_inexact`, `the_replacement_glyph_and_eth`, `line_breaks`, `text_that_covers_nothing`, `text_is_read` |
 | Text on devices: sizes 12, 24, 48 and inexact ones, whole, half and other positions, several lines, the replacement glyph, `ð`, translucent text over and under shapes; every size from 5 to 28 points and a sixth more; a game's frames | `text_pixels`, `text_sizes`, `examples/catch` in `window_drawn` (5090, RADV, `llvmpipe`, four scales) and `window_shown` |
 | Rendering a frame with text makes the uploads the frame makes without it | `text_stats` with `text_stats_shapes` |
+
+### Images
+
+| Construct | Files |
+| --- | --- |
+| Built-in names `Image` and `Sheet` cannot be declared | `fail/image_builtin_names` |
+| `Image(path)`, `Sheet(path, w, h)` and written `Image(w, h, colors, rows)` declarations; top-level constants only, valid constant expressions (`SHEET[i]`, `.first`, `.last`, `.flip_x`, `.flip_y`, `Image()`) | `image_values`, `image_written`, `image_members`, `fail/image_decls`, `fail/image_decls_place` |
+| `Image` as a value: variables, fields of structs/components/resources/events, lists, parameters, return values, `==`/`!=`, `to_s`, `Image()`, default all-zero value | `image_values`, `image_empty_only`, `image_no_window` |
+| `Image` members (`width`, `height`, `flip_x`, `flip_y`) and `Sheet` members (`frames`, `columns`, `rows`, `first`, `last`, `[i]`, negative indexes); `Sheet` is a name, not a value | `image_members`, `fail/sheet_members`, `fail/sheet_usage` |
+| `Draw.image(x, y, image, scale, color)`: `Int` and `Float` arguments, top-left placement, scale, tint, translucent images, mirrors, sheet frames, `Image()`, scale <= 0, `NaN`, draw before `Window.open`, argument order | `image_draw`, `image_order`, `image_written` |
+| `Draw.image` form errors, type errors, toolkit hints (`Draw.sprite`, `load_image`, `Sprite`, `Texture`, `flip_h`, `length`, `next`, etc.), and drawing without opening a window | `fail/draw_image_form`, `fail/draw_image_types`, `fail/draw_not_shapes`, `fail/image_toolkit_names`, `fail/image_toolkit_members`, `fail/draw_image_no_window` |
+| Written pictures: row count, row width, palette length (1..16), `.` transparent, hex digits `0`–`9` / `a`–`f` / `A`–`F`, out-of-range digit, non-literal / escaped rows | `image_written`, `fail/image_written` |
+| PNG reader (`src/png.rs`, `src/inflate.rs`, `docs/png.md`): all 162 valid PngSuite files match `tests/png/expected.txt` (size and texel CRC-32), all 14 corrupt files match their error, truncation at every byte length and 100,000 fixed-seed fuzz inputs never panic; unsupported/non-PNG formats | `png_suite_is_read`, `src/png.rs` unit tests, `fail/image_formats` |
+| Limits: image dimensions (1..8192), cell division and bounds, 33,554,432 texels (128 MiB) on `llvmpipe` and hardware, 4,096 declarations; device storage-buffer limit message | `fail/image_limits`, `fail/sheet_cells`, `the_limit_of_texels`, `the_limit_of_image_declarations`, `lines_no_program_writes_on_demand` |
+| `Draw.image` in a GPU block: bounded sheet indexes, unbounded sheet indexes (wait), mirrors, `Image` fields, `==` on `Image`, no `image.width`/`height` in GPU blocks | `image_gpu`, `image_gpu_unbounded`, `fail/image_gpu_width`, `gpu_programs` |
+| `Draw.image` on several cores: independent `each` with `Draw.image` splits cleanly; `midnight loops` gives no reason for an image | `image_cores` (`thread_programs`, `splits_match_expected`), `loops/image_cores`, `loops/image_list` |
+| `draws`, `query`, `resource` and `session` with images in text and JSON | `json/run_images`, `session/images`, `programs_in_json`, `session_programs` |
+| `midnight assets` (text, JSON, `--write DIR [--scale N]`): declaration order, total texels, sheet frame PNGs, scaling; `midnight_images.bin` matches reported texels; missing file error identical across commands; declaring an image without a window builds without `MIDNIGHT_WINDOW_FLAGS` | `assets_match_expected`, `assets_writes_its_images`, `images_are_the_files`, `missing_image_same_error_on_every_command`, `image_no_window_built_without_window_flags`, `json/assets` |
+| Which pixels an image covers: unit scale, fractional scale, mirrors, sheet frames, integer tint, translucent blending, clipping, extreme 8192-wide tiny scale (binary search), `Image()`, zero/negative/`NaN` scale | `tests/render/mod.rs` unit tests; `image_draw`, `image_written`, `image_extreme`, `image_gpu`, `image_empty_only`, `examples/moths` in `window_drawn` (5090, RADV, `llvmpipe`, four scales) and `window_shown` |
+| Rendering a frame with images makes the uploads the frame makes without them | `image_stats` with `image_stats_shapes` |
+| Example program with sheet animation, mirroring, PNG and written pictures | `examples/moths` |
+| Eval harness: `draws` parses `Draw.image` and grading copies declared assets | `tests/harness/draws.rs` |
 
 ## Keyboard and mouse
 
@@ -927,6 +950,7 @@ prints, with the programs whose `.loops` file shows it and the unit test in
 | A file is loaded at most once | `require_order`, `require_systems` |
 | Its top-level statements run at the point of the first `require` | `require_order` |
 | Its systems are ordered where the `require` appears | `require_systems` |
+| Strict paths for `require`, `Image` and `Sheet`: relative, `/`, ASCII printable, no `..`, no empty/`.` segments, no trailing `/`, exact case match, symlinks confined to the program's directory | `fail/require_paths`, `fail/image_paths`, `image_path_symlinks_and_cwd`, `src/path.rs` unit tests |
 
 ## What things cost
 
@@ -1103,6 +1127,12 @@ the rule for where a column lives.
 | `Window.open` with a window open | | `panic/window_open_twice` | `Window.open called while a window is open` |
 | `Window.open` with a size out of range | a width of 0 | `panic/window_open_too_narrow` | `Window.open: a width of 0 is less than 1` |
 | | a height of 8193 | `panic/window_open_too_tall` | `Window.open: a height of 8193 is more than 8192` |
+| Sheet index out of range | above the end | `panic/sheet_index_high` | `frame index 8 out of range for sheet WALK (8 frames)` |
+| | below the negative bound | `panic/sheet_index_low` | `frame index -9 out of range for sheet WALK (8 frames)` |
+| | from a top-level constant or variable | `panic/sheet_index_const` | `frame index 8 out of range for sheet WALK (8 frames)` |
+| | argument order before draw | `panic/sheet_index_draw_order` | `frame index 8 out of range for sheet WALK (8 frames)` |
+| | in a GPU block (unbounded) | `panic/sheet_index_gpu` | `frame index out of range` |
+| | in a loop on several cores (earliest row) | `panic/sheet_index_cores` | `frame index 8 out of range for sheet WALK (8 frames)` |
 | No window can be shown | each reason the suite can reach | `a_window_that_cannot_be_shown_is_an_error` (suite) | `Window.open: no window can be shown: REASON; set MIDNIGHT_WINDOW=headless to run without one` |
 | A failure in a GPU system (the message names no value) | `Int` `/` by zero | `panic/gpu_division_by_zero` | `division by zero` |
 | | `Int` `%` by zero, in the nested `each` | `panic/gpu_modulo_by_zero` | `modulo by zero` |
@@ -1312,7 +1342,10 @@ against that header.
 | `Draw` is a built-in name and can't be redefined | `draw_as_value.12am` | 4 | Drawing |
 | `Draw.circle` takes its color last | `draw_color_first.12am` | 6 | Drawing |
 | a draw can't stand in a function called from a GPU system | `draw_gpu_places.12am` | 9 | Drawing; GPU systems |
-| `Draw.sprite` is not in this version of Midnight, which draws shapes and text | `draw_not_shapes.12am` | 6 | Drawing |
+| `Draw.image` form errors (by name, color first, path string, wrong argument order or count) | `draw_image_form.12am` | 9 | Drawing: Images |
+| nothing opens a window for `Draw.image` to draw in | `draw_image_no_window.12am` | 7 | Drawing: Images |
+| `Draw.image` argument type errors | `draw_image_types.12am` | 10 | Drawing: Images |
+| `Draw.sprite` and other toolkit draw names (hinting at `Draw.image`) | `draw_not_shapes.12am` | 6 | Drawing; Drawing: Images |
 | unknown type `Circle` (hinting at `Draw.circle`) | `draw_shape_names.12am` | 5 | Drawing |
 | `Draw.text` takes no arguments by name | `draw_text_form.12am` | 7 | Drawing: Text |
 | `Draw.text` can't stand in a function called from a GPU system | `draw_text_gpu.12am` | 9 | Drawing: Text; GPU systems |
@@ -1603,6 +1636,20 @@ against that header.
 | `Color` is a built-in name and can't be redefined | `window_builtin_color.12am` | 4 | Lexical structure: built-in names; The window |
 | `WindowClosed` is a built-in name and can't be redefined | `window_builtin_event.12am` | 4 | Lexical structure: built-in names; The window |
 | `Window` is a built-in name and can't be redefined | `window_builtin_window.12am` | 4 | Lexical structure: built-in names; The window |
+| `Image` and `Sheet` are built-in names and can't be redefined | `image_builtin_names.12am` | 4 | Lexical structure: built-in names; Drawing: Images |
+| `Image(...)` and `Sheet(...)` declaration form errors | `image_decls.12am` | 4 | Drawing: Images |
+| `Image(...)` and `Sheet(...)` allowed only as top-level constants | `image_decls_place.12am` | 6 | Drawing: Images |
+| non-PNG, corrupt PNG, missing file, and unreadable image files | `image_formats.12am` | 4 | Drawing: Images |
+| `image.width` and `image.height` are not allowed in GPU systems | `image_gpu_width.12am` | 11 | Drawing: Images; GPU systems |
+| image dimensions over 8,192 or zero | `image_limits.12am` | 4 | Drawing: Images |
+| invalid image paths (absolute, `..`, backslash, non-ASCII, empty/`.` segment, case mismatch) | `image_paths.12am` | 4 | Programs and files; Drawing: Images |
+| unknown image/sheet members from other toolkits (`flip_h`, `length`, `next`, etc.) | `image_toolkit_members.12am` | 9 | Drawing: Images |
+| unknown functions/types from other toolkits (`load_image`, `Sprite`, `Texture`, etc.) | `image_toolkit_names.12am` | 8 | Drawing: Images |
+| written `Image(w, h, colors, rows)` errors (size, palette, row count/width, bad digit, escapes) | `image_written.12am` | 4 | Drawing: Images |
+| invalid `require` paths (absolute, `..`, backslash, non-ASCII, empty/`.` segment) | `require_paths.12am` | 4 | Programs and files |
+| `Sheet` cell size errors (zero, negative, does not divide image dimensions) | `sheet_cells.12am` | 4 | Drawing: Images |
+| unknown member on a sheet (`SHEET.width`, etc.) | `sheet_members.12am` | 7 | Drawing: Images |
+| `Sheet` used as a value, type, or non-integer index | `sheet_usage.12am` | 7 | Drawing: Images |
 | `WindowClosed` is a built-in event and can't be emitted | `window_emit_builtin.12am` | 5 | The window: events |
 | `Window.open` takes `Int` sizes: expected `Int`, found `Float` | `window_open_arguments.12am` | 4 | The window |
 | `Window.open` is not allowed inside an `each` | `window_open_in_each.12am` | 9 | The window |

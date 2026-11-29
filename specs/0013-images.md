@@ -1,6 +1,6 @@
 # 0013 — Images
 
-- **Status:** approved
+- **Status:** implemented
 - **Depends on:** 0012
 
 ## Goal
@@ -1502,3 +1502,83 @@ From the planning probes, on the development machine: an RTX 5090
   a list of the program's colors, pictures that are not square and
   pictures inside a program were not measured: the spike's second task
   is their first test.
+
+## Outcome
+
+Implemented across the four slices in Midnight **0.12.0**.
+
+### Verification
+
+- **PNG reader (`src/inflate.rs`, `src/png.rs`, `docs/png.md`):**
+  `png_suite_is_read` passes on all 176 PngSuite (`2017jul19`) files
+  (162 valid CRCs and dimensions matching `tests/png/expected.txt`, 14
+  corrupt files matching their expected error messages), plus unit tests
+  truncating valid PNGs at every byte length and 100,000 fixed-seed
+  damaged inputs with zero panics.
+- **Paths and declarations:** Strict relative path rules (exact case
+  matching via `match_entry`, symlink confinement to the program's
+  directory) apply to `Image`, `Sheet` and `require`. `midnight assets`
+  lists declarations in source order, writes scaled PNG previews with
+  `--write DIR [--scale N]`, and emits `asset`/`assets` JSON lines;
+  `images_are_the_files` confirms `midnight_images.bin` matches reported
+  texels byte for byte.
+- **Pixels across devices:** `window_drawn` (152 runs of 19 programs,
+  216 captures across window scales 1, 1.25, 1.5 and 2) passes on all
+  three devices: RTX 5090, RADV (via `VK_DRIVER_FILES`), and `llvmpipe`.
+  `image_stats` and `the_limit_of_texels` (33,554,432 texels = 128 MiB)
+  pass on all three devices. `window_shown` and debug sanitizer /
+  no-live-buffer checks pass inside `tests/window/compositor.sh` on both
+  hardware and `llvmpipe`. `tsan_programs` (153 programs) and
+  `nix flake check` pass cleanly.
+- **Measured draw costs (`bench/draws.sh`, `bench/draw_image.12am`):**
+  Recorded in `docs/language.md` ("What a draw costs") on RTX 5090,
+  integrated Radeon (RADV), and `llvmpipe` (16 by 16 opaque images up to
+  1,000,000 per frame from both GPU and ordinary systems, plus 10,000
+  over a 1920 by 1080 image).
+- **Criterion 15 (unchanged pre-0.12 output):** Across all 525
+  pre-existing valid programs that declare no image (excluding
+  `tests/run/compact_lists.12am`, whose `struct Image` was renamed to
+  `Canvas`, and `tests/fail/draw_not_shapes.12am`), `midnight emit-c`
+  and `midnight emit-wgsl` match the pre-0.12 compiler byte for byte
+  (525 of 525, 0 diffs) with the version string set aside. No other
+  pre-existing expected file changed.
+- **macOS flake outputs:** `packages.aarch64-darwin.default` and
+  `packages.x86_64-darwin.default` evaluate cleanly to `midnight-0.12.0`
+  and provide Clang 21.1.8 (which supports C23 `#embed`), but were not
+  built or run on macOS hardware from Linux.
+
+### The spike
+
+Twelve isolated sessions ran after slice 2 across two model tiers (two
+trials each on `walk`, `pickup` and `reskin`), working from
+`docs/language.md`, `skills/midnight/SKILL.md` and `midnight` alone:
+
+- **12 of 12** compiled cleanly on the first `midnight check` and passed
+  headless `draws` and `capture` verification.
+- **0 of 12** declared an image inside a system or passed a path string
+  to `Draw.image`.
+- **0 of 12** placed pictures off by half their size (all four `reskin`
+  sessions offset top-left coordinates by half the scaled sprite size to
+  match the original circles).
+- **0 of 12** had sheet cell measurement errors or off-by-one frame
+  bugs. (On `reskin`, three of four interpreted the prompt's wording
+  "cycling through all frames every 4 ticks" as `(Time.tick + o.phase) %
+  ORB.frames` for a 4-frame sheet and one as `((Time.tick + o.phase) /
+  4) % ORB.frames` — prompt wording rather than language confusion.)
+- **0 of 12** missed `.flip_x` or tried a negative scale.
+- **0 of 4** `pickup` sessions had written-picture dimension, row or
+  palette errors; two of four used `midnight assets --write --scale 4`
+  to inspect their pixel art and refined their sprites after viewing the
+  PNGs.
+- **0 of 12** reached for missing members (`next`, `length`, `flip_h`,
+  `Draw.sprite`).
+
+No changes to the language, diagnostics, reference or skill were needed
+from the spike.
+
+### Differences from the design
+
+- `examples/moths.12am` scatters its stars proportionally to
+  `Window.width` and `Window.height` and scales the moon from
+  `Window.height` so the scene stays balanced when a window is resized
+  or tiled larger than its opening 320 by 200 size.

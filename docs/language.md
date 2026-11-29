@@ -1,6 +1,6 @@
 # The Midnight language
 
-This is Midnight 0.11.
+This is Midnight 0.12.
 
 Midnight is a compiled, statically typed language for games and
 simulations, built around the entity-component-system (ECS) pattern. Its
@@ -15,7 +15,7 @@ compiler and this document disagree, one of them has a bug.
 - [Entities](#entities) · [Queries](#queries) · [Structural changes inside `each`](#structural-changes-inside-each) · [Systems and ticks](#systems-and-ticks) · [Events](#events) · [Built-ins](#built-ins) · [Programs and files](#programs-and-files)
 - [Driving](#driving) · [The window](#the-window) · [Drawing](#drawing) · [Keyboard and mouse](#keyboard-and-mouse)
 - [GPU systems](#gpu-systems) · [Several cores](#several-cores) · [What things cost](#what-things-cost)
-- [Errors](#errors) · [Grammar](#grammar) · [Not in 0.11](#not-in-011) · [Specs](#specs)
+- [Errors](#errors) · [Grammar](#grammar) · [Not in 0.12](#not-in-012) · [Specs](#specs)
 
 ## A first program
 
@@ -116,11 +116,12 @@ system tag then true unless until when while
 `gpu` is used in one place, before `system`: see [GPU systems](#gpu-systems).
 
 The names `Int`, `Float`, `Bool`, `String`, `Entity`, `World`, `Time`,
-`Math`, `Window`, `Color`, `WindowResized`, `WindowClosed`, `Key`,
-`MouseButton`, `Keyboard`, `Mouse`, `KeyPressed`, `KeyReleased`,
-`MousePressed`, `MouseReleased`, `WindowFocused`, `WindowUnfocused` and
-`Draw`, and the compact type names (`Float32`, `Int8`, `Int16`, `Int32`,
-`UInt8`, `UInt16`, `UInt32`), are built in and can't be redefined.
+`Math`, `Window`, `Color`, `Image`, `Sheet`, `WindowResized`,
+`WindowClosed`, `Key`, `MouseButton`, `Keyboard`, `Mouse`, `KeyPressed`,
+`KeyReleased`, `MousePressed`, `MouseReleased`, `WindowFocused`,
+`WindowUnfocused` and `Draw`, and the compact type names (`Float32`,
+`Int8`, `Int16`, `Int32`, `UInt8`, `UInt16`, `UInt32`), are built in and
+can't be redefined.
 
 **Literals.**
 
@@ -145,6 +146,7 @@ single-quoted string is taken as written; only `\'` and `\\` are escapes.
 | `Bool`      | `true` or `false`.                                       |
 | `String`    | Immutable UTF-8 text.                                    |
 | `Entity`    | A handle to an entity.                                   |
+| `Image`     | A picture to draw: a declared image, a frame of a sheet, either mirrored, or empty. |
 | `[T]`       | A list of `T`, for any value type `T`.                   |
 | struct      | Declared with `struct`.                                  |
 | component   | Declared with `component`.                               |
@@ -152,7 +154,8 @@ single-quoted string is taken as written; only `\'` and `\\` are escapes.
 | enum        | Declared with `enum`.                                    |
 
 These are the **value types**: any of them can be the type of a variable, a
-field, a parameter or a list element. Tags and resources are not value types.
+field, a parameter or a list element. Tags, sheets and resources are not
+value types.
 
 Every expression has a type known at compile time. Types are written out in
 three places only: fields, function parameters, and (optionally) function
@@ -307,8 +310,9 @@ release build and in a debug build.
 
 **Comparison.** `==` and `!=` compare any two values of the same type (or an
 `Int` with a `Float`), by content: strings by their bytes, lists element by
-element, structs field by field, entities by identity. `<`, `<=`, `>` and `>=`
-work on numbers and on strings.
+element, structs field by field, entities by identity, and images by
+declaration, frame and mirrors. `<`, `<=`, `>` and `>=` work on numbers and
+on strings.
 
 **Evaluation order.** Operands and arguments are evaluated left to right. The
 right-hand side of an assignment is evaluated before the place on the left is
@@ -356,7 +360,8 @@ end
 `then` lets a branch share the line: `if a then b else c end`.
 
 **`case`** compares one value against candidates with `==`. The value may be
-an `Int`, a `String`, a `Bool` or an enum.
+an `Int`, a `String`, a `Bool` or an enum; an `Image` can't be one, as a
+struct can't.
 
 ```ruby
 case team
@@ -456,8 +461,8 @@ be left out: by name in the keyword form, or from the end in the positional
 form. `Vec2()` uses every default.
 
 **Defaults** are constant expressions: literals, constants, enum variants,
-operators, constructors, list literals, `Entity.none`, and `Math` functions
-and constants.
+operators, constructors, list literals, `Entity.none`, `Image()`, constant
+expressions of images and sheets, and `Math` functions and constants.
 
 **Methods.** Inside a method, the fields of the receiver are in scope by name
 and `self` is the whole value. Methods cannot modify the receiver; a method
@@ -535,11 +540,24 @@ body.
 ```ruby
 GRAVITY = 9.81
 ORIGIN = Vec2(0, 0)
+HERO = Image("art/hero.png")
+WALK = Sheet("art/walk.png", 16, 16)
+JUMP = WALK[8]
 ```
 
 A top-level assignment to a capitalized name defines a constant. Its value is
-a constant expression that may use constants defined above it. Constants are
-visible everywhere and can't be changed.
+a constant expression that may use constants defined above it, or one of the
+three image and sheet declaration forms: `Image(path)`,
+`Sheet(path, cell_width, cell_height)` and `Image(width, height, colors, rows)`
+(see [Images](#images)). Those three forms stand as the whole value of a
+top-level constant and nowhere else.
+
+Constant expressions also include `Image()`, an image constant, `SHEET[i]`
+with a constant-expression index, `SHEET.first` and `SHEET.last`, mirrors
+(`.flip_x`, `.flip_y`) of any of these, a sheet's `frames`, `columns` and
+`rows`, and `width` or `height` of any of them. Indexing a list constant is
+not a constant expression. Constants are visible everywhere and can't be
+changed.
 
 ## Entities
 
@@ -777,7 +795,8 @@ midnight: drive: resource Score: 3 ticks, Score(points: 30, best: 30)
 
 In both, a `Float32` is written with the fewest digits that read back as
 the same 32-bit value, read either as a 32-bit or as a 64-bit number
-rounded to 32 bits; `to_s` of a `Float32` writes its 64-bit value.
+rounded to 32 bits; `to_s` of a `Float32` writes its 64-bit value. An
+`Image` field prints as `to_s` prints it (`MOTH[2].flip_x`, `Image()`).
 
 A query of a component that a GPU system keeps on the device reads it as
 top-level code would: the column is brought back, and `stats` counts it
@@ -932,17 +951,18 @@ puts "closed after #{Time.tick} ticks"
 
 A program can open a window, keep real time while it is open, learn that
 it was resized or closed, and show a frame at the end of every tick. A
-frame is the window's background color with the shapes the tick drew
-over it: see [Drawing](#drawing).
+frame is the window's background color with the shapes, text and images the
+tick drew over it: see [Drawing](#drawing).
 
-The names `Window`, `Color`, `WindowResized` and `WindowClosed` are built
-in and can't be declared by a program. A program that names `Window`, one
-of the two events, `Draw`, or something of the
+The names `Window`, `Color`, `Image`, `Sheet`, `WindowResized` and
+`WindowClosed` are built in and can't be declared by a program. A program
+that names `Window`, one of the two events, `Draw`, or something of the
 [keyboard and the mouse](#keyboard-and-mouse) other than the enums `Key`
 and `MouseButton` **has a window**. `Color` alone is a struct like any
-other. A name counts where it stands for the built-in: an enum variant
-spelled the same, declared in an `enum` or written after `::`, does not
-count.
+other, and `Image` and `Sheet` alone do not give a program a window either;
+a `Draw.image` statement does, as every draw does. A name counts where it
+stands for the built-in: an enum variant spelled the same, declared in an
+`enum` or written after `::`, does not count.
 
 **`Color`** is a struct, as if declared
 
@@ -1201,16 +1221,16 @@ World.run
 ```
 
 A program draws with statements. `Draw.rect`, `Draw.circle`, `Draw.line`,
-`Draw.triangle` and `Draw.text` each add one shape, or a text, to the
-frame the tick ends with,
+`Draw.triangle`, `Draw.text` and `Draw.image` each add one shape, text or
+image to the frame the tick ends with,
 and what is drawn later covers what was drawn earlier: systems in their
 order, statements in theirs. Nothing is drawn that the source does not
-draw, and there is no drawing state: a shape's position, size and color
+draw, and there is no drawing state: a draw's position, size and color
 are its arguments.
 
 `Draw` is a built-in name and can't be declared by a program. A program
 that names it has a window (see [The window](#the-window)). `Draw` is not
-a value and has no fields. Its members are five statements:
+a value and has no fields. Its members are six statements:
 
 | Statement | Draws |
 | --------- | ----- |
@@ -1219,19 +1239,22 @@ a value and has no fields. Its members are five statements:
 | `Draw.line(x1, y1, x2, y2, width, color)` | The line from `x1`, `y1` to `x2`, `y2`, `width` points thick, with round ends. |
 | `Draw.triangle(x1, y1, x2, y2, x3, y3, color)` | The triangle with those corners, in either direction. |
 | `Draw.text(x, y, text, size, color)` | The text whose first character's cell has its top left corner at `x`, `y`, in lines `size` points high (see [Text](#text)). |
+| `Draw.image(x, y, image, scale, color)` | The image whose top left corner is at `x`, `y`, each texel `scale` points square, multiplied by `color` (see [Images](#images)). |
 
 - Every argument of a shape but the last is a `Float`; `Draw.text` takes
-  a `String` third. An `Int` converts to `Float` as everywhere. `color` is
-  a `Color`.
+  a `String` third, and `Draw.image` takes an `Image` third. An `Int`
+  converts to `Float` as everywhere. `color` is a `Color`.
 - Positions and sizes are in **points**, from the window's top left
   corner, `x` to the right and `y` down: the space of `Mouse.x`,
-  `Mouse.y`, `Window.width` and `Window.height`. A shape may lie partly or
-  wholly outside the window; the part outside is not drawn.
+  `Mouse.y`, `Window.width` and `Window.height`. A shape or image may lie
+  partly or wholly outside the window; the part outside is not drawn.
 - Each is a statement: it has no value. It is written with its
   parentheses and every argument, by position.
-- A `width`, a `height`, a `radius` or a `size` that is not greater than
-  zero draws nothing, and so does a shape with a NaN among its numbers. Neither is an
-  error.
+- A `width`, a `height`, a `radius`, a `size` or a `scale` that is not
+  greater than zero draws nothing, and so do the empty image and a draw
+  with a NaN among its numbers. None is an error while the program runs;
+  a `scale` written as a number literal below zero is a compile error that
+  says to mirror with `flip_x` or `flip_y`.
 - The numbers of a draw are kept as 32-bit `Float`s, each rounded to the
   nearest when the statement runs.
 
@@ -1289,9 +1312,11 @@ error: nothing opens a window for `Draw.rect` to draw in
 ```
 
 The compiler knows the names other toolkits give these calls. `Draw.rectangle`,
-`Draw.ellipse`, `draw_circle`, `fill_rect` and a `Circle` that is
-constructed or spawned are errors that name the statement to write, and a
-color given first is an error that says the color goes last:
+`Draw.ellipse`, `Draw.sprite`, `draw_circle`, `fill_rect`, `load_image`, and
+a `Circle` or `Sprite` that is constructed or spawned are errors that name
+the statement or declaration to write (see [Text](#text) and
+[Images](#images) for the rest), and a color given first is an error that
+says the color goes last:
 
 ```
 error: `Draw.circle` takes its color last
@@ -1345,9 +1370,11 @@ center.
 
 - **Nothing.** A draw covers no pixel when one of its numbers is a NaN;
   when a rectangle's `width` or `height`, a circle's `radius`, a line's
-  `width` or a text's `size` is not greater than zero; when a triangle's
-  `w`, below, is zero; and when a text is empty. Which pixels the
-  characters of a text cover is in [Text](#text). The tests that follow are for the others.
+  `width`, a text's `size` or an image's `scale` is not greater than zero;
+  when a triangle's `w`, below, is zero; when a text is empty; and when an
+  image is empty. Which pixels the characters of a text cover is in
+  [Text](#text), and which pixels an image covers is in [Images](#images).
+  The tests that follow are for the others.
 - **Rectangle:** `x <= px`, `px < x + width`, `y <= py` and
   `py < y + height`.
 - **Circle:** with `dx = px - x` and `dy = py - y`:
@@ -1387,6 +1414,19 @@ center.
   The arithmetic is on the bytes as they are: `Color(255, 255, 255, 128)`
   over black is 128.
 - An `a` of 0 changes nothing.
+- For an image, a pixel it covers gets the color `m` made from the texel
+  `t` and the draw's color `k`, each of the four bytes on its own:
+
+  ```
+  m = (t * k + 127) / 255, the whole number part
+  ```
+
+  Then `m` is laid on the pixel by the rules above: with an `a` of 255 it
+  replaces the pixel's `r`, `g` and `b`; with an `a` of 0 nothing changes;
+  in between it is laid over what the pixel holds. With `k` white and
+  opaque (`Color(255, 255, 255)`), `m` is `t` exactly, and a clear texel
+  changes nothing whatever `k` is. Alpha is not multiplied into a texel's
+  colors beforehand.
 - A frame stays opaque: `capture` writes an alpha of 255 for every pixel.
   The `a` of `Window.background` changes nothing.
 
@@ -1415,21 +1455,26 @@ error: a draw can't stand in a loop inside a GPU block
 ```
 
 - The arguments are computed by the rules of the block: 32-bit, and under
-  the strict rules in a strict GPU system. A `Color` is plain, and may be
-  built in the block or read from a component, a constant or a resource
-  field.
+  the strict rules in a strict GPU system. `Color` and `Image` are plain,
+  and may be built or read from a component, a constant or a resource
+  field; a block may index a sheet or take its `first` or `last`, mirror
+  an image, compare two, and assign an `Image` to a field of its own
+  components. Indexing a sheet is an operation that can fail unless the
+  compiler can bound the index within `-frames` to `frames - 1` (see
+  [Images](#images) and
+  [Runtime errors in a GPU system](#runtime-errors-in-a-gpu-system)).
 - The draws of a GPU block take the place in the frame that the draws of
   an ordinary `each` would: entity after entity in visiting order, the
   draws of one entity in the order its run made them. A draw that a run
   does not reach, in an arm not taken or after a `next`, is not made.
-- On a device the shapes are recorded in GPU memory and the frame is made
-  from there: a draw moves nothing between CPU and GPU memory, and
-  `midnight plan` has no line for it. Where the block runs on the CPU it
-  adds the same draws to the list.
+- On a device the shapes and images are recorded in GPU memory and the
+  frame is made from there: a draw moves nothing between CPU and GPU
+  memory, and `midnight plan` has no line for it. Where the block runs on
+  the CPU it adds the same draws to the list.
 - A draw is not one of the things a block assigns. A block that only draws
   writes no component.
-- A GPU system draws shapes only: `Draw.text` is a compile error there
-  (see [Text](#text)).
+- A GPU system draws shapes and images: `Draw.text` is a compile error
+  there (see [Text](#text)).
 
 ### Text
 
@@ -1589,16 +1634,290 @@ So are `Draw.print`, `Draw.puts`, `Draw.string`, `Draw.label`,
 `print_text` and `fill_text`, and a `Text` or a `Label` constructed or
 spawned, where the program declares none by that name.
 
+### Images
+
+```ruby
+WHITE = Color(255, 255, 255)
+MOTH = Sheet("art/moth.png", 16, 16)
+
+component Moth
+  x: Float32
+  y: Float32
+  dx: Float32
+end
+
+system show
+  each Moth do |moth|
+    wings = MOTH[(Time.tick / 6) % MOTH.frames]
+    wings = wings.flip_x if moth.dx < 0
+    Draw.image(moth.x, moth.y, wings, 2, WHITE)
+  end
+end
+```
+
+A program declares its pictures as top-level constants and draws them with
+`Draw.image`. The compiler reads every file when the program is built, so a
+compiled program never fails for a missing file or a wrong size.
+
+**Declaring an image.** Three forms make an image or a sheet. Each is the
+whole value of a top-level constant and stands nowhere else:
+
+| Form | Declares |
+| ---- | -------- |
+| `Image(path)` | The picture in the PNG file at `path`. |
+| `Sheet(path, cell_width, cell_height)` | The PNG file at `path` cut into cells `cell_width` texels wide and `cell_height` high. |
+| `Image(width, height, colors, rows)` | The picture written in `rows` (below). |
+
+- `path` is a string literal, of either kind, with no interpolation, under
+  the rules of [Programs and files](#programs-and-files).
+- `cell_width`, `cell_height`, `width` and `height` are each a whole number
+  the compiler knows (a literal, an `Int` constant made from literals and
+  other such constants with `+`, `-`, `*`, `/`, `%` and `**`, or arithmetic
+  on those), greater than zero.
+- Arguments go by position. An argument given by name is a compile error.
+- The constant's name is the image's name: what `draws`, `to_s` and
+  `midnight assets` print. A **texel** is one pixel of a picture as its
+  file or its rows hold it.
+- The file is read when the program is compiled, by every command that
+  compiles (`check`, `build`, `run`, `plan`, `loops`, `emit-c`, `emit-wgsl`,
+  `assets` and `session start`). The file's own bytes say what it is, not
+  its name's extension.
+- The same file may be declared by more than one constant, as an image and
+  as a sheet or with different cells; each declaration is its own image or
+  sheet.
+- The three forms are not expressions: written anywhere else (in a system,
+  a function, an argument, a field's default, a list, inside a larger
+  expression, or assigned to a lowercase name) each is a compile error.
+  `Image()` alone, the empty image, is an expression and may stand anywhere.
+- `Image` and `Sheet` are built-in names and can't be declared by a program;
+  an enum's variant may be spelled the same. Naming them does not give a
+  program a window, as with `Color`; a `Draw.image` statement does.
+
+**Sheets.** A sheet's width must be a whole multiple of `cell_width` and
+its height of `cell_height`; anything else is a compile error. The cells
+are the sheet's **frames**, numbered from 0 at the top left, left to right,
+then the next row down. A sheet is used by its name, and only so:
+
+| Written | Type | Meaning |
+| ------- | ---- | ------- |
+| `WALK[i]` | `Image` | Frame `i`, an `Int`. A negative index counts from the end, as a list's does. |
+| `WALK.first`, `WALK.last` | `Image` | The first frame and the last, as a list's. |
+| `WALK.frames` | `Int` | How many frames it has. |
+| `WALK.columns` | `Int` | How many frames are in a row. |
+| `WALK.rows` | `Int` | How many rows it has. |
+
+- `frames`, `columns` and `rows` are numbers the compiler knows: they may
+  stand wherever such a number is expected, in a constant's value, and in a
+  GPU system.
+- An index is in range from `-frames` to `frames - 1`. An index the compiler
+  knows is checked at compile time; any other is checked when evaluated and
+  out of range is a runtime error (in a constant's value, when the program
+  starts at the constant's line).
+- A sheet is not a value, and `Sheet` is not a type: a sheet's name alone,
+  as an argument, assigned to a variable or constant, or as the type of a
+  field, parameter or list is a compile error. Hold a frame (`Image`) or the
+  frame's number (`Int`) instead.
+
+**Constants of images.** A constant's value may be an image constant,
+`SHEET[i]` with any constant-expression index, `SHEET.first`, `SHEET.last`,
+a mirror of any of these, a sheet's `frames`, `columns` or `rows`, and
+`width` or `height` of any of them:
+
+```ruby
+JUMP = WALK[8]
+RUN = [WALK[4], WALK[5], WALK[6], WALK[7]]
+```
+
+Such a constant is a value, not a declaration: it prints as the image it
+holds, and `midnight assets` does not list it. Indexing a list constant
+(`RUN[0]`) is not a constant expression.
+
+**A picture written in the source.** Small pictures can be written directly
+in a `.12am` file:
+
+```ruby
+GREENS = [Color(20, 90, 40), Color(40, 170, 60), Color(250, 250, 250)]
+
+SLIME = Image(8, 6, GREENS, [
+  "..0000..",
+  ".011110.",
+  "01211210",
+  "01111110",
+  "01111110",
+  ".000000."
+])
+```
+
+- `rows` is a list literal of `height` string literals, of either kind, with
+  no escape and no interpolation, each of exactly `width` characters, top
+  row first.
+- `.` is a clear texel (`Color(0, 0, 0, 0)`). Digits `0` to `9` select
+  colors 0 to 9 in `colors`, and lowercase `a` to `f` select 10 to 15.
+- `colors` is a list literal, or the name of a constant defined above (in
+  any file loaded before) written as such a list literal, with 1 to 16
+  elements. Each element is `Color(r, g, b)` or `Color(r, g, b, a)` with
+  whole-number literals from 0 to 255 given by position, or the name of a
+  constant defined above written as one such `Color(…)`. Nothing else is
+  accepted here: no arithmetic, no name of a name, no named arguments.
+- Rows and columns are counted from 0 in diagnostics. Nothing in the form is
+  computed at runtime.
+
+Write a picture in the source when it is small, up to 16 by 16 texels and
+24 at most; beyond that, counting rows and characters goes wrong, for people
+and for agents. Draw larger things with shapes or use a PNG file, and
+inspect a written picture with `midnight assets --write` before trusting it.
+
+**The type `Image`.** `Image` is a built-in plain value type. A value of it
+is a declared image, a frame of a sheet, either of them mirrored, or the
+empty image. It may be a field of a struct, component, resource or event, a
+variable, a parameter, a return value or a list element, and it may be
+read, compared, mirrored and drawn in a GPU system.
+
+`Image()` is the **empty image**: 0 by 0, no texels, draws nothing, and the
+default to write for a field with no picture (`picture: Image = Image()`).
+
+| Member | Type | Meaning |
+| ------ | ---- | ------- |
+| `image.width` | `Int` | Its width in texels: the cell's width for a frame, 0 for `Image()`. |
+| `image.height` | `Int` | Its height in texels. |
+| `image.flip_x` | `Image` | The same picture mirrored left to right. |
+| `image.flip_y` | `Image` | The same picture mirrored top to bottom. |
+
+- A mirror changes neither size; mirroring twice the same way returns the
+  picture; mirroring `Image()` gives `Image()`.
+- `==` and `!=` are true when two images are the same declared image or the
+  same frame of the same sheet, mirrored the same ways, or both empty
+  (`WALK[-1] == WALK.last`). Two declarations of one file are different
+  images. An `Image` can't be the value of a `case`.
+- `to_s` prints an image as source that makes it: the declared name, `[n]`
+  for a frame from 0, then `.flip_x` and `.flip_y` in that order, or
+  `Image()` for the empty image (`"WALK[8]"`, `"MOTH[2].flip_x"`).
+- `SHEET[i].width` and `SHEET[i].height` are the cell's size whatever `i`
+  is, and are numbers the compiler knows; `i` is still evaluated and
+  checked.
+- In a GPU system, and in a function while one calls it, `width` and
+  `height` may be read only of an image the compiler knows: a constant of
+  type `Image`, `SHEET[i]`, `SHEET.first`, `SHEET.last`, `Image()`, and
+  mirrors of these. Reading them on any other expression is a compile error.
+
+**The statement.**
+
+```ruby
+Draw.image(x, y, image, scale, color)
+```
+
+| Argument | Type | Meaning |
+| -------- | ---- | ------- |
+| `x`, `y` | `Float` | The top left corner of the image, in points. |
+| `image`  | `Image` | What is drawn. |
+| `scale`  | `Float` | The width and height of a texel, in points. |
+| `color`  | `Color` | Multiplies every texel. `Color(255, 255, 255)` draws the image as it is. |
+
+- It follows the rules of the other draws: a statement with no value,
+  positional arguments, `Int` converting to `Float`, numbers kept as 32-bit
+  `Float`s, allowed wherever a statement can stand (including GPU systems),
+  and dropped after evaluating its arguments while no window is open.
+  Arguments evaluate left to right, including any sheet index check inside
+  `image`.
+- The image covers the rectangle from `x`, `y` that is `image.width * scale`
+  points wide and `image.height * scale` high. A mirror does not move it.
+- A `scale` not greater than zero, `Image()`, or a NaN among the numbers
+  draws nothing and is not a runtime error. A `scale` written as a number
+  literal below zero is a compile error that says to mirror with `flip_x` or
+  `flip_y`; a literal `0` is not an error.
+- `color` multiplies each of a texel's four bytes (see [Color](#color)): its
+  `r`, `g` and `b` tint the picture and its `a` fades it.
+
+**Even texels.** On a window whose scale is `s`, a texel covers `scale * s`
+pixels of the frame, and texels are all the same size only when that is a
+whole number. A `scale` of 2 looks even at window scales of 1, 1.5 and 2
+(and matches the size of a pixel of the font in text of size 24); a `scale`
+of 4 at 1.25 as well; a `scale` of 1 at 1 and 2. Other scales follow the
+same rule and are as exact, but some rows and columns of texels are a pixel
+wider than others.
+
+**Animation** is arithmetic. `start + (Time.tick / ticks) % count` shows
+`count` frames from `start`, each for `ticks` ticks; an entity that starts
+its own sequence stores its starting tick in a component. A list constant
+of frames (`RUN[i]`) works for an out-of-order sequence and keeps its `each`
+on one core as any list does.
+
+**Which pixels an image covers.** This extends
+[Which pixels a shape covers](#which-pixels-a-shape-covers), with its pixel
+centers and its 32-bit steps. An image `W` texels wide and `H` high, drawn
+at `x`, `y` with scale `u`, has its texel in column `c` (0 to `W - 1`) and
+row `r` (0 to `H - 1`) over the rectangle
+
+```
+from x + c * u        to x + (c + 1) * u
+from y + r * u        to y + (r + 1) * u
+```
+
+each bound computed as the product of the whole number (`c`, `c + 1`, `r` or
+`r + 1`, converted to the nearest 32-bit `Float`) and `u`, rounded, then the
+sum, rounded. A pixel of the frame is covered when its center is in a
+texel's rectangle (`left <= px < right` and `top <= py < bottom`), and that
+texel gives it its color.
+
+- Every bound is computed from `x` and `y`: neighboring texels share their
+  bound, so there is no gap and no overlap between texels, and at most one
+  texel covers a pixel. Bounds never decrease as `c` and `r` grow; where two
+  bounds are equal, the texel between them covers nothing.
+- `u` is `scale` itself; nothing is divided. The whole numbers are exact as
+  32-bit `Float`s up to the 8192-texel limit.
+- At a window scale of 1, `Draw.image(10, 20, HERO, 1, WHITE)` of a 16 by 16
+  image puts each texel on one pixel: columns 10 to 25, rows 20 to 35. At
+  `scale` 2, each texel is a square of four pixels.
+- **Which texel.** Column `c` and row `r` read column `c` (or `W - 1 - c`
+  when mirrored left to right) and row `r` (or `H - 1 - r` when mirrored top
+  to bottom) of the picture. For frame `f` of a sheet with `n` frames in a
+  row, the picture is the cell whose top left texel is in column
+  `(f % n) * cell_width` and row `(f / n) * cell_height` of the file.
+- **Nothing.** An image covers no pixel when one of its numbers is a NaN,
+  when `scale` is not greater than zero, or when the image is empty.
+
+**Reading a PNG file.** Every PNG color type and bit depth the PNG
+specification pairs is read, interlaced or not. The file's bytes are taken
+as sRGB colors with nothing converted; 16-bit samples are rounded to the
+nearest byte; an animated PNG is its still picture; and each side is at most
+8192 texels. Other image formats (JPEG, GIF, BMP, WebP, QOI) and damaged
+files are compile errors. [`docs/png.md`](png.md) is the exact definition of
+how a PNG file is read.
+
+**Limits.** A declared image has from 1 to 8192 texels on a side. A
+program's images and sheets hold at most 33,554,432 texels in all (128 MiB
+at four bytes a texel, counting every declaration drawn or not, each with
+its whole file, and a file declared twice counted twice). A program has at
+most 65,535 declarations of images and sheets. Every program within these
+limits builds and draws on every device.
+
+**Mistakes the compiler explains.** Putting an image, sheet or string first
+or second in `Draw.image`, leaving off `color` (four arguments), giving two
+scales (six arguments), passing a `String`, number or sheet directly as the
+image, or writing a negative literal `scale` are each an error that says
+what to write. So are `Draw.sprite`, `Draw.texture`, `Draw.picture`,
+`Draw.bitmap`, `Draw.blit` and `Draw.spr`, functions named `draw_image`,
+`draw_sprite`, `draw_texture`, `blit`, `spr`, `load_image`, `load_texture`
+and `load_sprite`, `Image.load`, `Image.open`, `Image.new`, `Sprite`,
+`Texture`, `Bitmap` and `Surface` constructed or spawned, `.flip_h`,
+`.flip_v`, `.flipped`, `.mirror`, `.flip(…)`, `.w` and `.h` on an image,
+`.frame(i)`, `.cell(i)`, `.get(i)`, `.sub(…)`, `.width`, `.height`,
+`.length`, `.size` and `.count` on a sheet, and `.next`, `.prev` and
+`.previous` on either, where the program defines nothing by that name.
+
 ### Draws on several cores
 
-A draw gives an `each` no reason to stay on one core: it is one of the
-queued changes, events and draws of rule 5 of
-[Independent loops](#several-cores). The draws of a loop that is split are
-collected for each piece and joined in visiting order when the loop ends,
-which is the order one thread makes them in. A draw weighs what an `emit`
-does: its arguments and 8 (see
-[What several cores cost](#what-several-cores-cost)). `midnight loops` has
-no reason for a draw.
+A draw of a shape or an image gives an `each` no reason to stay on one core:
+it is one of the queued changes, events and draws of rule 5 of
+[Independent loops](#several-cores). `Image` is a plain value under rule 1;
+indexing a sheet, `first`, `last`, mirrors and `width` or `height` of an
+image all run on several cores, and `midnight loops` has no reason for an
+image or a draw (a list constant of frames keeps its `each` on one core as
+any list does). The draws of a loop that is split are collected for each
+piece and joined in visiting order when the loop ends, which is the order
+one thread makes them in. A split loop whose sheet index fails stops with
+the error of the earliest failing row. A draw weighs what an `emit` does:
+its arguments and 8 (see [What several cores cost](#what-several-cores-cost)).
 
 Text is the exception that follows from what strings are: every
 expression of type `String` keeps an `each` on one core (rule 1 of
@@ -1625,13 +1944,19 @@ labels for a few entities, or from a loop over a component the CPU keeps.
   its font's pixels, and a device may also differ for a text whose `size`
   is below about 1.41e-37 and not zero (its `u` is then below 1.18e-38),
   and for a text with a line of more than 2,796,202 characters or more
-  than 1,398,101 lines.
-- **A color with an `a` of 255** gives exactly its bytes on every device.
-- **A color with an `a` from 1 to 254** may be rounded differently by a
+  than 1,398,101 lines. For an image the same holds of each texel's
+  rectangle, with the same allowance for infinite, subnormal or overflowing
+  values.
+- **A color with an `a` of 255** (for an image, a covering texel whose
+  multiplied color `m` has an `a` of 255) gives exactly its bytes on every
+  device.
+- **A color with an `a` from 1 to 254** (for an image, a covering texel
+  whose `m` has an `a` from 1 to 254) may be rounded differently by a
   device: each of a pixel's three bytes may differ from the rule above by
   one for each such draw over the pixel since the last draw with an `a` of
-  255 covered it. A text is one draw for this: no two of its font's pixels
-  cover one pixel of the frame.
+  255 covered it. A text and an image are each one draw for this: no two
+  pixels of a text's font, and no two texels of an image, cover one pixel
+  of the frame.
 - **A program cannot read a frame.** What is drawn never reaches what a
   program computes, so a difference between two devices' pictures is never
   a difference in a program's output.
@@ -1684,6 +2009,8 @@ midnight: drive:   Draw.circle(197.0, 96.0, 4.0, Color(255, 200, 0, 255))
   two upper-case hexadecimal digits; everything else as itself. So every
   draw is one line, and a string of any length is printed whole:
   `Draw.text(8.0, 8.0, "SCORE 00040\nLIVES 3", 24.0, Color(255, 255, 255, 255))`.
+  An image is printed with its `to_s`:
+  `Draw.image(40.0, 52.5, MOTH[2].flip_x, 2.0, Color(255, 255, 255, 255))`.
   A draw that covers nothing is printed like any other. `draws`
   prints the 32-bit number; `puts` of a `Float32` field holding the same
   value prints it as the 64-bit `Float` it is read as.
@@ -2038,10 +2365,10 @@ entity, is a **run**.
 
 ### What a GPU block may contain
 
-A value is **plain** when it is a number, a `Bool`, an enum, an `Entity`, or
-a struct or component whose fields are all plain: no string and no list, at
-any depth. A GPU block works on plain values only. Inside one, these are
-allowed:
+A value is **plain** when it is a number, a `Bool`, an enum, an `Entity`,
+an `Image`, or a struct or component whose fields are all plain: no string
+and no list, at any depth. A GPU block works on plain values only. Inside
+one, these are allowed:
 
 - local variables, arithmetic, comparison, `&&`, `||` and `!`;
 - `if`, `unless`, `case` and the conditional operator;
@@ -2050,18 +2377,22 @@ allowed:
   and calling their methods and operators;
 - reading constants, resource fields and `Time`;
 - everything under [Numbers](#numbers), and `rand` and `rand(n)`;
-- `==` and `!=` on plain values, and `Entity.none`;
+- `==` and `!=` on plain values, `Entity.none`, `Image()`, indexing a sheet
+  (`SHEET[i]`, `SHEET.first`, `SHEET.last`), `.flip_x`, `.flip_y`, and
+  `.width` or `.height` of an image the compiler knows (see
+  [Images](#images));
 - calling functions that follow the rules below;
 - one nested `each`, directly inside the block: not inside a loop or a
   branch, and with no `each` inside it;
-- draws of shapes, directly in the block: see
+- draws of shapes and images, directly in the block: see
   [Draws in a GPU system](#draws-in-a-gpu-system).
 
 Everything else is a compile error that names the construct and gives the
 reason: strings and lists in any form, `to_s`, `puts` and `print`, `spawn`,
 `despawn`, `add` and `remove`, `emit` and `on`, `e[C]`, `has?` and `alive?`,
 `World.count`, `World.tick`, `World.run` and `World.stop`, `srand`, `clock`,
-`sleep` and `exit`.
+`sleep`, `exit`, `Draw.text`, and `.width` or `.height` of an image the
+compiler does not know.
 
 **`next`, `break` and `return`.** `next` directly inside a GPU block ends the
 run for that entity and keeps what the run has assigned so far. `break`
@@ -2074,8 +2405,8 @@ nested `each` visits entities in the order an ordinary `each` would.
 
 - **Query terms.** The terms of a GPU block's `each`, and of its nested
   `each`, are `Entity` or components whose fields are `Float32`, `Int32`,
-  `Int16`, `Int8`, `UInt32`, `UInt16`, `UInt8`, `Bool`, enums, `Entity`, or
-  structs of these. A component with a `Float` or `Int` field, at any depth,
+  `Int16`, `Int8`, `UInt32`, `UInt16`, `UInt8`, `Bool`, enums, `Entity`,
+  `Image`, or structs of these. A component with a `Float` or `Int` field, at any depth,
   is an error with the hint to declare the field `Float32` or `Int32`. So is
   one with a string or a list. A `UInt32` field may be there, but the block
   cannot use it, as described below. Types named in `with:` and `without:`
@@ -2206,14 +2537,15 @@ when ordinary code calls it and at 32 bits when a GPU block does.
 
 The operations that can fail in ordinary code can fail in a GPU system: `/`
 and `%` by zero on `Int`, an `Int` raised to a negative power, `rand(n)`
-with `n <= 0`, and storing an `Int` that does not fit in an `Int8`, `Int16`,
-`UInt8` or `UInt16` field.
+with `n <= 0`, storing an `Int` that does not fit in an `Int8`, `Int16`,
+`UInt8` or `UInt16` field, and indexing a sheet out of range.
 
 A run cannot stop the others. A run that fails keeps going, with 0 as the
 result of the failed operation (a failed store keeps the low bits of the
-value), and every other run finishes. The program then stops, when the block
-ends, with the usual form of message and status 1. Nothing after the block
-runs: not the next block of the system, not the next system.
+value, and a failed sheet index gives `Image()`), and every other run
+finishes. The program then stops, when the block ends, with the usual form
+of message and status 1. Nothing after the block runs: not the next block
+of the system, not the next system.
 
 When several operations fail, in one run or in different ones, the error
 reported is that of the operation that comes first in the source text: by
@@ -2227,8 +2559,8 @@ swarm.12am:41: runtime error: value does not fit in UInt8
 ```
 
 The messages are `division by zero`, `modulo by zero`, `negative exponent`,
-`rand: the argument must be positive` and `value does not fit in` followed
-by the field's type.
+`rand: the argument must be positive`, `value does not fit in` followed by
+the field's type, and `index out of range for` followed by the sheet's name.
 
 One error comes before any run. When an `each` begins, every `Int` the block
 reads from outside, itself or through the functions it calls, must fit in
@@ -2819,13 +3151,13 @@ independent `each` has no threads and does not read the variable.
 [Running programs](running.md) describes the variable and its other words.
 
 **Runtime errors.** An independent block can fail as any ordinary code
-can: `e[C]` on a dead entity or one without the component, division by
-zero, a value that does not fit a compact field, a negative exponent. When
-a split loop fails, the program stops with the error of the earliest
-failing row in visiting order, with the message that row produces: the
-error the loop stops with on one thread. Rows after it may have run;
-nothing they did can be seen, since the program ends. Errors in a GPU
-block follow
+can: `e[C]` on a dead entity or one without the component, a sheet index out
+of range, division by zero, a value that does not fit a compact field, a
+negative exponent. When a split loop fails, the program stops with the error
+of the earliest failing row in visiting order, with the message that row
+produces: the error the loop stops with on one thread. Rows after it may
+have run; nothing they did can be seen, since the program ends. Errors in a
+GPU block follow
 [Runtime errors in a GPU system](#runtime-errors-in-a-gpu-system), as
 on one thread.
 
@@ -2881,6 +3213,7 @@ Every value has `to_s`:
 | `Bool`        | `true`, `false`                                         |
 | `String`      | The string itself.                                      |
 | `Entity`      | `Entity(3v1)`: index and generation. `Entity(none)`.    |
+| `Image`       | Source that makes it: `HERO`, `WALK[8]`, `WALK[23].flip_x.flip_y`, `Image()`. |
 | enum          | `Red`                                                   |
 | struct, component, event | `Vec2(x: 1.0, y: 2.0)`                       |
 | list          | `[1, 2, 3]`                                             |
@@ -2957,8 +3290,8 @@ and `rand(n)` follow the seed but draw from sequences of their own; see
 
 ## Programs and files
 
-A program is one root file plus the files it requires. A file contains
-declarations and statements, in any mix.
+A program is one root file, the files it requires, and the image files they
+declare. A file contains declarations and statements, in any mix.
 
 - **Declarations** (`struct`, `enum`, `component`, `tag`, `resource`,
   `event`, `def`, `system`) are visible throughout the program, before and
@@ -2975,6 +3308,24 @@ loaded at most once; its declarations join the program and its top-level
 statements run at the point of the first `require`. Systems are ordered the
 same way: a required file's systems come where its `require` appears.
 
+**Paths.** Every path written in source, of a `require`, an `Image(path)` or
+a `Sheet(path, cell_width, cell_height)`, names a file by the same rules:
+
+- It is relative to the directory of the file it is written in.
+- Its parts are separated by `/`. A part is made of ASCII letters, digits,
+  `_`, `-`, `.` and spaces; it is not empty, does not begin or end with a
+  space, and does not end with a `.`. So a path is never absolute, never
+  has `.` or `..` as a part, and can be written on every system.
+- The **program's directory** is the directory that holds the root file,
+  found after every symbolic link in the path the root file was named by,
+  the file's own included, is resolved. Every file named in source must lie
+  in the program's directory or below it once its own symbolic links, the
+  last part's included, are resolved.
+- Every part must match the entry on disk byte for byte, so letter case
+  never decides whether a program builds.
+- An image or sheet path names the file with its extension; a `require`
+  path omits `.12am`.
+
 ## What things cost
 
 Midnight stores data so that the common case, a system visiting every entity
@@ -2988,7 +3339,8 @@ match it and reads only the arrays of the components named as terms.
 
 **Memory per entity** is the size of its components plus 20 bytes. A
 component's size is the size of its fields, which the compiler orders to
-minimize padding (construction and `to_s` keep the declared order). `Bool` and enum fields take one byte. Tags take none.
+minimize padding (construction and `to_s` keep the declared order). `Bool`
+and enum fields take one byte. Tags take none. `Image` takes 8 bytes.
 Strings and lists take 8 bytes in the component and keep their contents
 elsewhere. The size of a component that a GPU block writes is rounded up to
 a multiple of 4 bytes, wherever the program runs: a GPU stores whole 32-bit
@@ -3113,21 +3465,24 @@ What follows from this:
 - **Keep operations that can fail out of blocks that run in every tick.**
   Reading the result back makes the program wait for the block. `Float`
   arithmetic cannot fail, and neither can a store into an `Int32` field, a
-  store of a value the compiler knows fits the field, or an operation whose
-  right-hand number the compiler knows: `/` or `%` by one
-  that is not zero, `**` with an exponent that is not
-  negative, `rand(n)` with a positive `n`. The compiler knows a literal, an
-  `Int` constant made from literals and other such constants with `+`, `-`,
-  `*`, `/`, `%` and `**`, and arithmetic on those. It does not know a
-  resource field, a field of a struct constant, or a constant made by a
-  call.
-  A value fits a compact field when the compiler can bound it: from
-  literals and known constants, the compact fields it reads, and `+`, `-`,
-  `*`, `/` by a positive number, `%` by a number of one sign, `clamp`,
-  `min`, `max`, `abs`, unary `-`, `rand(n)` and a conditional's two values,
-  when no step can wrap. `(c.small + 1).clamp(-128, 127)` and
-  `(c.wide + 1) % 65536` fit; `c.small + 1` does not, and the value of a
-  local variable is not followed.
+  store of a value the compiler knows fits the field, an index of a sheet
+  that the compiler can bound within `-frames` to `frames - 1`, or an
+  operation whose right-hand number the compiler knows: `/` or `%` by one
+  that is not zero, `**` with an exponent that is not negative, `rand(n)`
+  with a positive `n`. The compiler knows a literal, an `Int` constant made
+  from literals and other such constants with `+`, `-`, `*`, `/`, `%` and
+  `**`, a sheet's `frames`, `columns` and `rows`, `width` and `height` of
+  an image it knows, and arithmetic on those. It does not know a resource
+  field, a field of a struct constant, or a constant made by a call.
+  A value fits a compact field, or a sheet's range, when the compiler can
+  bound it: from literals and known constants, the compact fields it reads,
+  and `+`, `-`, `*`, `/` by a positive number, `%` by a number of one sign,
+  `clamp`, `min`, `max`, `abs`, unary `-`, `rand(n)` and a conditional's
+  two values, when no step can wrap. `(c.small + 1).clamp(-128, 127)` and
+  `(c.wide + 1) % 65536` fit, and `i % SHEET.frames` is always in range for
+  a sheet (since `%` takes the sign of the divisor); `c.small + 1` does not,
+  and the value of a local variable is not followed: write the bounded
+  expression directly inside the brackets or store.
 - **Leave small worlds on the CPU.** For a light system on few entities, the
   fixed cost of a block is more than the loop it replaces.
 - **A nested `each` reads a copy** of the arrays it names, made in GPU memory
@@ -3150,13 +3505,16 @@ operations:
 
 - 1 for an arithmetic operation, a comparison, `&&`, `||`, `!`, a read of
   a field of a component or a struct, a store into anything but a whole
-  variable, `has?`, `alive?`, and the simple methods of numbers (`abs`,
-  `min`, `max`, `clamp`, `floor`, `ceil`, `round`, `to_i`, `nan?`);
-- nothing for reading a variable, a constant, a resource field or a field
-  of `Time`, and nothing for assigning a whole variable;
+  variable, `has?`, `alive?`, the simple methods of numbers (`abs`,
+  `min`, `max`, `clamp`, `floor`, `ceil`, `round`, `to_i`, `nan?`),
+  indexing a sheet (besides its index), a sheet's `first` or `last`, a
+  mirror (`.flip_x`, `.flip_y`), and `width` or `height` of an image value;
+- nothing for reading a variable, a constant, a resource field, a field
+  of `Time`, or `width` or `height` of an image the compiler knows, and
+  nothing for assigning a whole variable;
 - 4 for `e[C]` and `World.count`;
 - 8 for `/`, `%`, `**` and a `Math` function, and for `despawn`, `add`,
-  `remove`, `emit` and a draw;
+  `remove`, `emit` and a draw (shapes and images alike);
 - for a branch, its condition and the heaviest of its arms;
 - for a loop that is not a query, 8 times its body;
 - for a call, the weight of the function, and 64 for one that recurses;
@@ -3167,7 +3525,8 @@ operations:
 A weight is never less than 1. A GPU block is weighed in the same way, on
 the form it is compiled to for the CPU, so its numbers differ a little:
 every field of its own row that it reads or assigns counts once for the
-run, and an `Int` `/` or `%` that can fail counts what its check costs. The
+run, and an `Int` `/` or `%`, or a sheet index that can fail, counts what
+its check costs. The
 **work** of a loop is its rows times its weight; sums and products stop at
 2 ** 62. Each time a loop runs:
 
@@ -3229,8 +3588,9 @@ What follows from this:
 
 ### What a draw costs
 
-- A draw in ordinary code appends 32 bytes to the frame's list. A window
-  that is shown sends the list to the device once, when the tick ends.
+- A draw of a shape or an image in ordinary code appends 32 bytes to the
+  frame's list. A window that is shown sends the list to the device once,
+  when the tick ends.
 - Each draw statement of a GPU block has a record of 32 bytes among every
   run's records, used or not: a block with three draws keeps 96 bytes for
   each entity. On a device they are written there and nothing travels.
@@ -3238,6 +3598,10 @@ What follows from this:
   string to the frame's list.
 - A shape costs the device a test for every pixel of the smallest upright
   rectangle that holds it, covered or not.
+- An image costs the device a test for every pixel of the image's
+  rectangle, made one pixel larger, and one texel read for each pixel
+  covered. Which images a frame draws, and in what order, costs nothing:
+  every draw of a frame is in one pass whatever its image.
 - When a frame is rendered, the CPU writes 32 bytes for each character of
   a text that shows a glyph, and the device tests every pixel of each such
   character's cell, made one pixel larger, as for a small rectangle.
@@ -3278,7 +3642,24 @@ drawn by an ordinary `each`, adds to a tick:
 A glyph's cell at 24 points is 12 by 24 pixels, a little larger than the
 shapes above. Copying the text into the list costs the CPU about 0.01 ms
 a tick for 100,000 characters, whether a frame is made or not.
-`bench/draws.sh` measures these on the machine it runs on.
+
+Opaque images of 16 by 16 pixels, drawn by an ordinary `each`, add to a
+tick:
+
+| Images                          | RTX 5090 | Integrated Radeon | `llvmpipe`, 32 threads |
+| ------------------------------- | -------- | ----------------- | ---------------------- |
+| none                            | 0.15 ms  | 0.20 ms           | 0.87 ms                |
+| 10,000                          | 0.16 ms  | 3.7 ms            | 6.9 ms                 |
+| 100,000                         | 0.43 ms  | 34 ms             | 50 ms                  |
+| 1,000,000                       | 3.1 ms   | 338 ms            | 398 ms                 |
+| 10,000 over a 1920 by 1080 image | 0.17 ms  | 5.5 ms            | 8.1 ms                 |
+
+Drawn by a GPU block with one draw statement, a million 16 by 16 images
+take 2.5 ms on the RTX 5090 (its records never travel from the CPU) and
+the same as an ordinary `each` on the Radeon and `llvmpipe`; a million
+image draws in an ordinary `each` take about 2.3 ms of the CPU's time in
+a tick, whether a frame is made or not. `bench/draws.sh` measures these
+on the machine it runs on.
 
 What follows from this:
 
@@ -3294,6 +3675,10 @@ What follows from this:
   and makes the block wait as any operation that can fail does: `clamp`
   each number to 0 and 255, or read the color from a component, a
   constant or a resource field.
+- **Keep sheet indexes in GPU blocks bounded.** Indexing a sheet with an
+  index the compiler cannot bound is an operation that can fail and makes
+  the block wait as any such operation does: write the bounded expression
+  (such as `i % SHEET.frames`) directly inside the brackets.
 - **Draw text from loops the CPU keeps.** A loop that draws text runs on
   one core, and labels for the entities of a component a GPU system keeps
   in GPU memory bring its array back every tick (see
@@ -3328,6 +3713,7 @@ The runtime errors are:
 
 - reading or writing `e[C]` when the entity is dead or has no `C`,
 - a list index out of range, or `pop`, `first` or `last` on an empty list,
+- a sheet index out of range,
 - integer division or modulo by zero,
 - storing an `Int` that does not fit in a compact integer field or element,
 - an `Int` raised to a negative power,
@@ -3354,8 +3740,10 @@ A loop that runs on several cores stops with the error it stops with on
 one thread: that of the earliest failing row in visiting order. See
 [Several cores](#several-cores).
 
-Drawing adds no runtime error: a shape of no size, or with a NaN among its
-numbers, draws nothing, and a draw while no window is open is dropped.
+Drawing itself adds no runtime error: a shape or image of no size, an empty
+image, or a draw with a NaN among its numbers draws nothing, and a draw
+while no window is open is dropped. (Indexing a sheet out of range in a
+draw's argument is still a runtime error.)
 
 A program that runs out of memory stops with `midnight: out of memory`,
 and so does one whose frame has text that would not fit in 2^32 - 1
@@ -3442,28 +3830,39 @@ place       = postfix
 and `ASSIGN_OP` is one of `= += -= *= /= %=`. A place that is a bare `IDENT`
 not yet in scope creates the variable.
 A `do_block` after a call is accepted only for the loop forms listed in this
-document. A draw, `Draw.rect(…)` and the other four, is a `simple`
+document. A draw, `Draw.rect(…)` and the other five, is a `simple`
 statement written in the form of a call, with its parentheses and every
 argument by position; it is not an expression. The `NL` after `do |…|`, and the one after the last statement of a
 block, may be left out when the block goes on along the same line:
 `xs.length.times do |i| xs[i] *= 2 end`.
 
-## Not in 0.11
+## Not in 0.12
 
 These are deliberately absent from this version: optional values and `nil`,
 maps and sets, ranges and slices, string indexing, user-defined generics,
-blocks as values, modules and namespaces, exceptions, input (standard input,
-files, command-line arguments), arithmetic at 32 bits outside GPU systems,
-system ordering constraints, running several systems at the same time,
-relationships between entities, and calling C libraries.
+blocks as values, modules and namespaces, libraries found by name and shared
+directories of files, exceptions, input (standard input, files, command-line
+arguments), arithmetic at 32 bits outside GPU systems, system ordering
+constraints, running several systems at the same time, relationships between
+entities, and calling C libraries.
 
-A window leaves these out: sound;
+A window leaves these out: sound, models and fonts as assets;
 more than one window at a time; closing, resizing, moving or renaming the
 window from the program, full screen and an icon; refusing a close the
 user asked for; and running faster or slower than real time while a
 window is open.
 
-Drawing leaves these out: images and sprites; fonts other than the
+Drawing leaves these out: loading or making pictures while a program runs;
+rotating an image and quarter turns, stretching an image to a separate width
+and height, pivots, drawing a sub-rectangle chosen at the draw, tiling an
+image over an area, nine-slice scaling, and smoothing or filtering of texels;
+image color effects other than multiplication (silhouettes, flashes, palette
+swaps at the draw); sheets with margins, spacing or unequal cells, packed
+atlases, paint-program files (Aseprite, Photoshop) and image formats other
+than PNG; options of a declaration written by name; sheets as values, sheets
+made of written pictures, animation constructs, tile maps, controlling when
+pictures enter or leave memory, and a contact sheet or commands that show an
+image in a window; fonts other than the
 built-in one, fonts as values, and text whose characters differ in width;
 a call that measures text, alignment, wrapping, rotation, outlines and
 shadows of text; characters outside the font drawn as themselves,

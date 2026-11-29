@@ -1,0 +1,13 @@
+# The pointer moves to the right; the moths turn toward the lamp.
+mouse move 220 90
+tick 15
+draws
+capture moths-right.png
+# The pointer moves to the left; the moths follow and mirror.
+mouse move 80 130
+tick 20
+draws
+capture moths-left.png
+# The window is closed.
+close
+tick

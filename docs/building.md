@@ -54,6 +54,14 @@ A program with no GPU system and no window depends on libc and libm alone.
   [SDL 3](https://libsdl.org), with the flags in `MIDNIGHT_WINDOW_FLAGS`.
   Without either variable `midnight` says so in one line and builds a
   program that runs only headless and captures nothing.
+- A program that draws images (`Draw.image`) also writes
+  `midnight_images.bin` beside `runtime/midnight_window.c`—every declared
+  image and sheet's texels, four bytes each (red, green, blue, alpha)—and
+  compiles with `-DMN_IMAGES`. `midnight_window.c` embeds those bytes into
+  the executable with `#embed` (a C23 feature, under a pragma that leaves
+  the rest of the build flags as C11), so the executable holds four bytes
+  per texel; a debug executable adds AddressSanitizer padding as well. A
+  program with no `Draw.image` is built without `-DMN_IMAGES`.
 
 The packaged compiler and the dev shell set both variables. Their runpaths
 are how a program finds its libraries, so `midnight` removes

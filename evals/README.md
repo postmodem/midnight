@@ -145,15 +145,18 @@ nix run .#eval -- self-test [TASK...]        # every task's own programs
 
 A program passes when it builds, prints `expected.out` byte for byte with
 status 0, gives the `draws` answers of `expected.draws` where the task has
-one, and meets the task's `loops` and `systems` files. The check **draws**
+one, and meets the task's `loops` and `systems` files. A task may give PNG
+files (in `given/`); grading runs `midnight assets --format json` on the
+solution where the agent left it and copies each declared `path`, by the
+path rules, beside the copy of the solution it builds. The check **draws**
 reads every answer of `draws` in the standard error of the run that
 printed the output, and compares what each draws, not its text: the
-frame's tick, size and background, then the shapes, each as its kind,
-its numbers as 32-bit floats and its color. With `draws: in order` in
-`meta` the shapes are compared in order; with `draws: any order`, as a
-set with counts. It fails when standard error was cut at 1 MB. `grade` and
-`self-test` use the compiler `MIDNIGHT_BIN` names, or build the working
-tree's.
+frame's tick, size and background, then the shapes (including `Draw.text`
+and `Draw.image`), each as its kind, its numbers as 32-bit floats and its
+color. With `draws: in order` in `meta` the shapes are compared in order;
+with `draws: any order`, as a set with counts. It fails when standard error
+was cut at 1 MB. `grade` and `self-test` use the compiler `MIDNIGHT_BIN`
+names, or build the working tree's.
 
 ## Adding a task
 

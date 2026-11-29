@@ -112,14 +112,18 @@ A GPU system agrees closely with its CPU run and with other GPUs, but not
 to the last bit. Declare it `strict gpu system` and it gives the same bits
 on every device and on the CPU, at a cost in speed.
 
-### A window, shapes, text, keyboard and mouse
+### A window, shapes, text, images, keyboard and mouse
+
+![Moths fluttering toward a glowing lantern in Midnight](docs/moths.gif)
 
 `Window.open` shows a window, and every tick ends with a frame of what it
-drew. Four statements draw shapes: `Draw.rect`, `Draw.circle`, `Draw.line`
-and `Draw.triangle`. They work in GPU systems too, where nothing travels
-back to the CPU. `Draw.text` draws text in a built-in pixel font,
-[monogram](https://datagoblin.itch.io/monogram), whose characters all
-have one width, so a score is centered with arithmetic.
+drew. Six statements draw: four shapes (`Draw.rect`, `Draw.circle`,
+`Draw.line`, `Draw.triangle`), `Draw.text` in a built-in pixel font,
+[monogram](https://datagoblin.itch.io/monogram), whose characters all have
+one width so a score is centered with arithmetic, and `Draw.image` for PNG
+images, sprite sheets (`Image`, `Sheet`) and small inline pictures declared
+at the top level and checked when the program is built. Shapes and images
+work in GPU systems too, where nothing travels back to the CPU.
 
 ```ruby
 system show
@@ -168,15 +172,17 @@ nix run . -- build examples/move.12am -o move && ./move
 nix run . -- check examples/bounce.12am
 nix run . -- loops examples/bounce.12am
 nix run . -- plan tests/plan/reader.12am
+nix run . -- assets examples/moths.12am
 
 # The GPU: gravity among bodies
 nix run . -- run examples/nbody.12am
 
 # Windows: 100,000 points moved and drawn on the GPU, a window whose
-# color follows the pointer, and a game: catch falling stars with the
-# arrow keys (Escape ends each)
+# color follows the pointer, moths drawn toward a lamp following the
+# mouse, and a game: catch falling stars with the arrow keys (Escape ends each)
 nix run . -- run examples/flock.12am
 nix run . -- run examples/input.12am
+nix run . -- run examples/moths.12am
 nix run . -- run examples/catch.12am
 
 # The same kind of program headless: each frame printed as the
@@ -208,6 +214,8 @@ midnight run FILE [--debug]              compile to a temporary directory and ru
 midnight check FILE                      report errors without generating code
 midnight plan FILE                       print the CPU-GPU transfers of one tick
 midnight loops FILE                      print where each loop runs
+midnight assets FILE [--write DIR [--scale N]]
+                                         list declared images and sheets, or write them as PNGs
 midnight emit-c FILE                     print the generated C
 midnight emit-wgsl FILE                  print the shader of every GPU block
 midnight session start FILE [--name NAME] [--debug] [--idle MINUTES]
@@ -220,9 +228,9 @@ midnight drive [--session NAME] COMMAND...
 midnight --version | --help
 ```
 
-`build`, `run`, `check`, `plan`, `loops`, `session` and `drive` take
-`--format json`, which writes their diagnostics and output as JSON lines;
-[`docs/json.md`](docs/json.md) describes them.
+`build`, `run`, `check`, `plan`, `loops`, `assets`, `session` and `drive`
+take `--format json`, which writes their diagnostics and output as JSON
+lines; [`docs/json.md`](docs/json.md) describes them.
 [`docs/running.md`](docs/running.md#sessions) describes sessions.
 
 `build` names the executable after the file, without its extension,
@@ -254,6 +262,7 @@ WGSL shader for each loop of a GPU system, which runs through
 | [`docs/running.md`](docs/running.md)           | Choosing the device and threads; running headless and driven |
 | [`docs/json.md`](docs/json.md)                 | The JSON lines of the compiler and of programs        |
 | [`docs/building.md`](docs/building.md)         | Build modes, C flags, and what a program links against |
+| [`docs/png.md`](docs/png.md)                   | How declared PNG files are read                       |
 | [`docs/development.md`](docs/development.md)   | Working on Midnight: the repository and its tests     |
 | [`docs/testing.md`](docs/testing.md)           | Detailed test suites, fixtures, and test modes        |
 | [`bench/README.md`](bench/README.md)           | The benchmarks                                        |
@@ -272,13 +281,13 @@ run them.
 
 ## Status
 
-Midnight is at 0.11 and young. Until 1.0 a better syntax is worth a
+Midnight is at 0.12 and young. Until 1.0 a better syntax is worth a
 breaking change, and every spec that changes the language raises the
 minor version.
 
-There is no sound, sprites or 3D yet, and no files or command-line
-arguments. [Not in 0.11](docs/language.md#not-in-011) lists everything
-the language leaves out.
+There is no sound or 3D yet, and no files or command-line arguments.
+[Not in 0.12](docs/language.md#not-in-012) lists everything the language
+leaves out.
 
 It is tested on `x86_64-linux`: GPU systems on an NVIDIA device, on an AMD
 iGPU through Mesa's RADV and on Mesa's software Vulkan, and the window on

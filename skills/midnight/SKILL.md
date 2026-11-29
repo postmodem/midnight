@@ -19,12 +19,14 @@ says how to work; the reference says what things mean.
 3. `midnight run FILE` and compare what it prints with what you expect.
    `--debug` adds the sanitizers and a check that nothing leaked.
 4. `midnight loops FILE` says where each loop runs and what keeps one on
-   one core; `midnight plan FILE` lists what moves between CPU and GPU.
+   one core; `midnight plan FILE` lists what moves between CPU and GPU;
+   `midnight assets FILE` lists declared images and sheets.
 
 ```sh
 midnight check examples/move.12am
 midnight run examples/move.12am
 midnight loops examples/bounce.12am
+midnight assets examples/moths.12am
 ```
 
 Every command except `emit-c` and `emit-wgsl` takes `--format json` for JSON lines (`docs/json.md`).
@@ -85,6 +87,21 @@ How to look well:
 Sessions run windows headless. `capture` needs a device: don't set
 `MIDNIGHT_GPU=off` when you will want a frame. `midnight session start
 --debug` builds the program with the debug checks.
+
+## Images
+
+- Declare pictures as top-level constants (`HERO = Image("art/hero.png")`,
+  `WALK = Sheet("art/walk.png", 16, 16)`), never inside a system or draw.
+  Write inline pictures (`Image(w, h, colors, rows)`) only when small: up
+  to 16x16 texels (24 at most); use shapes or a PNG for larger art.
+- Draw with `Draw.image(x, y, image, scale, color)`: top-left corner,
+  `scale` is texel size in points, `Color(255, 255, 255)` draws as-is.
+  Mirror with `image.flip_x` / `image.flip_y` (never a negative `scale`),
+  and animate with `WALK[(Time.tick / ticks) % WALK.frames]`.
+- To learn a PNG's size before writing a `Sheet`, put `X = Image("…")` in
+  a one-line file and run `midnight assets` on it instead of guessing.
+- Check written pictures with `midnight assets FILE --write DIR --scale 4`
+  and look at the PNGs before trusting them.
 
 ## Choosing `strict` and the GPU
 

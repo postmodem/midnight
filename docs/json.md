@@ -10,12 +10,12 @@ loop), never less. A program written in Midnight never needs this page.
 ## Stability
 
 A reader skips a kind it does not know and members it does not know.
-Within one `format`, a later version may add kinds, optional members, and
+Within one `format`, a later version may add kinds, optional members,
 values of a string member that lists alternatives (such as `runs`), and
-changes nothing else: a member is never removed, renamed or given another
-type, and its meaning does not change. Each kind has one shape: what a
-line says is told by its kind, never by which members it has. Anything
-else raises `format`.
+the form of a value of a type the language gains, and changes nothing else:
+a member is never removed, renamed or given another type, and its meaning
+does not change. Each kind has one shape: what a line says is told by its
+kind, never by which members it has. Anything else raises `format`.
 
 ## Lines
 
@@ -37,7 +37,7 @@ The first line of every JSON form, from the compiler and from a program,
 is
 
 ```json
-{"kind":"midnight","format":2,"version":"0.11.0"}
+{"kind":"midnight","format":2,"version":"0.12.0"}
 ```
 
 `format` is the version of the forms on this page, an integer; `version`
@@ -63,18 +63,23 @@ draws rather than all of them.
   and `resource` use the same rule.
 
 A `Color` is an array of its four bytes, `[r, g, b, a]`. An entity is the
-string `to_s` gives it: `"Entity(3v1)"`, `"Entity(none)"`.
+string `to_s` gives it: `"Entity(3v1)"`, `"Entity(none)"`. An `Image` is an
+object of optional members, in this order: `name` (the declared name),
+`frame` (for a frame of a sheet, from 0), `flip_x` and `flip_y` (`true` or
+`false`). The empty image has none of them and is `{}`; every other image
+of this version has `name`, `flip_x` and `flip_y`.
 
 ## The compiler
 
 `--format json` is an option of `check`, `build`, `run`, `plan`, `loops`,
-`session` and `drive`. The JSON goes where the text goes: diagnostics and the
-compiler's own messages on standard error, `plan`, `loops` and `session list`
-on standard output. The first line comes before anything else, on standard
-error for `check`, `build`, `run`, `session start`, `session stop` and `drive`,
-and on standard output for `plan`, `loops` and `session list`; when one of
-those finds errors it writes the first line to standard error too. Exit
-statuses are those of the text form.
+`assets`, `session` and `drive`. The JSON goes where the text goes:
+diagnostics and the compiler's own messages on standard error, `plan`,
+`loops`, `assets` and `session list` on standard output. The first line
+comes before anything else, on standard error for `check`, `build`, `run`,
+`session start`, `session stop` and `drive`, and on standard output for
+`plan`, `loops`, `assets` and `session list`; when one of those finds
+errors it writes the first line to standard error too. Exit statuses are
+those of the text form.
 
 ### `error`
 
@@ -144,6 +149,38 @@ writes the first line and nothing else.
 | `runs`    | `gpu`, `cores` or `one_core` |
 | `reason`  | optional: for `one_core`, the text after `one core: ` |
 | `rule`    | optional: for `one_core`, the number of the rule of an independent `each` it breaks, as "Several cores" in the reference numbers them |
+
+### `asset`
+
+`midnight assets`: one line per declaration, in the order of the text.
+
+```json
+{"kind":"asset","file":"moths.12am","line":2,"name":"MOTH","type":"sheet","width":64,"height":16,"crc":"9a0c41d7","path":"art/moth.png","cell_width":16,"cell_height":16,"frames":4,"columns":4}
+```
+
+| Member | Value |
+| ------ | ----- |
+| `file`, `line` | where the constant is declared |
+| `name` | the constant's name |
+| `type` | `image` or `sheet` (a later version adds types) |
+| `width`, `height` | optional: size in texels (for an image or a sheet) |
+| `crc` | optional: CRC-32 of the texels as eight lowercase hex digits (for an image or a sheet) |
+| `path` | optional: the path as written in source (absent for a written picture) |
+| `cell_width`, `cell_height`, `frames`, `columns` | optional: for a sheet |
+
+### `assets`
+
+Follows the `asset` lines of `midnight assets` (or stands alone when there
+are none):
+
+```json
+{"kind":"assets","count":4,"texels":1721,"limit":33554432}
+```
+
+`count` is the number of declarations; `texels` and `limit` are optional
+(always written in this version; a later kind of asset may leave them out).
+A program with errors writes its first line and its `error` lines to
+standard error, as `plan` does.
 
 ## Programs
 
@@ -215,14 +252,15 @@ the tick that last ended), then members by command:
 | `query …` | `count` (the entities that match, all of them), `from` (the first row listed), `rows`: an array of at most 100 rows |
 | `resource NAME` | `resource` (the name), `fields`: the resource as an object |
 
-A shape is an object with `shape` (`rect`, `circle`, `line`, `triangle`
-or `text`) and its arguments in order under the names of the reference's
-table (`x`, `y`, `width`, `height`, `radius`, `x1` … `y3`, `text`,
-`size`), each number a `Float32` and `text` a string, then `color`. A
-string of any length is written whole.
+A shape is an object with `shape` (`rect`, `circle`, `line`, `triangle`,
+`text` or `image`) and its arguments in order under the names of the
+reference's table (`x`, `y`, `width`, `height`, `radius`, `x1` … `y3`,
+`text`, `size`, `image`, `scale`), each number a `Float32`, `text` a string
+and `image` an image object, then `color`. A string of any length is written
+whole.
 
 ```json
-{"kind":"answer","name":"draws","command":"draws","line":2,"tick":1,"frame_tick":1,"width":64,"height":48,"background":[10,20,30,255],"count":2,"from":0,"draws":[{"shape":"circle","x":10.0,"y":10.0,"radius":2.25,"color":[4,5,6,7]},{"shape":"text","x":4.0,"y":4.5,"text":"SCORE 00040\nLIVES 3","size":24.0,"color":[255,255,255,255]}]}
+{"kind":"answer","name":"draws","command":"draws","line":2,"tick":1,"frame_tick":1,"width":64,"height":48,"background":[10,20,30,255],"count":3,"from":0,"draws":[{"shape":"circle","x":10.0,"y":10.0,"radius":2.25,"color":[4,5,6,7]},{"shape":"text","x":4.0,"y":4.5,"text":"SCORE 00040\nLIVES 3","size":24.0,"color":[255,255,255,255]},{"shape":"image","x":40.0,"y":52.5,"image":{"name":"MOTH","frame":2,"flip_x":true,"flip_y":false},"scale":2.0,"color":[255,255,255,255]}]}
 ```
 
 A row of `query` is an object: `entity`, then a member for each
@@ -230,7 +268,7 @@ component term, in the order written, named by the component. A
 component, struct or resource value is an object of its fields in
 declared order (`{}` for none); a list is an array; an enum is its
 variant's name as a string; a `String` is a string; `Bool` is `true` or
-`false`; numbers, colors and entities as in [Numbers](#numbers).
+`false`; numbers, colors, entities and images as in [Numbers](#numbers).
 
 ```json
 {"kind":"answer","name":"query","command":"query Body","line":3,"tick":4,"count":100000,"from":0,"rows":[{"entity":"Entity(0v1)","Body":{"x":12.5,"y":40.25,"vx":1.0,"vy":0.5}}]}

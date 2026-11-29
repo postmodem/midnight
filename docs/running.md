@@ -42,8 +42,12 @@ ends, so it counts what top-level code transfers after the tick, as
 `midnight plan` does; the last line also counts the code after the loop
 that ticks. A frame that is rendered counts one upload for each run of draws
 made on the CPU that has something for the device: a run of shapes, with
-or without text among them, or a run of text alone that shows a
-character. Text adds no upload to a run that holds a shape.
+or without text or images among them, or a run of text or images alone that
+shows something. Text and images add no upload to a run that holds a shape.
+A program's texels and image table are copied to the device once when the
+shape pipeline is made, before the first frame is rendered, as the font is:
+the first frame waits for that copy, `MIDNIGHT_GPU=stats` does not count it,
+and the device then holds four bytes for each texel.
 
 ```sh
 MIDNIGHT_GPU=stats MIDNIGHT_WINDOW=headless MIDNIGHT_DRIVE=examples/flock.drive nix run . -- run examples/flock.12am
@@ -203,9 +207,10 @@ midnight drive [--session NAME] [--format json] -
 - Sessions live in `midnight/sessions` under `$XDG_RUNTIME_DIR`, or in
   `midnight-UID/sessions` under the temporary directory, each directory
   the user's own with mode 0700; a session's socket path may be at most
-  100 bytes. A session whose holder is gone is cleared by the next
-  `session` or `drive` command. `capture` writes files relative to the
-  directory `session start` was run in.
+  100 bytes. The session keeps its built executable there, which a program
+  with many texels may fill. A session whose holder is gone is cleared by
+  the next `session` or `drive` command. `capture` writes files relative to
+  the directory `session start` was run in.
 - A usage error (an unknown option, `--idle` out of range, `drive` with no
   command, a command with a line break) exits with status 2, and every
   other message with status 1.
@@ -225,14 +230,41 @@ The reference defines the variables and every command: see
 [Without a display](language.md#without-a-display) and
 [Commands for the keyboard and the mouse](language.md#commands-for-the-keyboard-and-the-mouse).
 
+## Assets
+
+```
+midnight assets FILE [--write DIR [--scale N]] [--format text|json]
+```
+
+`midnight assets` compiles `FILE` as `check` does; on error it prints the
+diagnostics, lists nothing and exits with status 1. Otherwise it writes, on
+standard output, one line for each declared image and sheet in declaration
+order (files in the order loaded): `FILE:LINE`, its name, `image` or
+`sheet`, its size in texels, its path in double quotes or `written`, for a
+sheet its frames, cell size and columns, and `crc` with the CRC-32 of its
+RGBA texels; followed by a summary line giving the declaration count and
+total texels against the 33,554,432 limit.
+
+- `--format json` writes `asset` lines and a final `assets` line on
+  standard output ([JSON output](json.md)).
+- `--write DIR` also writes each declaration's picture to `DIR/NAME.png`
+  (a sheet whole, 8-bit RGBA PNG, creating `DIR` if needed and replacing
+  existing files). Two declarations whose names differ only in ASCII letter
+  case are an error before anything is written.
+- `--scale N` (with `--write` only, a whole number from 1 to 64) writes
+  each texel as an `N` by `N` square of pixels; a picture that would exceed
+  8192 pixels on a side is an error.
+- `midnight assets` needs no device.
+
 ## JSON
 
 `MIDNIGHT_FORMAT=json` makes every line a program writes to standard
 error a JSON object: answers, `draws`, `stats`, `info` lines and errors.
 Standard output does not change. `midnight run --format json` and
 `midnight session start --format json` set it for the program they run, and
-`check`, `build`, `plan`, `loops`, `session` and `drive` take `--format json`
-for their own output. [JSON output](json.md) describes every line.
+`check`, `build`, `plan`, `loops`, `assets`, `session` and `drive` take
+`--format json` for their own output. [JSON output](json.md) describes every
+line.
 
 ```sh
 MIDNIGHT_FORMAT=json MIDNIGHT_DRIVE=look.drive nix run . -- run examples/move.12am
