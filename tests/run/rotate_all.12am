@@ -22,7 +22,7 @@ component Racer
   angle: Float32 = 0.0
 end
 
-system draw_scene
+render system draw_scene
   Draw.rect(12.0, 28.0, 44.0, 12.0, Color(60, 64, 76), angle: 0.35)
   Draw.rect(68.0, 28.0, 44.0, 12.0, Color(60, 64, 76, 160), angle: -0.5)
   Draw.image(132.0, 24.0, WALK[1].turn_cw, 4.0, WHITE, angle: 0.3)
@@ -30,7 +30,7 @@ system draw_scene
   Draw.text(8.0, 6.0, "ALL 4 BINDINGS", 12.0, Color(240, 240, 240))
 end
 
-strict gpu system draw_racers
+strict gpu render system draw_racers
   every Racer do |r|
     Draw.rect(r.x - 6.0, r.y + 4.0, 18.0, 4.0, Color(30, 30, 36, 160), angle: r.angle)
     Draw.image(r.x, r.y, CAR, 3.0, WHITE, angle: r.angle)

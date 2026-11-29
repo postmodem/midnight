@@ -45,11 +45,11 @@ component Spot
   y: Float32
 end
 
-system backdrop
+render system backdrop
   Draw.image(0, 0, BACK, 1, WHITE) if BACKDROP
 end
 
-gpu system show
+gpu render system show
   every Spot do |s|
     Draw.image(s.x, s.y, SPRITE, 1, WHITE)
   end

@@ -46,6 +46,9 @@ static struct {
 
 bool mn_drive_is_active(void) { return drive.name != NULL; }
 bool mn_drive_is_done(void) { return drive.done; }
+bool mn_drive_tick_is_last(void) {
+    return drive.tick_text != NULL && drive.ticks_left == 0;
+}
 int64_t mn_drive_line(void) { return drive.line; }
 
 /* Keeps `memory` until the command being carried out is done or refused,
@@ -534,8 +537,9 @@ static void drive_resource(const char *text) {
 
 /* The commands that need an open window. */
 static bool window_command_named(const char *name) {
-    static const char *const names[] = {"resize", "scale", "close", "capture", "draws",
-                                        "key",    "mouse", "scroll", "blur",   "focus"};
+    static const char *const names[] = {"resize", "scale", "close",  "capture", "draws",
+                                        "render", "key",   "mouse",  "scroll",  "blur",
+                                        "focus"};
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
         if (strcmp(name, names[i]) == 0) return true;
     }

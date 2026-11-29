@@ -568,7 +568,7 @@ fn sheet_task_grades_with_copied_png() {
     let solution = "\
 WALK = Sheet(\"art/walk.png\", 2, 2)
 
-system show
+render system show
   Draw.image(10, 20, WALK[3].flip_x, 2, Color(255, 255, 255))
 end
 

@@ -5,7 +5,7 @@ def mark
   Draw.circle(2, 2, 1, Color(0, 0, 0))
 end
 
-system show
+render system show
   Draw.rect(0, 190, 320, 10, Color(40, 40, 60))
   mark
 end

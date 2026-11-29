@@ -14,7 +14,7 @@
 #include <time.h>
 
 MnWorld mn_world;
-MnTime mn_time = {0, 1.0 / 60, 0.0};
+MnTime mn_time = {0, 1.0 / 60, 0.0, 1.0};
 const MnImageDecl *mn_images = NULL;
 uint32_t mn_image_count = 0;
 
@@ -298,6 +298,9 @@ _Noreturn void mn_panic(MnLoc loc, const char *format, ...) {
 }
 
 _Noreturn void mn_exit(int64_t status) {
+#ifdef MN_WINDOW
+    if (mn_world.in_tick) mn_window_exit_in_tick();
+#endif
     mn_drive_finish();
 #ifdef MN_GPU
     mn_gpu_device_wait();
@@ -1140,7 +1143,7 @@ static void events_discard(uint32_t event, uint64_t until) {
 
 /* ---- Systems and ticks --------------------------------------------------- */
 
-static void tick(void) {
+static void sim_tick(void) {
     MnWorld *w = &mn_world;
     const MnProgram *program = w->program;
 #ifdef MN_WINDOW
@@ -1152,6 +1155,9 @@ static void tick(void) {
 #endif
 #if defined(MN_GPU_SYSTEMS) || defined(MN_WINDOW)
     mn_gpu_stats_line();
+#endif
+#ifdef MN_WINDOW
+    mn_window_clear_dirty();
 #endif
     w->in_tick = true;
     for (uint32_t i = 0; i < program->system_count; i++) program->systems[i]();
@@ -1178,7 +1184,10 @@ void mn_tick(MnLoc loc) {
     if (mn_world.defer_depth != 0) {
         mn_panic(loc, "World.tick called inside an `every`");
     }
-    tick();
+    sim_tick();
+#ifdef MN_WINDOW
+    mn_window_manual_present();
+#endif
 }
 
 void mn_run(MnLoc loc) {
@@ -1190,7 +1199,10 @@ void mn_run(MnLoc loc) {
     }
     mn_world.stop_requested = false;
     do {
-        tick();
+        sim_tick();
+#ifdef MN_WINDOW
+        mn_window_manual_present();
+#endif
     } while (!mn_world.stop_requested);
 }
 
@@ -1986,6 +1998,35 @@ double mn_float_mod(double a, double b) {
     double r = fmod(a, b);
     if (r != 0.0 && (r < 0.0) != (b < 0.0)) r += b;
     return r;
+}
+
+double mn_lerp(double a, double b, double t) {
+    if (isnan(a) || isnan(b) || isnan(t)) return NAN;
+    if ((a <= 0.0 && b >= 0.0) || (a >= 0.0 && b <= 0.0)) {
+        return t * b + (1.0 - t) * a;
+    }
+    if (t == 1.0) return b;
+    double x = a + t * (b - a);
+    if ((t > 1.0) == (b > a)) {
+        return b > x ? b : x;
+    }
+    return b < x ? b : x;
+}
+
+double mn_lerp_angle(double from, double to, double t) {
+    if (!isfinite(from) || !isfinite(to) || isnan(t)) return NAN;
+    if (t == 0.0) return from;
+    if (t == 1.0) return to;
+    if (from == to && isfinite(t)) return from;
+    const double pi = 3.14159265358979323846;
+    const double tau = 6.2831853071795864769;
+    double delta = to - from;
+    double diff = delta;
+    if (!(delta > -pi && delta <= pi)) {
+        double d = mn_float_mod(delta, tau);
+        diff = d > pi ? d - tau : d;
+    }
+    return from + diff * t;
 }
 
 /* A Float with no fractional part as an Int. */

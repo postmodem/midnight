@@ -1,0 +1,3 @@
+{"kind":"midnight","format":3,"version":"VERSION"}
+{"kind":"transfer","direction":"download","component":"OnGpu","from":{"system":"sim_gpu","strict":false},"to":{"system":"cpu_show","strict":false,"render":true},"rows":false}
+{"kind":"transfer","direction":"upload","component":"FromCpu","from":{"system":"sim_cpu","strict":false},"to":{"system":"gpu_show","strict":true,"render":true},"rows":false}

@@ -18,16 +18,24 @@ end
 
 gpu system fly
   every Moth do |m|
-    Draw.image(m.x, m.y, m.pic, 3, WHITE)
     frame = WALK[m.step % WALK.frames]
     frame = frame.flip_x if m.step % 2 == 1
     frame = frame.flip_y if m.step % 4 == 2
     m.pic = frame
     m.step += 1
-    Draw.image(m.x, m.y + 16, frame, 4, Color(240, 220, 200))
   end
   every Moth do |m|
     m.x += 2.0
+  end
+end
+
+gpu render system show
+  every Moth do |m|
+    Draw.image(m.x, m.y, m.pic, 3, WHITE)
+    frame = WALK[m.step % WALK.frames]
+    frame = frame.flip_x if m.step % 2 == 1
+    frame = frame.flip_y if m.step % 4 == 2
+    Draw.image(m.x, m.y + 16, frame, 4, Color(240, 220, 200))
   end
 end
 

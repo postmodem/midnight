@@ -1,0 +1,52 @@
+# Render systems plan after simulation systems regardless of source order:
+# gpu -> gpu render has no transfer, gpu -> cpu render downloads, cpu -> gpu
+# render uploads, and a render system declared above sim still plans after sim.
+
+component OnGpu
+  x: Float32
+end
+
+component ForCpuRender
+  x: Float32
+end
+
+component FromCpuSim
+  x: Float32
+end
+
+# Declared BEFORE simulation systems, but runs AFTER them.
+render system cpu_draw
+  every ForCpuRender do |c|
+    Draw.circle(c.x, 4, 2, Color(255, 255, 255))
+  end
+end
+
+gpu render system gpu_draw
+  every OnGpu do |c|
+    Draw.rect(c.x, 8, 2, 2, Color(0, 255, 0))
+  end
+  every FromCpuSim do |c|
+    Draw.rect(c.x, 12, 2, 2, Color(0, 128, 255))
+  end
+end
+
+gpu system sim_gpu
+  every OnGpu do |c|
+    c.x += 1.0
+  end
+  every ForCpuRender do |c|
+    c.x += 1.0
+  end
+end
+
+system sim_cpu
+  every FromCpuSim do |c|
+    c.x += 1.0
+  end
+end
+
+spawn OnGpu(1.0)
+spawn ForCpuRender(2.0)
+spawn FromCpuSim(3.0)
+Window.open("PlanRender", 64, 48)
+World.run

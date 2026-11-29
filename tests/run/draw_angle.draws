@@ -1,4 +1,4 @@
-draws: 1 tick, 128x96, 30 draws
+draws: 1 tick, 128x96, 42 draws
   Window.background = Color(0, 0, 0, 255)
   Draw.rect(4.0, 2.0, 6.0, 3.0, Color(220, 40, 40, 255), angle: 0.25)
   Draw.image(14.0, 2.0, CAR.flip_x.turn_cw, 2.0, Color(255, 255, 255, 255), angle: 0.25)
@@ -28,5 +28,17 @@ draws: 1 tick, 128x96, 30 draws
   Draw.image(8.0, 9.0, CAR, 2.0, Color(255, 255, 255, 255), angle: -0.25)
   Draw.image(9.0, 10.0, CAR, 2.0, Color(255, 255, 255, 255), angle: 1e+20)
   Draw.image(10.0, 11.0, CAR, 2.0, Color(255, 255, 255, 255), angle: 7.729179e+28)
+  Draw.text(0.0, 0.0, "rx", 8.0, Color(255, 255, 255, 255))
+  Draw.text(0.0, 0.0, "ry", 8.0, Color(255, 255, 255, 255))
+  Draw.text(0.0, 0.0, "rw", 8.0, Color(255, 255, 255, 255))
+  Draw.text(0.0, 0.0, "rh", 8.0, Color(255, 255, 255, 255))
+  Draw.text(0.0, 0.0, "rc", 8.0, Color(255, 255, 255, 255))
+  Draw.text(0.0, 0.0, "ra", 8.0, Color(255, 255, 255, 255))
   Draw.rect(1.0, 2.0, 3.0, 4.0, Color(255, 255, 255, 255), angle: 0.25)
+  Draw.text(0.0, 0.0, "ix", 8.0, Color(255, 255, 255, 255))
+  Draw.text(0.0, 0.0, "iy", 8.0, Color(255, 255, 255, 255))
+  Draw.text(0.0, 0.0, "ii", 8.0, Color(255, 255, 255, 255))
+  Draw.text(0.0, 0.0, "is", 8.0, Color(255, 255, 255, 255))
+  Draw.text(0.0, 0.0, "ic", 8.0, Color(255, 255, 255, 255))
+  Draw.text(0.0, 0.0, "ia", 8.0, Color(255, 255, 255, 255))
   Draw.image(5.0, 6.0, CAR, 2.0, Color(255, 255, 255, 255), angle: -0.5)

@@ -482,7 +482,8 @@ impl<'a> FnCx<'a, '_> {
             let (name, cty, source) = match key {
                 HoistKey::Time(0) => fixed("time_tick", "int64_t", "mn_time.tick"),
                 HoistKey::Time(1) => fixed("time_dt", "double", "mn_time.dt"),
-                HoistKey::Time(_) => fixed("time_elapsed", "double", "mn_time.elapsed"),
+                HoistKey::Time(2) => fixed("time_elapsed", "double", "mn_time.elapsed"),
+                HoistKey::Time(_) => fixed("time_alpha", "double", "mn_time.alpha"),
                 HoistKey::Resource(resource, field) => {
                     let item = &prog.resources[resource];
                     let member = names::field(&item.fields[field].name);

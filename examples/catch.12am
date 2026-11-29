@@ -96,7 +96,7 @@ system fall
   end
 end
 
-system show
+render system show
   k = zoom
   field_rect(0, 0, FIELD_W, FIELD_H, Color(16, 16, 32))
   field_rect(0, GROUND + 6, FIELD_W, FIELD_H - GROUND - 6, Color(40, 40, 60))

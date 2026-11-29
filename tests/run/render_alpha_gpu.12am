@@ -1,0 +1,33 @@
+# `strict gpu render system` using `Time.alpha`, `Math.lerp` and
+# `Math.lerp_angle`: bit-identical across CPU, llvmpipe and hardware GPU,
+# including tick-0 `render` before any `tick`.
+
+component Ship
+  x: Float32
+  prev_x: Float32
+  angle: Float32
+  prev_angle: Float32
+end
+
+gpu system move
+  every Ship do |s|
+    s.prev_x = s.x
+    s.prev_angle = s.angle
+    s.x += 10.0
+    s.angle = -3.0 if s.angle > 0.0
+  end
+end
+
+strict gpu render system show
+  every Ship do |s|
+    rx = Math.lerp(s.prev_x, s.x, Time.alpha)
+    ra = Math.lerp_angle(s.prev_angle, s.angle, Time.alpha)
+    Draw.rect(rx, 8.0, 6.0, 4.0, Color(220, 120, 40), angle: ra)
+  end
+end
+
+spawn Ship(10.0, 10.0, 3.0, 3.0)
+Window.background = Color(12, 14, 24)
+Window.open("RenderAlphaGpu", 64, 48)
+World.run
+puts "done at #{Time.tick}"

@@ -1,0 +1,25 @@
+# json: run
+# Driven window with `render` and `render 0.5` answers in JSON.
+
+component Dot
+  x: Float
+  prev_x: Float
+end
+
+system move
+  every Dot do |d|
+    d.prev_x = d.x
+    d.x += 10.0
+  end
+end
+
+render system show
+  every Dot do |d|
+    rx = Math.lerp(d.prev_x, d.x, Time.alpha)
+    Draw.circle(rx, 8, 2, Color(255, 200, 0))
+  end
+end
+
+spawn Dot(10.0, 10.0)
+Window.open("JsonRenderRun", 64, 48)
+World.run

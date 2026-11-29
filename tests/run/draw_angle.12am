@@ -16,17 +16,17 @@ end
 tag Strict
 
 def log_num(tag_name: String, v: Float) -> Float
-  puts "arg #{tag_name}"
+  Draw.text(0, 0, tag_name, 8, WHITE)
   v
 end
 
 def log_img(tag_name: String, v: Image) -> Image
-  puts "arg #{tag_name}"
+  Draw.text(0, 0, tag_name, 8, WHITE)
   v
 end
 
 def log_col(tag_name: String, v: Color) -> Color
-  puts "arg #{tag_name}"
+  Draw.text(0, 0, tag_name, 8, WHITE)
   v
 end
 
@@ -35,21 +35,21 @@ def draw_helper(x: Float, y: Float, a: Float)
   Draw.image(x + 12, y, CAR.turn_cw, 2, WHITE, angle: a)
 end
 
-system split_draw
+render system split_draw
   every Mover do |m|
     Draw.rect(m.x, m.y, 6, 3, RED, angle: m.angle)
     Draw.image(m.x + 10, m.y, CAR.flip_x.turn_cw, 2, WHITE, angle: m.angle)
   end
 end
 
-gpu system plain_gpu_draw
+gpu render system plain_gpu_draw
   every Mover, without: Strict do |m|
     Draw.rect(m.x, m.y + 20, 4, 2, BLUE, angle: m.angle)
     Draw.image(m.x, m.y + 30, CAR.turn_ccw, 2, WHITE, angle: m.angle)
   end
 end
 
-strict gpu system strict_gpu_draw
+strict gpu render system strict_gpu_draw
   every Mover, with: Strict do |m|
     a = Math.atan2(m.y, m.x)
     Draw.rect(m.x, m.y + 40, 5, 3, RED, angle: a)
@@ -57,7 +57,7 @@ strict gpu system strict_gpu_draw
   end
 end
 
-system edge_draws
+render system edge_draws
   draw_helper(4, 8, 0.5)
   # Edge angles: Int coercion, +0.0, -0.0, subnormal, NaN, +-Infinity, negative, huge
   Draw.rect(1, 2, 10, 6, RED, angle: 1)
@@ -89,10 +89,6 @@ system edge_draws
     angle: log_num("ia", -0.5)
   )
 end
-
-# Rotated draw before Window.open is ignored without error
-Draw.rect(0, 0, 4, 4, RED, angle: 0.5)
-Draw.image(0, 0, CAR, 2, WHITE, angle: 0.5)
 
 spawn Mover(0, 4.0, 2.0, 0.25)
 spawn Mover(1, 8.0, 4.0, -0.5)

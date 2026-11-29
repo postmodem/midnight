@@ -1,0 +1,39 @@
+# json: plan
+# Transfer lines for CPU and GPU render systems (`"render": true`).
+
+component OnGpu
+  x: Float32
+end
+
+component FromCpu
+  x: Float32
+end
+
+gpu system sim_gpu
+  every OnGpu do |c|
+    c.x += 1.0
+  end
+end
+
+system sim_cpu
+  every FromCpu do |c|
+    c.x += 1.0
+  end
+end
+
+render system cpu_show
+  every OnGpu do |c|
+    Draw.circle(c.x, 4, 2, Color(255, 255, 255))
+  end
+end
+
+strict gpu render system gpu_show
+  every FromCpu do |c|
+    Draw.rect(c.x, 8, 2, 2, Color(0, 255, 0))
+  end
+end
+
+spawn OnGpu(1.0)
+spawn FromCpu(2.0)
+Window.open("JsonPlanRender", 64, 48)
+World.run

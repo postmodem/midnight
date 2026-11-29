@@ -7,19 +7,19 @@ component Dot
   hp: Int
 end
 
-system labels
+render system labels
   every Dot do |dot|
     Draw.text(dot.x, 0, "dot", 12, Color(255, 255, 255))
   end
 end
 
-system health
+render system health
   every Dot do |dot|
     Draw.text(dot.x, 12, "#{dot.hp} hp", 12, Color(255, 0, 0))
   end
 end
 
-system marks
+render system marks
   every Dot do |dot|
     Draw.circle(dot.x, 24, 2, Color(0, 255, 0))
   end

@@ -8,18 +8,18 @@ component Body
   size: Float32
 end
 
-system under
+render system under
   Draw.rect(10, 10, 60, 40, Color(200, 0, 0))
 end
 
-gpu system bodies
+gpu render system bodies
   every Body do |body|
     Draw.circle(body.x, body.y, body.size, Color(0, 200, 0))
     Draw.triangle(body.x, body.y, body.x + body.size, body.y + body.size, body.x - body.size, body.y + body.size, Color(0, 0, 200, 160))
   end
 end
 
-system over
+render system over
   Draw.line(0, 30, 80, 30, 2.5, Color(255, 255, 0))
   Draw.rect(30, 20, 20, 20, Color(255, 255, 255, 96))
 end

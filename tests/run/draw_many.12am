@@ -15,7 +15,7 @@ def coordinate(seed: Int) -> Float
   (seed / 65536 % 1200).to_f / 8.0 - 15.0
 end
 
-system show
+render system show
   seed = 7 + Time.tick
   i = 0
   while i < 800

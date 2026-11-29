@@ -1,0 +1,26 @@
+# Lazy headless rendering: `tick 10` performs zero render dispatches and zero
+# GPU->CPU downloads on unobserved ticks 0..8, and renders lazily once when
+# `draws` is called after tick 10.
+
+component Dot
+  x: Float32
+  v: Float32
+end
+
+gpu system move
+  every Dot do |d|
+    d.x += d.v
+  end
+end
+
+render system show
+  every Dot do |d|
+    Draw.circle(d.x, 16.0, 2.0, Color(255, 200, 0))
+  end
+end
+
+spawn Dot(4.0, 1.5)
+spawn Dot(10.0, 2.5)
+Window.open("Lazy", 64, 32)
+World.run
+puts "done at #{Time.tick}"

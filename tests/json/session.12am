@@ -7,7 +7,7 @@ component Ball
   x: Float
 end
 
-system paint
+render system paint
   every Ball do |b|
     Draw.circle(b.x, 4.0, 2.0, Color(1, 2, 3))
   end

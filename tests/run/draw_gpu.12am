@@ -14,11 +14,17 @@ end
 
 tag Big
 
-system under
+gpu system move
+  every Body, with: Big do |body|
+    body.y += 0.25
+  end
+end
+
+render system under
   Draw.rect(0, 0, 100, 100, Color(10, 10, 10))
 end
 
-gpu system show
+gpu render system show
   every Body do |body|
     next if body.id == 2
     if body.id % 2 == 0
@@ -26,18 +32,17 @@ gpu system show
     else
       Draw.rect(body.x, body.y, 2, 2, Color((body.id * 40).clamp(0, 255), 0, 0))
     end
-    Draw.line(body.x, 0, body.x, body.y, 0.5, Color(0, 0, 255)) if Time.tick == 0
+    Draw.line(body.x, 0, body.x, body.y, 0.5, Color(0, 0, 255)) if Time.tick == 1
   end
 end
 
-gpu system move
+gpu render system move_draw
   every Body, with: Big do |body|
-    body.y += 0.25
     Draw.triangle(body.x, body.y, body.x + 1, body.y, body.x, body.y + 1, Color(0, 99, 0))
   end
 end
 
-system over
+render system over
   Draw.rect(0, 0, 5, 5, Color(0, 255, 0, 128))
 end
 

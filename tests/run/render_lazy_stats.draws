@@ -1,0 +1,4 @@
+draws: 10 ticks, 64x32, 2 draws
+  Window.background = Color(0, 0, 0, 255)
+  Draw.circle(19.0, 16.0, 2.0, Color(255, 200, 0, 255))
+  Draw.circle(35.0, 16.0, 2.0, Color(255, 200, 0, 255))

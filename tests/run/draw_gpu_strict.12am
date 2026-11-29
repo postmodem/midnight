@@ -6,7 +6,7 @@ component Spot
   y: Float32
 end
 
-strict gpu system show
+strict gpu render system show
   every Spot do |spot|
     r = (spot.x * spot.x + spot.y * spot.y) / 7.0
     Draw.circle(spot.x / 3.0, spot.y * 0.1, r, Color(1, 2, 3, 200))

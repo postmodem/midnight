@@ -11,7 +11,7 @@ component Moth
   step: Int
 end
 
-system show
+render system show
   every Moth do |m|
     Draw.image(m.x, m.y, RUN[m.step % 4], 2, WHITE)
   end

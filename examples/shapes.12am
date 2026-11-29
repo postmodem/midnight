@@ -32,7 +32,7 @@ system drift
   end
 end
 
-system sky
+render system sky
   s = unit
   Draw.circle(Window.width - 70.0 * s, 50 * s, 24 * s, Color(255, 210, 60))
   every Cloud do |cloud|
@@ -40,7 +40,7 @@ system sky
   end
 end
 
-system land
+render system land
   s = unit
   Draw.triangle(-40 * s, 200 * s, 90 * s, 110 * s, 220 * s, 200 * s, Color(60, 130, 70))
   Draw.rect(0, 170 * s, Window.width, 30 * s, Color(80, 170, 80))

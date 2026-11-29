@@ -1,0 +1,19 @@
+# A `gpu render system` runtime error (out-of-bounds sheet index) triggered
+# during lazy `draws` stops cleanly with status 1.
+
+WALK = Sheet("art/walk.png", 2, 2)
+WHITE = Color(255, 255, 255)
+
+component Sprite
+  frame: Int32
+end
+
+gpu render system show
+  every Sprite do |s|
+    Draw.image(0, 0, WALK[s.frame], 2, WHITE)
+  end
+end
+
+spawn Sprite(99)
+Window.open("GpuRenderPanicDraws", 32, 32)
+World.run

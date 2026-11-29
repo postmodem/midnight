@@ -1,0 +1,31 @@
+# json: loops
+# Loop lines for CPU, GPU, and strict GPU render systems (`"render": true`).
+
+component Ship
+  x: Float32
+  prev_x: Float32
+end
+
+render system cpu_show
+  every Ship do |s|
+    rx = Math.lerp(s.prev_x, s.x, Time.alpha)
+    Draw.circle(rx, 4, 2, Color(255, 255, 255))
+  end
+end
+
+gpu render system gpu_show
+  every Ship do |s|
+    rx = Math.lerp(s.prev_x, s.x, Time.alpha)
+    Draw.circle(rx, 8, 2, Color(0, 255, 0))
+  end
+end
+
+strict gpu render system strict_show
+  every Ship do |s|
+    rx = Math.lerp(s.prev_x, s.x, Time.alpha)
+    Draw.circle(rx, 12, 2, Color(0, 128, 255))
+  end
+end
+
+Window.open("JsonLoopsRender", 64, 48)
+World.tick

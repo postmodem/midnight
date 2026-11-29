@@ -15,7 +15,7 @@ resource Showcase
   ccw: Image = WALK[1].flip_x.turn_ccw
 end
 
-system show
+render system show
   Draw.rect(10, 20, 8, 3, RED, angle: 0.5)
   Draw.rect(12, 22, 8, 3, RED, angle: 0.0)
   Draw.image(4, 8, TILE.flip_x.turn_cw, 2, WHITE, angle: -0.25)

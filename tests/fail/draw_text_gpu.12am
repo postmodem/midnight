@@ -9,7 +9,7 @@ def label(x: Float)
   Draw.text(x, 0, "#{x}", 12, Color(1, 1, 1))
 end
 
-gpu system show
+gpu render system show
   every Spot do |spot|
     Draw.text(spot.x, Time.elapsed, "*", 12, Color(255, 255, 0))
     3.times do |i|

@@ -1,6 +1,5 @@
-# Text is drawn from wherever a shape can be: top-level code between
-# ticks, a system, an `each`, a function and an `on`, and takes its place
-# among the shapes in the order the draws are made.
+# Text is drawn from a render system, an `every`, and a render helper
+# function, taking its place among shapes in the order the draws are made.
 
 component Name
   label: String
@@ -13,6 +12,7 @@ end
 
 resource Score
   points: Int = 0
+  events: [Int] = []
 end
 
 def caption(text: String, y: Float)
@@ -25,7 +25,14 @@ system score
   emit Scored(Score.points)
 end
 
-system names
+system record
+  Score.events.clear
+  on Scored do |s|
+    Score.events.push(s.points)
+  end
+end
+
+render system names
   Draw.rect(0, 0, 64, 48, Color(20, 20, 20))
   every Name do |name|
     Draw.text(name.x, 24, name.label, 12, Color(255, 255, 255))
@@ -33,16 +40,15 @@ system names
   end
 end
 
-system scored
-  on Scored do |s|
-    caption("SCORE #{s.points}", 36)
+render system scored
+  Score.events.each do |pts|
+    caption("SCORE #{pts}", 36)
   end
 end
 
 spawn Name("ann", 2)
 spawn Name("bo", 30)
 Window.open("Places", 64, 48)
-Draw.text(0, 0, "READY", 24, Color(0, 255, 0))
 World.tick
 World.tick
 puts "score #{Score.points}"

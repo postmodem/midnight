@@ -56,7 +56,7 @@ GOLD_GEM = Image(4, 4, GOLDS, [
   ".00."
 ])
 
-system show
+render system show
   Draw.rect(0, 0, 96, 64, Color(24, 28, 40))
   Draw.image(4, 4, SWATCH, 4, WHITE)
   Draw.image(36, 4, INLINE_PIC, 4, WHITE)

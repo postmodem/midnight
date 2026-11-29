@@ -1,0 +1,11 @@
+tick
+query Dot
+render 0.5
+draws
+render 2.0
+draws
+query Dot
+render 0
+draws
+close
+tick

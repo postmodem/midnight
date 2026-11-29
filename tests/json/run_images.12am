@@ -15,7 +15,7 @@ resource Art
   blank: Image = Image()
 end
 
-system show
+render system show
   Draw.image(4, 8.5, SQUARE, 2, WHITE)
   Draw.image(16, 8, WALK[5].flip_x.flip_y, 3, Color(200, 150, 100, 180))
   Draw.image(0, 0, Image(), 1, WHITE)

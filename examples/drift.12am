@@ -129,9 +129,12 @@ CAR = Image(13, 7, CAR_COLORS, [
 component Car
   x: Float
   y: Float
+  prev_x: Float
+  prev_y: Float
   vx: Float
   vy: Float
   heading: Float
+  prev_heading: Float
   waypoint: Int
   ai: Bool
   tint: Color
@@ -207,6 +210,9 @@ system drive_cars
   World.stop if Keyboard.pressed?(Key::Escape)
 
   every Car do |car|
+    car.prev_x = car.x
+    car.prev_y = car.y
+    car.prev_heading = car.heading
     throttle = 0.0
     steer = 0.0
 
@@ -301,7 +307,7 @@ system fade_skids
   end
 end
 
-system show
+render system show
   k = zoom
   ox = left
   oy = top
@@ -339,16 +345,19 @@ system show
     Draw.rect(ox + (mark.x - 3.0) * k, oy + (mark.y - 1.0) * k, 6.0 * k, 2.0 * k, Color(20, 20, 24, alpha), angle: mark.angle)
   end
 
-  # Cars drawn centered at (car.x, car.y) at scale 2 * zoom.
+  # Cars drawn centered at interpolated (rx, ry) and heading at scale 2 * zoom.
   every Car do |car|
-    Draw.image(ox + (car.x - CAR.width) * k, oy + (car.y - CAR.height) * k, CAR, 2 * k, car.tint, angle: car.heading)
+    rx = Math.lerp(car.prev_x, car.x, Time.alpha)
+    ry = Math.lerp(car.prev_y, car.y, Time.alpha)
+    rh = Math.lerp_angle(car.prev_heading, car.heading, Time.alpha)
+    Draw.image(ox + (rx - CAR.width) * k, oy + (ry - CAR.height) * k, CAR, 2 * k, car.tint, angle: rh)
   end
 end
 
 # Player car (coral red) and two AI drifters (cobalt blue and warm gold).
-spawn Car(142.0, 48.0, 0.0, 0.0, 0.0, 0, false, Color(235, 76, 66))
-spawn Car(124.0, 56.0, 0.8, 0.0, 0.0, 0, true, Color(78, 152, 242))
-spawn Car(98.0, 48.0, 0.6, 0.0, 0.0, 0, true, Color(242, 198, 68))
+spawn Car(142.0, 48.0, 142.0, 48.0, 0.0, 0.0, 0.0, 0.0, 0, false, Color(235, 76, 66))
+spawn Car(124.0, 56.0, 124.0, 56.0, 0.8, 0.0, 0.0, 0.0, 0, true, Color(78, 152, 242))
+spawn Car(98.0, 48.0, 98.0, 48.0, 0.6, 0.0, 0.0, 0.0, 0, true, Color(242, 198, 68))
 
 Window.background = Color(34, 88, 44)
 Window.open("Drift", 320, 200)

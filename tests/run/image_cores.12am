@@ -15,7 +15,7 @@ end
 tag Red
 tag Blue
 
-system show
+render system show
   Draw.rect(0, 0, 128, 64, Color(16, 24, 36))
   every Dot do |dot|
     every Probe do |probe|

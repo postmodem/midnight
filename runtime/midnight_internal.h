@@ -95,6 +95,7 @@ void mn_drive_finish(void);
 
 bool mn_drive_is_active(void);
 bool mn_drive_is_done(void);
+bool mn_drive_tick_is_last(void);
 int64_t mn_drive_line(void);
 void *mn_drive_hold(void *memory);
 void mn_drive_answer(const char *format, ...)
@@ -113,7 +114,11 @@ int mn_drive_words(char *text, char **words, int most);
 void mn_window_start(void);
 void mn_window_input_clear(void);
 void mn_window_tick_begin(void);
+void mn_window_clear_dirty(void);
+void mn_window_exit_in_tick(void);
 void mn_window_tick_end(void);
+void mn_window_render(double alpha);
+void mn_window_manual_present(void);
 void mn_window_finish_rt(void);
 
 bool mn_window_is_open(void);

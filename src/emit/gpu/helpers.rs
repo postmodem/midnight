@@ -442,10 +442,10 @@ fn define_in(name: &str, f: F) -> Func {
                 ],
             )
         }
-        // `Math.lerp_angle(from, to, t)`: shortest-arc linear interpolation.
+        // `Math.lerp_angle(a, b, t)`: shortest-arc linear interpolation.
         LERP_ANGLE => {
-            let from = || var("from");
-            let to = || var("to");
+            let from = || var("a");
+            let to = || var("b");
             let t = || var("t");
             let not_finite = |e: Expr| {
                 binary(
@@ -466,7 +466,7 @@ fn define_in(name: &str, f: F) -> Func {
             let tau = || Expr::F32Bits(0x40c9_0fdb);
             func(
                 name,
-                &[("from", Ty::F32), ("to", Ty::F32), ("t", Ty::F32)],
+                &[("a", Ty::F32), ("b", Ty::F32), ("t", Ty::F32)],
                 Ty::F32,
                 vec![
                     if_(

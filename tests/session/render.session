@@ -1,0 +1,32 @@
+midnight: drive: ready: 0 ticks, 0 bytes out
+midnight: drive: tick
+midnight: drive: ready: 1 tick, 0 bytes out
+midnight: drive: query Dot: 1 tick, 1 row
+midnight: drive:   Entity(0v1) Dot(x: 20.0, prev_x: 10.0)
+midnight: drive: ready: 1 tick, 0 bytes out
+midnight: drive: render 0.5
+midnight: drive: ready: 1 tick, 0 bytes out
+midnight: drive: draws: 1 tick, 64x48, 1 draw
+midnight: drive:   Window.background = Color(0, 0, 0, 255)
+midnight: drive:   Draw.circle(15.0, 8.0, 2.0, Color(255, 200, 0, 255))
+midnight: drive: ready: 1 tick, 0 bytes out
+midnight: drive: refused: `render` takes nothing, or a number from 0 to 1
+midnight: drive: ready: 1 tick, 0 bytes out
+midnight: drive: draws: 1 tick, 64x48, 1 draw
+midnight: drive:   Window.background = Color(0, 0, 0, 255)
+midnight: drive:   Draw.circle(15.0, 8.0, 2.0, Color(255, 200, 0, 255))
+midnight: drive: ready: 1 tick, 0 bytes out
+midnight: drive: query Dot: 1 tick, 1 row
+midnight: drive:   Entity(0v1) Dot(x: 20.0, prev_x: 10.0)
+midnight: drive: ready: 1 tick, 0 bytes out
+midnight: drive: render 0
+midnight: drive: ready: 1 tick, 0 bytes out
+midnight: drive: draws: 1 tick, 64x48, 1 draw
+midnight: drive:   Window.background = Color(0, 0, 0, 255)
+midnight: drive:   Draw.circle(10.0, 8.0, 2.0, Color(255, 200, 0, 255))
+midnight: drive: ready: 1 tick, 0 bytes out
+midnight: drive: close
+midnight: drive: ready: 1 tick, 0 bytes out
+midnight: drive: tick
+midnight: drive: ready: 2 ticks, 11 bytes out, the program has ended
+status 0

@@ -7,7 +7,7 @@
 Window.background = Color(20, 20, 20)
 Window.open("Huge", 96, 64)
 
-system show
+render system show
   Draw.rect(-1000000, -1000000, 1000040, 2000000, Color(200, 60, 60))
   Draw.circle(1000066, 32, 1000000, Color(60, 200, 60))
   Draw.triangle(1.0e30, 10, -20, 0, -20, 30, Color(60, 60, 200))

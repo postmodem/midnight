@@ -3,7 +3,7 @@
 
 HERO = Image("art/ok.png")
 
-system show
+render system show
   Draw.image(8, 8, HERO, 2, Color(255, 255, 255))
 end
 

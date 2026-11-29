@@ -13,7 +13,7 @@ resource Lines
   text: String = "Midnight draws text in monogram, 40 wide"
 end
 
-system show
+render system show
   (CHARACTERS / 40).times do |i|
     Draw.text((i / 45 % 4) * 480, (i % 45) * 24, Lines.text, 24, Color(255, 255, (i * 7) % 256))
   end

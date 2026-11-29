@@ -9,7 +9,7 @@ def mark(x: Float)
   Draw.circle(x, 0, 1, Color(1, 1, 1))
 end
 
-gpu system show
+gpu render system show
   every Spot do |spot|
     Draw.circle(spot.x, 0, 1, Color(1, 1, 1)) if spot.x > 0.0
     if spot.x < 0.0

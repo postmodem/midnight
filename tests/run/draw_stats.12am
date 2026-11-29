@@ -13,7 +13,7 @@ gpu system move
   end
 end
 
-system show
+render system show
   Draw.rect(0, 0, 10, 10, Color(255, 0, 0))
   every Body do |body|
     Draw.circle(body.x, 32, 2, Color(0, 255, 0)) if body.v > 1.5

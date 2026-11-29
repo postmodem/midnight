@@ -16,6 +16,13 @@ system animate
     pic = WALK[m.frame % WALK.frames]
     pic = pic.flip_x if m.frame % 2 == 1
     m.pic = pic
+  end
+end
+
+render system show
+  every Moth do |m|
+    pic = WALK[m.frame % WALK.frames]
+    pic = pic.flip_x if m.frame % 2 == 1
     Draw.image(m.x, m.y, pic, 2, WHITE)
   end
 end

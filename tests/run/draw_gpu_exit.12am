@@ -5,7 +5,7 @@ component Dot
   x: Float32
 end
 
-gpu system show
+gpu render system show
   every Dot do |d|
     Draw.circle(d.x + Time.tick * 50, 10, 3, Color(255, 255, 255))
   end

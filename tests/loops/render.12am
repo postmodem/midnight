@@ -1,0 +1,35 @@
+# expect: `render system`, `gpu render system`, and `strict gpu render system`
+# labels; a CPU `render system` using `Math.lerp`, `Math.lerp_angle`,
+# `Time.alpha`, and `Draw.rect` runs on several cores.
+
+component Ship
+  x: Float32
+  prev_x: Float32
+  angle: Float32
+  prev_angle: Float32
+end
+
+render system cpu_interp
+  every Ship do |s|
+    rx = Math.lerp(s.prev_x, s.x, Time.alpha)
+    ra = Math.lerp_angle(s.prev_angle, s.angle, Time.alpha)
+    Draw.rect(rx, 8, 6, 4, Color(255, 200, 0), angle: ra)
+  end
+end
+
+gpu render system gpu_show
+  every Ship do |s|
+    rx = Math.lerp(s.prev_x, s.x, Time.alpha)
+    Draw.circle(rx, 16, 2, Color(0, 200, 255))
+  end
+end
+
+strict gpu render system strict_show
+  every Ship do |s|
+    rx = Math.lerp(s.prev_x, s.x, Time.alpha)
+    Draw.circle(rx, 24, 2, Color(255, 0, 200))
+  end
+end
+
+Window.open("LoopsRender", 64, 48)
+World.tick

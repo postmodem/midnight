@@ -1,0 +1,2 @@
+draws: 0 ticks, 64x48, 0 draws
+  Window.background = Color(0, 0, 0, 255)

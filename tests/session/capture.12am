@@ -4,7 +4,7 @@
 
 Window.background = Color(16, 16, 32)
 
-system paint
+render system paint
   Draw.rect(4.0, 4.0, 20.0, 12.0, Color(200, 40, 40))
   Draw.circle(40.0 + Time.tick.to_f, 20.0, 8.0, Color(40, 200, 40))
 end

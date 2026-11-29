@@ -1,0 +1,75 @@
+# `Math.lerp` and `Math.lerp_angle` in plain and strict GPU systems: exact
+# Float32 endpoints (`1e8` -> `1.0` at `t = 1.0`), stationary `a == b`,
+# `-0.0` sign parity, `NaN`/`+-Infinity`, shortest-arc angle wrap across
+# `+-PI`, small negative deltas (`-0.001`), exact `+-PI` tie-break,
+# multi-turn angles, and subnormals in `strict gpu`.
+
+PI = Math::PI
+TWO_PI = PI * 2.0
+
+component Case
+  id: Int32
+  a: Float32
+  b: Float32
+  t: Float32
+  plain_lerp: Float32 = 0.0
+  plain_angle: Float32 = 0.0
+  strict_lerp: Float32 = 0.0
+  strict_angle: Float32 = 0.0
+end
+
+tag StrictOnly
+
+gpu system run_plain
+  every Case, without: StrictOnly do |c|
+    c.plain_lerp = Math.lerp(c.a, c.b, c.t)
+    c.plain_angle = Math.lerp_angle(c.a, c.b, c.t)
+  end
+end
+
+strict gpu system run_strict
+  every Case do |c|
+    c.strict_lerp = Math.lerp(c.a, c.b, c.t)
+    c.strict_angle = Math.lerp_angle(c.a, c.b, c.t)
+  end
+end
+
+def nan -> Float
+  0.0 / 0.0
+end
+
+def inf -> Float
+  1.0 / 0.0
+end
+
+def neg_zero -> Float
+  -0.0
+end
+
+spawn Case(0, 1.0e8, 1.0, 1.0)
+spawn Case(1, 1.0e8, 1.0, 0.0)
+spawn Case(2, 1.0e8, 1.0, neg_zero)
+spawn Case(3, 0.3, 0.3, 0.7)
+spawn Case(4, neg_zero, 0.0, 0.0)
+spawn Case(5, 0.0, neg_zero, 1.0)
+spawn Case(6, neg_zero, neg_zero, 0.5)
+spawn Case(7, 1.0, 1.0, inf)
+spawn Case(8, inf, inf, 0.5)
+spawn Case(9, nan, 1.0, 0.5)
+spawn Case(10, 1.0, 2.0, -0.5)
+spawn Case(11, 1.0, 2.0, 1.5)
+spawn Case(12, PI - 0.2, -PI + 0.2, 0.5)
+spawn Case(13, -PI + 0.2, PI - 0.2, 0.5)
+spawn Case(14, 0.0, -0.001, 0.5)
+spawn Case(15, 0.0, PI, 0.5)
+spawn Case(16, 0.0, -PI, 0.5)
+spawn Case(17, 0.25, 0.25 + TWO_PI * 2.0, 0.5)
+spawn Case(18, 1.0e-42, 2.0e-42, 0.5), StrictOnly
+
+World.tick
+
+every Case do |c|
+  psign = c.plain_lerp == 0.0 ? 1.0 / c.plain_lerp : c.plain_lerp
+  ssign = c.strict_lerp == 0.0 ? 1.0 / c.strict_lerp : c.strict_lerp
+  puts "#{c.id}: plain #{psign} #{c.plain_angle} | strict #{ssign} #{c.strict_angle}"
+end

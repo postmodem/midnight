@@ -10,20 +10,25 @@ component Dot
   v: Float32
 end
 
-system under
-  Draw.rect(0, 0, 96, 12, Color(40, 40, 80))
-  Draw.text(2, 0, "tick #{Time.tick}", 12, WHITE)
-end
-
 gpu system fly
   every Dot do |dot|
     dot.x += dot.v
     dot.x -= 96 if dot.x >= 96
+  end
+end
+
+render system under
+  Draw.rect(0, 0, 96, 12, Color(40, 40, 80))
+  Draw.text(2, 0, "tick #{Time.tick}", 12, WHITE)
+end
+
+gpu render system dots
+  every Dot do |dot|
     Draw.rect(dot.x, 30, 2, 2, Color(255, 255, 0))
   end
 end
 
-system over
+render system over
   Draw.circle(48, 48, 8, Color(0, 255, 0))
   Draw.text(4, 40, "ok\n  ", 24, Color(0, 0, 255, 128))
 end

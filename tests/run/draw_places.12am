@@ -1,8 +1,13 @@
-# A draw may stand wherever a statement can: in a function, in `on`, and in
-# every loop.
+# A draw may stand wherever a statement can inside a render system: in a
+# called function, and in every loop. Events are handled in simulation systems
+# and read by render systems.
 
 event Hit
   x: Int
+end
+
+resource Hits
+  xs: [Int] = []
 end
 
 def corner(size: Float)
@@ -14,9 +19,16 @@ system make
   emit Hit(5)
 end
 
-system show
+system record
+  Hits.xs.clear
   on Hit do |hit|
-    Draw.circle(hit.x, hit.x, 1, Color(255, 0, 0))
+    Hits.xs.push(hit.x)
+  end
+end
+
+render system show
+  Hits.xs.each do |x|
+    Draw.circle(x, x, 1, Color(255, 0, 0))
   end
   3.times do |i|
     Draw.line(i, 0, i, 10, 1, Color(0, 255, 0))

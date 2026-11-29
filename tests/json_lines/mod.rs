@@ -706,6 +706,19 @@ fn answer_text(line: &Value) -> Result<Vec<String>, String> {
                 leaves.join(" ")
             )]
         }
+        "render" => {
+            let alpha = line.get("alpha").ok_or("no `alpha` in `render` answer")?;
+            let Value::Number(text) = alpha else {
+                return Err(format!("`alpha` is not a number: {}", alpha.text()));
+            };
+            let val: f64 = text
+                .parse()
+                .map_err(|_| format!("bad `alpha` number: {text}"))?;
+            if !(0.0..=1.0).contains(&val) {
+                return Err(format!("`alpha` out of range: {val}"));
+            }
+            vec![command.to_string()]
+        }
         _ => vec![command.to_string()],
     })
 }

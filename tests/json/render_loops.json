@@ -1,0 +1,4 @@
+{"kind":"midnight","format":3,"version":"VERSION"}
+{"kind":"loop","file":"tests/json/render_loops.12am","line":10,"in":{"system":"cpu_show","gpu":false,"strict":false,"render":true},"terms":["Ship"],"with":[],"without":[],"runs":"cores"}
+{"kind":"loop","file":"tests/json/render_loops.12am","line":17,"in":{"system":"gpu_show","gpu":true,"strict":false,"render":true},"terms":["Ship"],"with":[],"without":[],"runs":"gpu"}
+{"kind":"loop","file":"tests/json/render_loops.12am","line":24,"in":{"system":"strict_show","gpu":true,"strict":true,"render":true},"terms":["Ship"],"with":[],"without":[],"runs":"gpu"}

@@ -7,7 +7,7 @@
 Window.background = Color(0, 0, 0)
 Window.open("Layers", 64, 48)
 
-system show
+render system show
   i = 0
   while i < 40
     alpha = 1 + (i * 29) % 254

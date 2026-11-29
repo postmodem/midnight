@@ -241,12 +241,13 @@ void mn_gpu_run(MnGpuBlock *block) {
     uint32_t *uniform = scratch->uniform;
     float dt = (float)mn_time.dt;
     float elapsed = (float)mn_time.elapsed;
+    float alpha = (float)mn_time.alpha;
     uniform[2] = mn_gpu_seed;
     uniform[3] = block->id;
     uniform[4] = (uint32_t)mn_time.tick;
     memcpy(&uniform[5], &dt, sizeof dt);
     memcpy(&uniform[6], &elapsed, sizeof elapsed);
-    uniform[7] = 0;
+    memcpy(&uniform[7], &alpha, sizeof alpha);
     if (block->fill) block->fill(uniform);
 
     const char *reason = "no device";

@@ -43,6 +43,10 @@ static struct {
     int64_t frame_tick;
     /* Goes up with every frame. */
     uint64_t frame_number;
+    /* A new simulation state exists that has not been rendered yet. */
+    bool frame_dirty;
+    /* `exit` was called while a simulation tick was in progress. */
+    bool exited_in_tick;
 
     /* The window is on the desktop, through midnight_window.c. */
     bool shown;
@@ -751,6 +755,9 @@ static int64_t scaled_by(int64_t points, int64_t num, int64_t den) {
 }
 
 static void window_capture(const char *text, const char *file);
+#ifdef MN_FRAMES
+static void window_draw(void);
+#endif
 
 /* A color as JSON: `[r,g,b,a]`. */
 static void json_color(MnBuilder *b, MnColor color) {
@@ -1086,7 +1093,37 @@ void mn_window_command(const char *text, char **words, int count) {
         if (count > 3 || (count > 1 && !paged)) {
             mn_drive_fail("`draws` takes nothing, or `from` and a draw number");
         }
+        if (win.frame_dirty) mn_window_render(1.0);
         window_draws(text, from);
+    } else if (strcmp(name, "render") == 0) {
+        if (win.exited_in_tick) {
+            mn_drive_fail("can't `render`: the program exited during a tick");
+        }
+        double alpha = 1.0;
+        if (count == 2) {
+            if (words[1][0] == '-' || !drive_number(words[1], 1, &alpha) ||
+                alpha < 0.0 || alpha > 1.0) {
+                mn_drive_fail("`render` takes nothing, or a number from 0 to 1");
+            }
+        } else if (count > 2) {
+            mn_drive_fail("`render` takes nothing, or a number from 0 to 1");
+        }
+        mn_window_render(alpha);
+#ifdef MN_FRAMES
+        if (win.shown) window_draw();
+#endif
+#ifdef MN_GPU
+        if (!win.shown) mn_gpu_device_submit();
+#endif
+        if (mn_json_lines) {
+            MnBuilder b = {0};
+            mn_drive_answer_begin(&b, text, mn_drive_line());
+            mn_j_key(&b, "alpha");
+            mn_json_float(&b, alpha);
+            mn_j_say(&b);
+        } else {
+            mn_drive_answer("%s", text);
+        }
     } else if (strcmp(name, "close") == 0) {
         if (count != 1) mn_drive_fail("`close` takes nothing");
         win.closing = true;
@@ -1236,6 +1273,8 @@ void mn_window_open(MnString title, int64_t width, int64_t height, MnLoc loc) {
     win.open = true;
     win.closing = false;
     win.paced = false;
+    win.frame_dirty = false;
+    win.exited_in_tick = false;
     input.count = 0;
     input_opened(&input.now);
     input_opened(&input.commands);
@@ -1356,6 +1395,7 @@ void mn_window_tick_begin(void) {
     if (win.closing) {
         win.open = false;
         win.closing = false;
+        win.frame_dirty = false;
         window->open = false;
         window_hide();
         list_clear(&drawing.list);
@@ -1365,14 +1405,53 @@ void mn_window_tick_begin(void) {
     }
 }
 
-/* What happens when a tick has ended. */
-void mn_window_tick_end(void) {
-    if (win.open) {
-        window_frame();
-#ifdef MN_FRAMES
-        if (win.shown) window_draw();
+void mn_window_clear_dirty(void) { win.frame_dirty = false; }
+
+void mn_window_exit_in_tick(void) {
+    win.frame_dirty = false;
+    win.exited_in_tick = true;
+}
+
+/* Runs every render system at `Time.alpha = alpha` and snapshots the new frame. */
+void mn_window_render(double alpha) {
+    if (!win.open) return;
+#ifdef MN_GPU
+    mn_gpu_device_wait();
 #endif
+    mn_time.alpha = alpha;
+    list_clear(&drawing.list);
+    mn_world.in_tick = true;
+    const MnProgram *program = mn_world.program;
+    for (uint32_t i = 0; i < program->render_system_count; i++) {
+        program->render_systems[i]();
     }
+    mn_world.in_tick = false;
+    mn_time.alpha = 1.0;
+    window_frame();
+    win.frame_dirty = false;
+}
+
+/* What happens when a simulation tick has ended. */
+void mn_window_tick_end(void) {
+    if (!win.open) return;
+    win.frame_dirty = true;
+#ifdef MN_FRAMES
+    if (win.shown && mn_drive_is_active() &&
+        (mn_drive_tick_is_last() || mn_world.stop_requested)) {
+        mn_window_render(1.0);
+        window_draw();
+    }
+#endif
+}
+
+/* Presents a shown undriven window after a manual tick. */
+void mn_window_manual_present(void) {
+#ifdef MN_FRAMES
+    if (win.open && win.shown && !mn_drive_is_active()) {
+        mn_window_render(1.0);
+        window_draw();
+    }
+#endif
 }
 
 /* Writes the last frame to `file`, for `capture`, and answers with the
@@ -1384,6 +1463,7 @@ static void window_capture(const char *text, const char *file) {
     (void)text;
     mn_drive_fail("can't capture: the program was built without the window flags");
 #else
+    if (win.frame_dirty) mn_window_render(1.0);
     MnFrame frame = frame_now();
     size_t size = (size_t)frame.width * frame.height * 4;
     unsigned char *rgba = mn_drive_hold(mn_malloc(size));

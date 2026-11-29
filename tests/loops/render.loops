@@ -1,0 +1,3 @@
+tests/loops/render.12am:13  render system cpu_interp              every Ship  cores
+tests/loops/render.12am:21  gpu render system gpu_show            every Ship  gpu
+tests/loops/render.12am:28  strict gpu render system strict_show  every Ship  gpu

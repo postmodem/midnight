@@ -377,7 +377,10 @@ impl<'a> Cx<'a> {
                     .filter(|block| std::ptr::eq(block.system, system.name.as_str()))
                     .map(|block| format!("    mn_gpu_run(&{});\n", gpu::c::block_name(block.id)))
                     .collect();
-                if prog.systems.get(index + 1).is_some_and(|next| !next.gpu) {
+                let next_in_phase = prog.systems[index + 1..]
+                    .iter()
+                    .find(|next| next.render == system.render);
+                if next_in_phase.is_some_and(|next| !next.gpu) {
                     body.push_str("    mn_gpu_submit();\n");
                 }
                 body
@@ -674,9 +677,18 @@ impl<'a> Cx<'a> {
             }
             out.push_str("};\n\n");
         }
-        if !prog.systems.is_empty() {
+        let sim_systems: Vec<&tir::System> = prog.systems.iter().filter(|s| !s.render).collect();
+        let render_systems: Vec<&tir::System> = prog.systems.iter().filter(|s| s.render).collect();
+        if !sim_systems.is_empty() {
             out.push_str("static void (*const systems[])(void) = {\n");
-            for system in &prog.systems {
+            for system in &sim_systems {
+                let _ = writeln!(out, "    {},", names::system(&system.name));
+            }
+            out.push_str("};\n\n");
+        }
+        if !render_systems.is_empty() {
+            out.push_str("static void (*const render_systems[])(void) = {\n");
+            for system in &render_systems {
                 let _ = writeln!(out, "    {},", names::system(&system.name));
             }
             out.push_str("};\n\n");
@@ -733,10 +745,12 @@ impl<'a> Cx<'a> {
         }
         let _ = writeln!(
             out,
-            "static const MnProgram program = {{\n    {},\n    {},\n    {},\n    drop_globals,\n    \"{}\",\n    {},\n}};\n",
+            "static const MnProgram program = {{\n    {},\n    {},\n    {},\n    {},\n    {},\n    drop_globals,\n    \"{}\",\n    {},\n}};\n",
             table("component_info", prog.components.len()),
             table("event_info", prog.events.len()),
-            table("systems", prog.systems.len()),
+            table("systems", sim_systems.len()),
+            table("render_systems", render_systems.len()),
+            prog.capabilities.render_uses_alpha,
             env!("CARGO_PKG_VERSION"),
             table("resource_info", self.resource_count()),
         );

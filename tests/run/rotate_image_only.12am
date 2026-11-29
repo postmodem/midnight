@@ -42,7 +42,7 @@ def neg_zero -> Float
   -0.0
 end
 
-system draw_cpu
+render system draw_cpu
   # All 8 D4 orientations upright at scale 2
   Draw.image(8.0, 8.0, FLAG, 2.0, WHITE)
   Draw.image(42.0, 8.0, FLAG.flip_x, 2.0, WHITE)
@@ -73,7 +73,7 @@ system draw_cpu
   Draw.image(10.0, 130.0, Image(), 2.0, WHITE, angle: 0.5)
 end
 
-strict gpu system draw_gpu
+strict gpu render system draw_gpu
   every Sprite do |s|
     pic = FLAG
     if s.turned

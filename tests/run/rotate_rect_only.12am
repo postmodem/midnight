@@ -22,7 +22,7 @@ def neg_zero -> Float
   -0.0
 end
 
-system draw_cpu
+render system draw_cpu
   # Scale-1.5 zero-angle identity counterexample (upright vs 0, -0, subnormal)
   Draw.rect(0.333333343, 8.0, 100.0, 14.0, Color(220, 60, 60))
   Draw.rect(0.333333343, 28.0, 100.0, 14.0, Color(220, 60, 60), angle: 0.0)
@@ -48,7 +48,7 @@ system draw_cpu
   Draw.rect(0.0, 150.0, inf, 10.0, Color(255, 255, 0), angle: 0.5)
 end
 
-strict gpu system draw_gpu
+strict gpu render system draw_gpu
   every Box do |b|
     Draw.rect(b.x, b.y, b.w, b.h, Color(120, 220, 255, 200), angle: b.a)
   end

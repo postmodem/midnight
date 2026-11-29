@@ -12,11 +12,16 @@ component Car
   heading: Float
 end
 
-system steer_and_draw
+system steer
   every Car do |c|
     c.heading = Math.atan2(c.vy, c.vx)
     c.x += Math.cos(c.heading) * 0.1
     c.y += Math.sin(c.heading) * 0.1
+  end
+end
+
+render system show
+  every Car do |c|
     t = Math.tan(c.heading * 0.25)
     Draw.rect(c.x, c.y, 8, 3, RED, angle: c.heading)
     Draw.image(c.x, c.y, TILE.turn_cw, 2, WHITE, angle: t)

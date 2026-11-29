@@ -11,15 +11,21 @@ component Moth
   x: Float32
   y: Float32
   frame: Int32
+  pic: Image = Image()
 end
 
-gpu system show
+gpu system step
   every Moth do |m|
-    pic = WALK[m.frame]
-    Draw.image(m.x, m.y, pic, 4, WHITE)
+    m.pic = WALK[m.frame]
   end
   every Moth do |m|
     m.x += 2.0
+  end
+end
+
+gpu render system show
+  every Moth do |m|
+    Draw.image(m.x, m.y, m.pic, 4, WHITE)
   end
 end
 

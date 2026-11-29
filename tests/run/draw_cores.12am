@@ -19,7 +19,7 @@ def mark(id: Int)
   Draw.rect(id, 1, 1, 1, Color(0, 0, 200))
 end
 
-system show
+render system show
   every Dot do |dot|
     Draw.circle(dot.id, Time.tick, 1, Color(200, 0, 0)) if dot.id % 25 == 0
     every Probe do |probe|

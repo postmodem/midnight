@@ -1,0 +1,24 @@
+# `exit` mid-tick after an unrendered tick clears `win.frame_dirty`: post-exit
+# `draws` never renders the half-mutated state and reports 0 draws.
+
+component Dot
+  x: Float
+end
+
+system step
+  every Dot do |d|
+    d.x += 10.0
+  end
+  exit(0) if Time.tick == 1
+end
+
+render system show
+  every Dot do |d|
+    Draw.circle(d.x, 10, 3, Color(255, 255, 255))
+  end
+end
+
+spawn Dot(10.0)
+Window.open("ExitUnrendered", 64, 48)
+World.tick
+World.tick

@@ -14,12 +14,16 @@
 component Point
   x: Float32
   y: Float32
+  prev_x: Float32
+  prev_y: Float32
   vx: Float32
   vy: Float32
 end
 
 gpu system swirl
   every Point do |p|
+    p.prev_x = p.x
+    p.prev_y = p.y
     dx = 320.0 - p.x
     dy = 200.0 - p.y
     pull = 0.05 / (dx.abs + dy.abs + 1.0)
@@ -27,9 +31,16 @@ gpu system swirl
     p.vy += dy * pull
     p.x += p.vx
     p.y += p.vy
+  end
+end
+
+gpu render system show
+  every Point do |p|
+    rx = Math.lerp(p.prev_x, p.x, Time.alpha)
+    ry = Math.lerp(p.prev_y, p.y, Time.alpha)
     speed = p.vx.abs + p.vy.abs
     level = (speed * 55.0).clamp(0.0, 255.0).to_i
-    Draw.rect(p.x, p.y, 1, 1, Color(level, level, 255 - level))
+    Draw.rect(rx, ry, 1, 1, Color(level, level, 255 - level))
   end
 end
 
@@ -42,7 +53,9 @@ while i < 100000
   x = Math.cos(turn) * ring
   y = Math.sin(turn) * ring
   v = Math.sqrt(0.05 * ring * ring / (x.abs + y.abs + 1.0))
-  spawn Point(320.0 + x, 200.0 + y, -y / ring * v, x / ring * v)
+  px = 320.0 + x
+  py = 200.0 + y
+  spawn Point(px, py, px, py, -y / ring * v, x / ring * v)
   i += 1
 end
 World.run

@@ -1,0 +1,21 @@
+render 0.5
+draws
+tick
+query Ship
+draws
+render 0
+draws
+render 0.25
+draws
+render 0.5
+draws
+render 1
+draws
+query Ship
+tick
+resize 400 300
+draws
+tick
+draws
+close
+tick

@@ -1,6 +1,5 @@
-draws: 1 tick, 64x48, 8 draws
+draws: 1 tick, 64x48, 7 draws
   Window.background = Color(0, 0, 0, 255)
-  Draw.text(0.0, 0.0, "READY", 24.0, Color(0, 255, 0, 255))
   Draw.rect(0.0, 0.0, 64.0, 48.0, Color(20, 20, 20, 255))
   Draw.text(2.0, 24.0, "ann", 12.0, Color(255, 255, 255, 255))
   Draw.circle(2.0, 24.0, 2.0, Color(255, 0, 0, 255))

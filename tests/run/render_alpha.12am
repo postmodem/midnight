@@ -1,0 +1,36 @@
+# CPU `render system` using `Time.alpha`, `Math.lerp` and `Math.lerp_angle`:
+# tick-0 `render` before first tick, `draws` defaulting to `alpha = 1.0`,
+# explicit `render 0`, `render 0.25`, `render 0.5`, `render 1` leaving
+# simulation state untouched, and `tick; resize; draws` rendering at the
+# completed tick's window size before `resize` takes effect at the next tick.
+
+component Ship
+  x: Float
+  prev_x: Float
+  angle: Float
+  prev_angle: Float
+end
+
+system move
+  every Ship do |s|
+    s.prev_x = s.x
+    s.prev_angle = s.angle
+    s.x += 10.0
+    s.angle = -3.0 if s.angle > 0.0
+  end
+end
+
+render system show
+  every Ship do |s|
+    rx = Math.lerp(s.prev_x, s.x, Time.alpha)
+    ra = Math.lerp_angle(s.prev_angle, s.angle, Time.alpha)
+    Draw.rect(rx, 8, 6, 4, Color(220, 120, 40), angle: ra)
+  end
+  Draw.rect(0, 0, Window.width, Window.height, Color(10, 20, 30, 64))
+end
+
+spawn Ship(10.0, 10.0, 3.0, 3.0)
+Window.background = Color(12, 14, 24)
+Window.open("RenderAlpha", 64, 48)
+World.run
+puts "done at #{Time.tick}"

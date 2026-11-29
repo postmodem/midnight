@@ -1,6 +1,6 @@
 # Rotated rectangles combined with text (MN_TEXT without MN_IMAGES).
 
-system show
+render system show
   Draw.rect(18.0, 24.0, 52.0, 16.0, Color(220, 80, 60), angle: 0.4)
   Draw.rect(86.0, 24.0, 52.0, 16.0, Color(70, 160, 240, 180), angle: -0.6)
   Draw.rect(36.0, 62.0, 88.0, 14.0, Color(120, 200, 100), angle: 0.0)

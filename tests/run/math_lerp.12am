@@ -1,0 +1,107 @@
+# `Math.lerp` and `Math.lerp_angle`: exact 64-bit endpoints, stationary
+# identity, monotonicity, extrapolation, non-finite values, signed zero,
+# shortest-arc angle wrap across +-PI, exact +-PI tie-break, multi-turn,
+# constant expressions, and split loops across several threads.
+
+PI = Math::PI
+TWO_PI = PI * 2.0
+
+CONST_LERP = Math.lerp(10.0, 20.0, 0.25)
+CONST_LERP_END = Math.lerp(1.0e15, 1.0, 1.0)
+CONST_ANGLE = Math.lerp_angle(3.0, -3.0, 0.5)
+
+component Item
+  a: Float
+  b: Float
+  t: Float
+  out_lerp: Float = 0.0
+  out_angle: Float = 0.0
+end
+
+component Probe
+  v: Float
+end
+
+system compute
+  every Item do |it|
+    s = 0.0
+    every Probe do |p|
+      s += p.v * 0.0
+    end
+    it.out_lerp = Math.lerp(it.a + s, it.b, it.t)
+    it.out_angle = Math.lerp_angle(it.a + s, it.b, it.t)
+  end
+end
+
+def neg_zero -> Float
+  -0.0
+end
+
+def nan -> Float
+  0.0 / 0.0
+end
+
+def inf -> Float
+  1.0 / 0.0
+end
+
+puts "const #{CONST_LERP} #{CONST_LERP_END} #{CONST_ANGLE}"
+
+# Exact endpoints and Int coercion
+puts "end0 #{Math.lerp(10, 20, 0.0)} #{Math.lerp(10.0, 20.0, neg_zero)}"
+puts "end1 #{Math.lerp(10.0, 20.0, 1.0)} #{Math.lerp(1.0e15, 1.0, 1.0)}"
+
+# Stationary identity a == b across fractional t (no 1-ULP jitter)
+v = 0.3
+stationary_ok = true
+[0.1, 0.25, 0.3, 0.5, 0.7, 0.9].each do |t|
+  stationary_ok = false if Math.lerp(v, v, t) != v
+end
+puts "stationary #{stationary_ok}"
+
+# Monotonicity across [0, 1]
+mono_ok = true
+prev = Math.lerp(1.0, 3.0, 0.0)
+i = 1
+while i <= 100
+  cur = Math.lerp(1.0, 3.0, i.to_f / 100.0)
+  mono_ok = false if cur < prev
+  prev = cur
+  i += 1
+end
+puts "mono #{mono_ok}"
+
+# Extrapolation outside [0, 1]
+puts "extrap #{Math.lerp(10.0, 20.0, -0.5)} #{Math.lerp(10.0, 20.0, 1.5)}"
+
+# Signed zeros and non-finite inputs
+puts "sign #{1.0 / Math.lerp(-0.0, 0.0, 0.0)} #{1.0 / Math.lerp(0.0, -0.0, 1.0)} #{1.0 / Math.lerp(-0.0, -0.0, 0.5)}"
+puts "nan #{Math.lerp(nan, 1.0, 0.5)} #{Math.lerp(1.0, nan, 0.5)} #{Math.lerp(1.0, 2.0, nan)}"
+puts "inf #{Math.lerp(1.0, 1.0, inf)} #{Math.lerp(inf, inf, 0.5)} #{Math.lerp(1.0, 2.0, inf)} #{Math.lerp(1.0, 2.0, -inf)}"
+
+# Shortest-arc lerp_angle across +PI / -PI in both directions
+puts "wrap_pos #{Math.lerp_angle(PI - 0.2, -PI + 0.2, 0.5)}"
+puts "wrap_neg #{Math.lerp_angle(-PI + 0.2, PI - 0.2, 0.5)}"
+puts "small_neg #{Math.lerp_angle(0.0, -0.001, 0.5)}"
+puts "half_pos #{Math.lerp_angle(0.0, PI, 0.5)}"
+puts "half_neg #{Math.lerp_angle(0.0, -PI, 0.5)}"
+puts "multi #{Math.lerp_angle(0.25, 0.25 + TWO_PI * 3.0, 0.5)}"
+puts "same_angle #{Math.lerp_angle(1.25, 1.25, 0.37)}"
+puts "angle_end #{Math.lerp_angle(0.25, 1.5, 0.0)} #{Math.lerp_angle(0.25, 1.5, 1.0)}"
+puts "angle_nonfinite #{Math.lerp_angle(nan, 0.0, 0.5)} #{Math.lerp_angle(0.0, inf, 0.5)} #{Math.lerp_angle(0.0, 1.0, inf)}"
+
+# Split loop across 600 entities and 200 probes
+600.times do |idx|
+  spawn Item((idx % 7).to_f - 3.0, ((idx * 3) % 7).to_f - 3.0, (idx % 5).to_f * 0.25)
+end
+200.times do |idx|
+  spawn Probe(idx.to_f)
+end
+World.tick
+sum_l = 0.0
+sum_a = 0.0
+every Item do |it|
+  sum_l += it.out_lerp
+  sum_a += it.out_angle
+end
+puts "split #{sum_l} #{sum_a}"

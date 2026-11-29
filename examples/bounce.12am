@@ -83,7 +83,7 @@ system bounce
 end
 
 # The inside of the box as text: a list with one string per row.
-def render -> [String]
+def draw_board -> [String]
   # One string per character cell, row after row. A list element can be
   # replaced; a character inside a string can't.
   cells = [" "] * (WIDTH * HEIGHT)
@@ -107,7 +107,7 @@ end
 # Print the box under a title line.
 def show(title: String)
   border = "+" + "-" * WIDTH + "+"
-  rows = render
+  rows = draw_board
   puts "#{title}: #{Box.bounces} bounces"
   puts border
   rows.each do |row|

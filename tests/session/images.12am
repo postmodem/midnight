@@ -10,12 +10,17 @@ component Moth
   pic: Image = Image()
 end
 
-system show
+system animate
   every Moth do |m|
     pic = WALK[(m.frame + Time.tick) % WALK.frames]
     pic = pic.flip_x if Time.tick % 2 == 1
     m.pic = pic
-    Draw.image(m.x, 8, pic, 3, WHITE)
+  end
+end
+
+render system show
+  every Moth do |m|
+    Draw.image(m.x, 8, m.pic, 3, WHITE)
   end
 end
 

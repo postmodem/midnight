@@ -1,0 +1,18 @@
+draws: 0 ticks, 64x48, 1 draw
+  Window.background = Color(12, 14, 24, 255)
+  Draw.rect(10.0, 8.0, 6.0, 4.0, Color(220, 120, 40, 255), angle: 3.0)
+draws: 1 tick, 64x48, 1 draw
+  Window.background = Color(12, 14, 24, 255)
+  Draw.rect(20.0, 8.0, 6.0, 4.0, Color(220, 120, 40, 255), angle: -3.0)
+draws: 1 tick, 64x48, 1 draw
+  Window.background = Color(12, 14, 24, 255)
+  Draw.rect(10.0, 8.0, 6.0, 4.0, Color(220, 120, 40, 255), angle: 3.0)
+draws: 1 tick, 64x48, 1 draw
+  Window.background = Color(12, 14, 24, 255)
+  Draw.rect(12.5, 8.0, 6.0, 4.0, Color(220, 120, 40, 255), angle: 3.0707965)
+draws: 1 tick, 64x48, 1 draw
+  Window.background = Color(12, 14, 24, 255)
+  Draw.rect(15.0, 8.0, 6.0, 4.0, Color(220, 120, 40, 255), angle: 3.1415927)
+draws: 1 tick, 64x48, 1 draw
+  Window.background = Color(12, 14, 24, 255)
+  Draw.rect(20.0, 8.0, 6.0, 4.0, Color(220, 120, 40, 255), angle: -3.0)

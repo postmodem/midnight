@@ -18,36 +18,31 @@ def neg_scale -> Float
 end
 
 def log_x -> Float
-  puts "arg x"
+  Draw.text(0, 76, "x", 8, WHITE)
   60.0
 end
 
 def log_y -> Int
-  puts "arg y"
+  Draw.text(10, 76, "y", 8, WHITE)
   52
 end
 
 def log_img -> Image
-  puts "arg img"
+  Draw.text(20, 76, "img", 8, WHITE)
   WALK[3]
 end
 
 def log_scale -> Float
-  puts "arg scale"
+  Draw.text(44, 76, "scale", 8, WHITE)
   3.0
 end
 
 def log_color -> Color
-  puts "arg color"
+  Draw.text(80, 76, "color", 8, WHITE)
   Color(240, 220, 200)
 end
 
-def before_img -> Image
-  puts "before open"
-  SQUARE
-end
-
-system show
+render system show
   Draw.rect(0, 0, 128, 96, Color(30, 40, 60))
   Draw.image(4, 4, SQUARE, 3, WHITE)
   Draw.image(20.5, 4.25, SQUARE.flip_x, 3.0, WHITE)
@@ -76,7 +71,6 @@ system show
   Draw.image(log_x, log_y, log_img, log_scale, log_color)
 end
 
-Draw.image(0, 0, before_img, 1, WHITE)
 Window.open("ImageDraw", 128, 96)
 World.tick
 puts "drawn"

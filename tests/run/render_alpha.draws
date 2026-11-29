@@ -1,0 +1,32 @@
+draws: 0 ticks, 64x48, 2 draws
+  Window.background = Color(12, 14, 24, 255)
+  Draw.rect(10.0, 8.0, 6.0, 4.0, Color(220, 120, 40, 255), angle: 3.0)
+  Draw.rect(0.0, 0.0, 64.0, 48.0, Color(10, 20, 30, 64))
+draws: 1 tick, 64x48, 2 draws
+  Window.background = Color(12, 14, 24, 255)
+  Draw.rect(20.0, 8.0, 6.0, 4.0, Color(220, 120, 40, 255), angle: -3.0)
+  Draw.rect(0.0, 0.0, 64.0, 48.0, Color(10, 20, 30, 64))
+draws: 1 tick, 64x48, 2 draws
+  Window.background = Color(12, 14, 24, 255)
+  Draw.rect(10.0, 8.0, 6.0, 4.0, Color(220, 120, 40, 255), angle: 3.0)
+  Draw.rect(0.0, 0.0, 64.0, 48.0, Color(10, 20, 30, 64))
+draws: 1 tick, 64x48, 2 draws
+  Window.background = Color(12, 14, 24, 255)
+  Draw.rect(12.5, 8.0, 6.0, 4.0, Color(220, 120, 40, 255), angle: 3.0707963)
+  Draw.rect(0.0, 0.0, 64.0, 48.0, Color(10, 20, 30, 64))
+draws: 1 tick, 64x48, 2 draws
+  Window.background = Color(12, 14, 24, 255)
+  Draw.rect(15.0, 8.0, 6.0, 4.0, Color(220, 120, 40, 255), angle: 3.1415927)
+  Draw.rect(0.0, 0.0, 64.0, 48.0, Color(10, 20, 30, 64))
+draws: 1 tick, 64x48, 2 draws
+  Window.background = Color(12, 14, 24, 255)
+  Draw.rect(20.0, 8.0, 6.0, 4.0, Color(220, 120, 40, 255), angle: -3.0)
+  Draw.rect(0.0, 0.0, 64.0, 48.0, Color(10, 20, 30, 64))
+draws: 2 ticks, 64x48, 2 draws
+  Window.background = Color(12, 14, 24, 255)
+  Draw.rect(30.0, 8.0, 6.0, 4.0, Color(220, 120, 40, 255), angle: -3.0)
+  Draw.rect(0.0, 0.0, 64.0, 48.0, Color(10, 20, 30, 64))
+draws: 3 ticks, 400x300, 2 draws
+  Window.background = Color(12, 14, 24, 255)
+  Draw.rect(40.0, 8.0, 6.0, 4.0, Color(220, 120, 40, 255), angle: -3.0)
+  Draw.rect(0.0, 0.0, 400.0, 300.0, Color(10, 20, 30, 64))

@@ -1,0 +1,8 @@
+{"kind":"midnight","format":3,"version":"VERSION"}
+{"kind":"answer","name":"tick","command":"tick","line":1,"tick":1,"ran":1,"ended":false}
+{"kind":"answer","name":"render","command":"render 0.5","line":2,"tick":1,"alpha":0.5}
+{"kind":"answer","name":"draws","command":"draws","line":3,"tick":1,"frame_tick":1,"width":64,"height":48,"background":[0,0,0,255],"count":1,"from":0,"draws":[{"shape":"circle","x":15.0,"y":8.0,"radius":2.0,"color":[255,200,0,255]}]}
+{"kind":"answer","name":"render","command":"render","line":4,"tick":1,"alpha":1.0}
+{"kind":"answer","name":"draws","command":"draws","line":5,"tick":1,"frame_tick":1,"width":64,"height":48,"background":[0,0,0,255],"count":1,"from":0,"draws":[{"shape":"circle","x":20.0,"y":8.0,"radius":2.0,"color":[255,200,0,255]}]}
+{"kind":"answer","name":"close","command":"close","line":6,"tick":1}
+{"kind":"answer","name":"tick","command":"tick","line":7,"tick":2,"ran":1,"ended":false}

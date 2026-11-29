@@ -8,7 +8,7 @@
 Window.background = Color(20, 20, 40)
 Window.open("Text", 200, 170)
 
-system show
+render system show
   Draw.rect(0, 0, 200, 14, Color(60, 60, 90))
   Draw.text(2, 1, "SCORE 00042", 12, Color(255, 255, 255))
   Draw.text(4, 16, "Hg ð é\nÀÿ£°±×", 24, Color(255, 220, 0))

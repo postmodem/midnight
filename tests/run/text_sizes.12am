@@ -6,7 +6,7 @@
 Window.background = Color(0, 0, 0)
 Window.open("Sizes", 240, 330)
 
-system show
+render system show
   i = 0
   y = 1.0
   while i < 24

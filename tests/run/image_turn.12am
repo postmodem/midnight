@@ -67,7 +67,7 @@ gpu system turn_gpu
   end
 end
 
-system paint
+render system paint
   Draw.image(0, 0, RECT, 2, WHITE)
   Draw.image(10, 0, RECT.flip_x, 2, WHITE)
   Draw.image(20, 0, RECT.flip_y, 2, WHITE)

@@ -4,11 +4,15 @@
 WALK = Sheet("art/walk.png", 2, 2)
 WHITE = Color(255, 255, 255)
 
-def bad_angle -> Float
-  puts "should not evaluate angle"
-  0.5
+def bad_angle(z: Int) -> Float
+  (1 / z).to_f
+end
+
+render system show
+  idx = 99
+  zero = 0
+  Draw.image(0, 0, WALK[idx], 2, WHITE, angle: bad_angle(zero))
 end
 
 Window.open("Order", 64, 48)
-idx = 99
-Draw.image(0, 0, WALK[idx], 2, WHITE, angle: bad_angle())
+World.run

@@ -7,19 +7,19 @@ component Dot
   y: Float
 end
 
-system show
+render system show
   every Dot do |dot|
     Draw.circle(dot.x, dot.y, 2, Color(255, 255, 255))
   end
 end
 
-system branch
+render system branch
   every Dot do |dot|
     Draw.rect(dot.x, dot.y, 1, 1, Color(255, 0, 0)) if dot.x > dot.y
   end
 end
 
-system trail
+render system trail
   every Dot do |dot|
     3.times do |i|
       Draw.line(dot.x, dot.y, dot.x - i, dot.y, 1, Color(0, 255, 0))
@@ -27,7 +27,7 @@ system trail
   end
 end
 
-system pairs
+render system pairs
   every Dot do |dot|
     every Dot do |other|
       Draw.line(dot.x, dot.y, other.x, other.y, 0.5, Color(0, 0, 255))
@@ -39,7 +39,7 @@ def spark(x: Float, y: Float)
   Draw.triangle(x, y, x + 1, y, x, y + 1, Color(9, 9, 9))
 end
 
-system called
+render system called
   every Dot do |dot|
     spark(dot.x, dot.y)
   end

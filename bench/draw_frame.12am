@@ -16,7 +16,7 @@ component Spot
   kind: Int32
 end
 
-gpu system show
+gpu render system show
   every Spot do |s|
     c = Color((s.kind * 60 + 40).clamp(0, 255), (200 - s.kind * 40).clamp(0, 255), 120)
     case s.kind

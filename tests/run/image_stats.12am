@@ -12,22 +12,27 @@ component Dot
   v: Float32
 end
 
-system under
+gpu system fly
+  every Dot do |dot|
+    dot.x += dot.v
+    dot.x -= 96 if dot.x >= 96
+  end
+end
+
+render system under
   Draw.rect(0, 0, 96, 12, Color(40, 40, 80))
   Draw.text(2, 0, "tick #{Time.tick}", 12, WHITE)
   Draw.image(72, 2, SQUARE, 2, WHITE)
 end
 
-gpu system fly
+gpu render system dots
   every Dot do |dot|
-    dot.x += dot.v
-    dot.x -= 96 if dot.x >= 96
     Draw.rect(dot.x, 30, 2, 2, Color(255, 255, 0))
     Draw.image(dot.x, 34, WALK[0], 1, WHITE)
   end
 end
 
-system over
+render system over
   Draw.circle(48, 48, 8, Color(0, 255, 0))
   Draw.text(4, 40, "ok\n  ", 24, Color(0, 0, 255, 128))
   Draw.image(80, 48, WALK.last.flip_x, 3, WHITE)

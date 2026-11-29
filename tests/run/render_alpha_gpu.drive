@@ -1,0 +1,14 @@
+render 0.5
+draws
+tick
+draws
+render 0
+draws
+render 0.25
+draws
+render 0.5
+draws
+render 1
+draws
+close
+tick

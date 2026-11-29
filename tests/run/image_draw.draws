@@ -1,4 +1,4 @@
-draws: 1 tick, 128x96, 24 draws
+draws: 1 tick, 128x96, 29 draws
   Window.background = Color(0, 0, 0, 255)
   Draw.rect(0.0, 0.0, 128.0, 96.0, Color(30, 40, 60, 255))
   Draw.image(4.0, 4.0, SQUARE, 3.0, Color(255, 255, 255, 255))
@@ -23,4 +23,9 @@ draws: 1 tick, 128x96, 24 draws
   Draw.image(NaN, 52.0, SQUARE, 2.0, Color(255, 255, 255, 255))
   Draw.image(40.0, NaN, SQUARE, 2.0, Color(255, 255, 255, 255))
   Draw.image(40.0, 52.0, SQUARE, NaN, Color(255, 255, 255, 255))
+  Draw.text(0.0, 76.0, "x", 8.0, Color(255, 255, 255, 255))
+  Draw.text(10.0, 76.0, "y", 8.0, Color(255, 255, 255, 255))
+  Draw.text(20.0, 76.0, "img", 8.0, Color(255, 255, 255, 255))
+  Draw.text(44.0, 76.0, "scale", 8.0, Color(255, 255, 255, 255))
+  Draw.text(80.0, 76.0, "color", 8.0, Color(255, 255, 255, 255))
   Draw.image(60.0, 52.0, WALK[3], 3.0, Color(240, 220, 200, 255))

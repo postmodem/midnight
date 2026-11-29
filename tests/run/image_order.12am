@@ -1,6 +1,5 @@
-# Images drawn from top-level code, an `each`, a function, and an `on`
-# event handler, interleaved in order with shapes and `Draw.text` over
-# and under them.
+# Images drawn from an `every`, a function, and simulation-recorded event
+# data, interleaved in order with shapes and `Draw.text` over and under them.
 
 SQUARE = Image("art/square.png")
 WALK = Sheet("art/walk.png", 2, 2)
@@ -15,6 +14,10 @@ event Ping
   n: Int
 end
 
+resource Pings
+  ns: [Int] = []
+end
+
 def stamp(x: Float, y: Float, pic: Image)
   Draw.rect(x - 1, y - 1, 10, 10, Color(20, 60, 120))
   Draw.image(x, y, pic, 2, WHITE)
@@ -25,7 +28,14 @@ system fire
   emit Ping(Time.tick)
 end
 
-system body
+system react
+  Pings.ns.clear
+  on Ping do |p|
+    Pings.ns.push(p.n)
+  end
+end
+
+render system body
   Draw.text(2, 2, "UNDER", 12, Color(180, 180, 180))
   every Actor do |a|
     Draw.image(a.x, 12, WALK[a.frame], 4, WHITE)
@@ -33,18 +43,14 @@ system body
   end
   Draw.image(40, 12, SQUARE, 4, Color(255, 255, 255, 180))
   Draw.text(40, 12, "OVER", 12, Color(0, 255, 0))
-end
-
-system react
-  on Ping do |p|
-    stamp(10 + p.n * 14, 34, WALK[p.n % WALK.frames].flip_x)
+  Pings.ns.each do |n|
+    stamp(10 + n * 14, 34, WALK[n % WALK.frames].flip_x)
   end
 end
 
 spawn Actor(4, 0)
 spawn Actor(20, 5)
 Window.open("Order", 80, 56)
-Draw.image(2, 2, SQUARE, 3, WHITE)
 World.tick
 World.tick
 puts "ticks: #{Time.tick}"

@@ -6,7 +6,7 @@ component Dot
   i: Int32
 end
 
-gpu system paint
+gpu render system paint
   every Dot do |d|
     if d.i % 3 != 0
       Draw.circle(d.i.to_f, 1.0, 1.0, Color(1, 2, 3))

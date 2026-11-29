@@ -7,8 +7,8 @@
 WIDE = Image("art/wide8192.png")
 WHITE = Color(255, 255, 255)
 
-system show
-  if Time.tick == 0
+render system show
+  if Time.tick == 1
     Draw.image(4090.35, 0, WIDE, 0.00005, WHITE)
     Draw.image(4090.47, 1, WIDE, 0.00001, WHITE)
     Draw.image(-1000000, 2, WIDE, 128, WHITE)

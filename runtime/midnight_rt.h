@@ -125,9 +125,14 @@ typedef struct MnProgram {
     uint32_t component_count;
     const MnEventInfo *events;
     uint32_t event_count;
-    /* In the order World.tick runs them. */
+    /* Simulation systems, in the order a tick runs them. */
     void (*const *systems)(void);
     uint32_t system_count;
+    /* Render systems, in the order a frame runs them. */
+    void (*const *render_systems)(void);
+    uint32_t render_system_count;
+    /* True when any render system (or function it reaches) reads Time.alpha. */
+    bool render_uses_alpha;
     /* Releases what constants and resources own. Called by mn_finish when
      * MN_DEBUG is defined, before the buffer check. */
     void (*drop_globals)(void);
@@ -387,6 +392,7 @@ typedef struct MnTime {
     int64_t tick;   /* ticks completed */
     double dt;      /* starts at 1.0 / 60 */
     double elapsed; /* simulated seconds completed */
+    double alpha;   /* interpolation fraction for rendering; starts at 1.0 */
 } MnTime;
 
 extern MnTime mn_time;
@@ -707,6 +713,11 @@ int64_t mn_int_pow(int64_t base, int64_t exponent, MnLoc loc);
 
 /* Float `%`: the result has the sign of the divisor; NaN when it is zero. */
 double mn_float_mod(double a, double b);
+
+/* Endpoint-exact linear interpolation (P0811R3) and shortest-arc angle
+ * interpolation. Pure, reentrant and safe in split-loop pieces. */
+double mn_lerp(double a, double b, double t);
+double mn_lerp_angle(double from, double to, double t);
 
 /* Float to Int. NaN gives 0; values out of range give the nearest Int. */
 int64_t mn_float_to_i(double value); /* toward zero */

@@ -1,6 +1,5 @@
-draws: 1 tick, 80x56, 11 draws
+draws: 1 tick, 80x56, 10 draws
   Window.background = Color(0, 0, 0, 255)
-  Draw.image(2.0, 2.0, SQUARE, 3.0, Color(255, 255, 255, 255))
   Draw.text(2.0, 2.0, "UNDER", 12.0, Color(180, 180, 180, 255))
   Draw.image(4.0, 12.0, WALK[0], 4.0, Color(255, 255, 255, 255))
   Draw.circle(8.0, 16.0, 2.0, Color(255, 0, 0, 255))

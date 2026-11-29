@@ -1504,7 +1504,6 @@ void mn_window_draw(const MnFrame *frame) {
     if (frame->width == 0 || frame->height == 0) return;
     if (!win.window || win.hidden) return;
     frame_size_check(frame);
-    mn_gpu_device_wait();
     WGPUCommandEncoder encoder =
         frame_record(wgpuDeviceCreateCommandEncoder(mn_gpu_device(), NULL), frame);
     WGPUSurfaceTexture target = {0};
@@ -1561,7 +1560,6 @@ const char *mn_window_read(const MnFrame *frame, unsigned char *rgba) {
                   win.width != frame->width || win.height != frame->height;
     uint32_t row = padded_row(frame->width);
     uint64_t size = (uint64_t)row * frame->height;
-    if (redraw || win.readback_size < size) mn_gpu_device_wait();
     WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device, NULL);
     if (!encoder) window_fail("can't make a command encoder");
     if (redraw) {

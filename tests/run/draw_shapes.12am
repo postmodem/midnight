@@ -9,7 +9,7 @@ def nan
   0.0 / 0.0
 end
 
-system show
+render system show
   white = Color(255, 255, 255)
   Draw.rect(10, 20, 30, 5, white)
   Draw.circle(40.5, 30.25, 7, Color(255, 0, 0))

@@ -10,18 +10,23 @@ end
 
 tag Hot
 
-system under
+gpu system move
+  every Spark do |spark|
+    spark.y += 1
+  end
+end
+
+render system under
   Draw.rect(0, 0, 32, 32, Color(20, 20, 20))
 end
 
-gpu system glow
+gpu render system glow
   every Spark do |spark|
-    spark.y += 1
     Draw.circle(spark.x, spark.y, 2, Color(255, 128, 0))
   end
 end
 
-system over
+render system over
   Draw.line(0, 16, 32, 16, 1, Color(0, 0, 255))
 end
 

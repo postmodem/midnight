@@ -1,0 +1,19 @@
+const 12.5 1.0 3.141592653589793
+end0 10.0 10.0
+end1 20.0 1.0
+stationary true
+mono true
+extrap 5.0 25.0
+sign Infinity Infinity -Infinity
+nan NaN NaN NaN
+inf NaN NaN Infinity -Infinity
+wrap_pos 3.141592653589793
+wrap_neg -3.141592653589793
+small_neg -0.0005
+half_pos 1.5707963267948966
+half_neg 1.5707963267948966
+multi 0.25
+same_angle 1.25
+angle_end 0.25 1.5
+angle_nonfinite NaN NaN Infinity
+split -2.25 -5.391592653589793

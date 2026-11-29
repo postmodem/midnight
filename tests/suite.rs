@@ -803,10 +803,16 @@ fn transfer_text(line: &json_lines::Value) -> Result<String, String> {
             return Ok("top level".to_string());
         }
         let name = stage.str("system")?;
-        Ok(if stage.bool("strict")? {
-            format!("strict {name}")
-        } else {
-            name.to_string()
+        let strict = stage.bool("strict")?;
+        let render = stage
+            .get("render")
+            .and_then(json_lines::Value::as_bool)
+            .unwrap_or(false);
+        Ok(match (strict, render) {
+            (true, true) => format!("strict render {name}"),
+            (false, true) => format!("render {name}"),
+            (true, false) => format!("strict {name}"),
+            (false, false) => name.to_string(),
         })
     };
     let mut text = format!(
@@ -833,9 +839,16 @@ fn loop_text(line: &json_lines::Value) -> Result<String, String> {
     }
     let stands_in = line.get("in").ok_or("no `in`")?;
     let stands_in = if let Some(name) = stands_in.get("system") {
-        let kind = match (stands_in.bool("gpu")?, stands_in.bool("strict")?) {
-            (true, true) => "strict gpu system",
-            (true, false) => "gpu system",
+        let render = stands_in
+            .get("render")
+            .and_then(json_lines::Value::as_bool)
+            .unwrap_or(false);
+        let kind = match (stands_in.bool("gpu")?, stands_in.bool("strict")?, render) {
+            (true, true, true) => "strict gpu render system",
+            (true, false, true) => "gpu render system",
+            (false, _, true) => "render system",
+            (true, true, false) => "strict gpu system",
+            (true, false, false) => "gpu system",
             _ => "system",
         };
         format!("{kind} {}", name.as_str().ok_or("`system`")?)
@@ -1293,9 +1306,12 @@ fn note(line: &str) {
 
 /// The lines of a program that declare GPU systems.
 fn gpu_system_lines(program: &str) -> impl Iterator<Item = &str> {
-    program
-        .lines()
-        .filter(|line| line.starts_with("gpu system ") || line.starts_with("strict gpu system "))
+    program.lines().filter(|line| {
+        line.starts_with("gpu system ")
+            || line.starts_with("strict gpu system ")
+            || line.starts_with("gpu render system ")
+            || line.starts_with("strict gpu render system ")
+    })
 }
 
 /// Whether the program at `source` declares a GPU system.
@@ -3257,7 +3273,7 @@ fn font_file_is_the_font() {
     let source = dir.join("text.12am");
     std::fs::write(
         &source,
-        "Window.open(\"text\", 64, 32)\nDraw.text(0, 0, \"A\", 12, Color(255, 255, 255))\nWorld.tick\n",
+        "render system show\n  Draw.text(0, 0, \"A\", 12, Color(255, 255, 255))\nend\nWindow.open(\"text\", 64, 32)\nWorld.tick\n",
     )
     .unwrap();
     let output = midnight()
@@ -4766,6 +4782,41 @@ const DRIVE_ERRORS: &[(&str, &str, &str)] = &[
         "close\ntick\n",
         "3: can't list the draws: no window is open",
     ),
+    (
+        "render -0\n",
+        "",
+        "1: `render` takes nothing, or a number from 0 to 1",
+    ),
+    (
+        "render -0.0\n",
+        "",
+        "1: `render` takes nothing, or a number from 0 to 1",
+    ),
+    (
+        "render -0.1\n",
+        "",
+        "1: `render` takes nothing, or a number from 0 to 1",
+    ),
+    (
+        "render 1.1\n",
+        "",
+        "1: `render` takes nothing, or a number from 0 to 1",
+    ),
+    (
+        "render foo\n",
+        "",
+        "1: `render` takes nothing, or a number from 0 to 1",
+    ),
+    (
+        "render 0.1 0.2\n",
+        "",
+        "1: `render` takes nothing, or a number from 0 to 1",
+    ),
+    (
+        "close\ntick\nrender\n",
+        "close\ntick\n",
+        "3: can't `render`: no window is open",
+    ),
     // The keyboard and the mouse: names and numbers first.
     ("key Q2\n", "", "1: `Q2` is not a key"),
     ("key a\n", "", "1: `a` is not a key"),
@@ -5485,6 +5536,9 @@ fn session_programs() {
 const DRIVEN_SAYS: &str = "\
 system report
   puts \"#{Time.tick}: #{Window.open?} #{Window.width}x#{Window.height} #{Window.pixel_width}x#{Window.pixel_height} focused #{Window.focused?} A #{Keyboard.down?(Key::A)} #{Keyboard.pressed?(Key::A)} #{Keyboard.released?(Key::A)} left #{Mouse.down?(MouseButton::Left)} #{Mouse.pressed?(MouseButton::Left)} right #{Mouse.down?(MouseButton::Right)} back #{Mouse.down?(MouseButton::Back)} at #{Mouse.x}, #{Mouse.y} #{Mouse.inside?} wheel #{Mouse.wheel_x}, #{Mouse.wheel_y}\"
+end
+
+render system show
   Draw.rect(1.0, 2.0, 3.0, 4.0, Color(5, 6, 7))
 end
 
@@ -7171,7 +7225,7 @@ puts clock - start
 /// `KEEPS_TIME` with a system that draws ten thousand shapes a tick, of
 /// the four kinds.
 const KEEPS_TIME_DRAWING: &str = "\
-system show
+render system show
   i = 0
   while i < 2500
     x = (i * 37) % 320
@@ -8673,10 +8727,12 @@ fn images_are_the_files() {
 PIC = Image(\"pic.png\")
 SHEET = Sheet(\"sheet.png\", 2, 2)
 ART = Image(2, 1, [Color(12, 34, 56, 78)], [\"0.\"])
+render system show
+  Draw.image(0, 0, PIC, 1, Color(255, 255, 255))
+  Draw.image(4, 0, SHEET[1], 1, Color(255, 255, 255))
+  Draw.image(8, 0, ART, 1, Color(255, 255, 255))
+end
 Window.open(\"img\", 32, 32)
-Draw.image(0, 0, PIC, 1, Color(255, 255, 255))
-Draw.image(4, 0, SHEET[1], 1, Color(255, 255, 255))
-Draw.image(8, 0, ART, 1, Color(255, 255, 255))
 World.tick
 ",
     )
@@ -8718,8 +8774,10 @@ World.tick
     std::fs::write(
         &empty_img,
         "\
+render system show
+  Draw.image(0, 0, Image(), 1, Color(255, 255, 255))
+end
 Window.open(\"empty\", 32, 32)
-Draw.image(0, 0, Image(), 1, Color(255, 255, 255))
 World.tick
 ",
     )
@@ -8736,8 +8794,10 @@ World.tick
         &no_draw,
         "\
 PIC = Image(\"pic.png\")
+render system show
+  Draw.rect(0, 0, PIC.width, PIC.height, Color(255, 255, 255))
+end
 Window.open(\"nodraw\", 32, 32)
-Draw.rect(0, 0, PIC.width, PIC.height, Color(255, 255, 255))
 World.tick
 ",
     )
@@ -8770,7 +8830,7 @@ fn the_limit_of_texels() {
 A = Image(\"a.png\")
 B = Image(\"b.png\")
 
-system show
+render system show
   Draw.image(-4095, -4095, B, 1, Color(255, 255, 255))
 end
 
@@ -9147,6 +9207,70 @@ puts \"#{PIC.width}x#{PIC.height} #{SHEET.frames} #{DOT}\"
             run.stderr
         );
         assert_eq!(run.stdout, "2x2 2 DOT\n", "{mode:?}");
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Post-mid-tick-`exit` `render` is rejected in file and session modes, and a
+/// `gpu render system` runtime error during lazy `draws` or explicit `render`
+/// stops cleanly with status 1 in session mode.
+#[test]
+fn render_post_exit_and_gpu_error_in_session() {
+    let dir = scratch("render-exit-gpu-err");
+
+    // 1. Mid-tick `exit` rejects post-exit `render` in file and session modes.
+    let exit_src = Path::new("tests/run/render_exit_unrendered.12am");
+    let exit_exe = exe_path(&dir, exit_src, Mode::Debug);
+    build(exit_src, &exit_exe, Mode::Debug).expect("build render_exit_unrendered");
+
+    let drive_file = dir.join("post_exit.drive");
+    std::fs::write(&drive_file, "tick\ntick\nrender 0.5\n").unwrap();
+    let mut file_cmd = Command::new(&exit_exe);
+    file_cmd
+        .env("MIDNIGHT_GPU", "off")
+        .env("MIDNIGHT_WINDOW", "headless")
+        .env("MIDNIGHT_DRIVE", &drive_file);
+    no_display(&mut file_cmd);
+    let file_run = run_within(&mut file_cmd, RUN_LIMIT);
+    assert_eq!(file_run.status, Some(1), "raw={}", file_run.raw);
+    assert!(
+        file_run
+            .raw
+            .contains("can't `render`: the program exited during a tick"),
+        "file raw={}",
+        file_run.raw
+    );
+
+    let session_in = dir.join("post_exit.session");
+    std::fs::write(&session_in, "tick\ntick\nrender 0.5\nquit\n").unwrap();
+    let sess_run = run_with_input(&mut in_session(&exit_exe), RUN_LIMIT, Some(&session_in));
+    assert_eq!(sess_run.status, Some(0), "raw={}", sess_run.raw);
+    assert!(
+        sess_run
+            .raw
+            .contains("refused: can't `render`: the program exited during a tick"),
+        "session raw={}",
+        sess_run.raw
+    );
+
+    // 2. GPU render system runtime error stops cleanly with status 1 in session mode
+    //    for both lazy `draws` and explicit `render 0.5`.
+    let err_src = Path::new("tests/panic/render_gpu_error_draws.12am");
+    let err_exe = exe_path(&dir, err_src, Mode::Debug);
+    build(err_src, &err_exe, Mode::Debug).expect("build render_gpu_error_draws");
+
+    for (name, cmds) in [("draws", "tick\ndraws\n"), ("render", "render 0.5\n")] {
+        let input = dir.join(format!("gpu_err_{name}.session"));
+        std::fs::write(&input, cmds).unwrap();
+        let run = run_with_input(&mut in_session(&err_exe), RUN_LIMIT, Some(&input));
+        assert_eq!(run.status, Some(1), "{name}: stderr={}", run.stderr);
+        assert!(
+            run.stderr
+                .contains("runtime error: index out of range for WALK"),
+            "{name}: stderr={}",
+            run.stderr
+        );
     }
 
     let _ = std::fs::remove_dir_all(&dir);
