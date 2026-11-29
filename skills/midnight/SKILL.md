@@ -88,7 +88,7 @@ Sessions run windows headless. `capture` needs a device: don't set
 `MIDNIGHT_GPU=off` when you will want a frame. `midnight session start
 --debug` builds the program with the debug checks.
 
-## Images
+## Images and rotation
 
 - Declare pictures as top-level constants (`HERO = Image("art/hero.png")`,
   `WALK = Sheet("art/walk.png", 16, 16)`), never inside a system or draw.
@@ -96,8 +96,12 @@ Sessions run windows headless. `capture` needs a device: don't set
   to 16x16 texels (24 at most); use shapes or a PNG for larger art.
 - Draw with `Draw.image(x, y, image, scale, color)`: top-left corner,
   `scale` is texel size in points, `Color(255, 255, 255)` draws as-is.
-  Mirror with `image.flip_x` / `image.flip_y` (never a negative `scale`),
+  Mirror with `.flip_x` / `.flip_y` (never a negative `scale`), quarter-turn
+  with `.turn_cw` / `.turn_ccw` / `.turn_180` (swaps `.width`/`.height`),
   and animate with `WALK[(Time.tick / ticks) % WALK.frames]`.
+- Rotate `Draw.image` and `Draw.rect` with a trailing named `angle:` in
+  radians clockwise around the shape's center (`Draw.rect(x, y, w, h, color,
+  angle: a)`, `Draw.image(x, y, img, scale, color, angle: a)`).
 - To learn a PNG's size before writing a `Sheet`, put `X = Image("…")` in
   a one-line file and run `midnight assets` on it instead of guessing.
 - Check written pictures with `midnight assets FILE --write DIR --scale 4`
@@ -111,6 +115,9 @@ The reference decides these; read it before choosing:
   "What a GPU system costs" when the GPU pays for itself.
 - "Strict GPU systems", under **When to use it**, says when results must
   be the same on every device and when the default is right.
+- `Math.sin`, `Math.cos`, `Math.tan` and `Math.atan2` are exact in 64-bit
+  ordinary code and 32-bit GPU code (`docs/trig.md`), so they are allowed
+  in `strict gpu system` as well as ordinary `gpu system`.
 - `midnight loops` and `midnight plan` show where loops run and what
   moves, once the program compiles.
 

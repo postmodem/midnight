@@ -26,8 +26,11 @@ Celeron) and AMD since 2015. `MIDNIGHT_CFLAGS=-march=x86-64` builds for
 any x86-64 CPU. `-ffp-contract=off` keeps a `Float` result the same
 whichever level a program is built for. Both modes also add
 `-fno-builtin-` for `pow`, `sin`, `cos`, `tan`, `atan2`, `exp` and `log`
-and their `float` forms, so that the C compiler does not compute them
-itself and a release build gives the results of a debug build.
+and their `float` forms (`MATH_FLAGS`), so that the C compiler does not
+compute `libm` functions itself and a release build gives the results of a
+debug build. Ordinary 64-bit `Math.sin`, `Math.cos`, `Math.tan` and
+`Math.atan2` call `mn_sin`, `mn_cos`, `mn_tan` and `mn_atan2` from
+`runtime/midnight_trig.c` rather than `libm`.
 
 The checks the language defines (list bounds, missing components, division
 by zero) are on in both modes. A debug build also counts live string and list
@@ -37,6 +40,12 @@ buffers and exits with status 70 if any is still alive when the program ends.
 
 A program with no GPU system and no window depends on libc and libm alone.
 
+- A program whose ordinary C code calls `Math.sin`, `Math.cos`, `Math.tan`
+  or `Math.atan2` is built with `runtime/midnight_trig.c`, which provides
+  the exact 64-bit `mn_sin`, `mn_cos`, `mn_tan` and `mn_atan2` functions
+  ([`docs/trig.md`](trig.md)). Any other program is built without it; GPU
+  systems and rotated draws compute 32-bit trigonometry with pure integer
+  code in generated C and WGSL.
 - A program with a loop that can run on several cores (a GPU system, or an
   `each` the compiler finds independent) is built with
   `-DMN_THREADS -pthread`, `runtime/midnight_loops.c` and

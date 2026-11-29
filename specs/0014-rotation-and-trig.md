@@ -1,6 +1,6 @@
 # 0014 — Rotation and exact trigonometry
 
-- **Status:** approved
+- **Status:** implemented
 - **Depends on:** 0013
 
 ## Goal
@@ -1247,3 +1247,65 @@ Measured in software (`clang` 21.1.8, `wgpu-native` 27.0.4.0, Mesa
   lines (5–6) and `tan`/`atan2` GPU calls; 1 ULP improvement to exact
   correctly-rounded bits on the 2 GPU `sin`/`cos` calls in
   `tests/run/float_modes_agree.out` lines 1–2.
+
+## Outcome
+
+Implemented in Midnight **0.13.0**.
+
+### Verification
+
+- **64-bit ordinary trigonometry (`runtime/midnight_trig.c`, `docs/trig.md`):**
+  `trig64_is_exact_across_modes` (`tests/runtime/trig64.c`) verifies bit-exact
+  parity across release, debug (ASan/UBSan), software `NO_FMA` (`-march=x86-64`),
+  and hardware FMA (`-mfma`) builds on all 49 `atan2` specials, subnormals,
+  Kahan's worst-case double (`6381956970095103 * 2^797`), and hard-to-round
+  vectors. `tests/run/math_trig_exact.12am` passes across single-thread and
+  split-loop (`thread_programs` and `tsan_programs`) runs. `runtime/midnight_trig.c`
+  is compiled and linked only when ordinary C code calls `Math.sin`, `Math.cos`,
+  `Math.tan`, or `Math.atan2`.
+- **32-bit pure-`u32` GPU trigonometry (`src/emit/gpu/trig.rs`, `docs/trig.md`):**
+  `g32_trig_helpers_are_accurate` verifies 2,000,000 strided/random inputs plus
+  all specials and cancellation vectors in `cargo test`. `gpu_strict_trig`
+  (`tests/device/strict_trig.c`) passes on both software (`llvmpipe`: stride-256
+  $2^{24}$ sweeps, 0 bit diffs, max `0.5201` ULP) and hardware GPU (full $2^{32}$
+  exhaustive sweeps of `sin`, `cos`, and `tan` plus $2^{24}$ `atan2` pairs,
+  49/49 specials, and 289 extreme pairs: 0 bit differences vs. CPU, max
+  `0.5213` ULP, 0 errors $\ge 2$ ULP, 0 non-monotonicities). `tests/run/gpu_trig_exact.12am`
+  and `tests/run/strict_trig.12am` pass with zero tolerance in `gpu_programs`
+  (226 builds of 113 programs on both software and hardware devices).
+- **Quarter turns and rotation (`runtime/midnight_window.c`, `tests/render/mod.rs`):**
+  `image_turn`, `draw_angle`, `draw_image_angle_order`, `rotation_cores`,
+  `json/rotation`, `session/rotation`, all new `tests/fail` diagnostic tests,
+  and all 35 `tests/render/mod.rs` unit tests pass. `window_drawn` passes across
+  all four window scales (`1`, `1.25`, `1.5`, `2`) and all four
+  `(MN_TEXT, MN_IMAGES)` bind-group permutations (`rotate_rect_only`,
+  `rotate_rect_text`, `rotate_image_only`, `rotate_all`, plus `examples/drift.12am`):
+  192 runs of 24 programs, 264 captures, 0 pixel disagreements on both software
+  and hardware GPUs. `window_shown` passes inside the isolated headless
+  compositor (`tests/window/test.sh` and `nix run .#window-test`).
+- **Threads, sanitizers, and flake:** `tsan_programs` (162 programs) and
+  `tsan_pool_stress` pass with no report; `cargo clippy --all-targets -- -D warnings`,
+  `cargo fmt --check`, `skill_is_short_and_works` (`skills/midnight/SKILL.md` is
+  141 lines), `midnight-eval` unit and harness tests (99 tests), and
+  `nix flake check` pass cleanly.
+- **Measured draw costs (`bench/draws.sh`, `bench/draw_rotate.12am`):**
+  Recorded in `docs/language.md` ("What a draw costs") across discrete GPU,
+  integrated GPU, and software `llvmpipe` for 10,000 and 100,000 rotated
+  16 by 16 rectangles and opaque images.
+- **Criterion 13 (pre-0.13 compatibility):** Across all **549** valid 0.12.0
+  programs that use neither `Math.sin`/`cos`/`tan`/`atan2` nor rotation
+  (including **140** programs emitting WGSL shaders), `midnight emit-c` and
+  `midnight emit-wgsl` match 0.12.0 byte for byte (0 differences, setting aside
+  the version string). Only the expected files listed in Criterion 13 changed.
+- **Example:** `examples/drift.12am` (with `.drive`, `.draws`, and `.out`)
+  demonstrates quarter-turned track tiles, exact `Math.sin`/`cos`/`atan2` drift
+  physics, rotated car sprites, and fading angled skid marks.
+
+### Differences from the design
+
+- Fixed a pre-existing WGSL binding offset in `src/emit/gpu/wgsl.rs` where a
+  `strict gpu system` that emits draw records without any opaque float barrier
+  (`!block.uses.opaque`) omitted `mn_z` without advancing the binding index for
+  `records`; advancing the binding index aligns `records` with
+  `records_binding(block)` in `runtime/midnight_gpu.c` while leaving all
+  non-drawing strict WGSL output unchanged.

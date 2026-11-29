@@ -110,7 +110,9 @@ Data stays on the device between ticks unless the CPU needs it, and
 
 A GPU system agrees closely with its CPU run and with other GPUs, but not
 to the last bit. Declare it `strict gpu system` and it gives the same bits
-on every device and on the CPU, at a cost in speed.
+on every device and on the CPU, at a cost in speed. `Math.sin`, `Math.cos`,
+`Math.tan` and `Math.atan2` are exact in both 64-bit ordinary code and
+32-bit GPU systems, so they work in `strict gpu system` too.
 
 ### A window, shapes, text, images, keyboard and mouse
 
@@ -122,8 +124,11 @@ drew. Six statements draw: four shapes (`Draw.rect`, `Draw.circle`,
 [monogram](https://datagoblin.itch.io/monogram), whose characters all have
 one width so a score is centered with arithmetic, and `Draw.image` for PNG
 images, sprite sheets (`Image`, `Sheet`) and small inline pictures declared
-at the top level and checked when the program is built. Shapes and images
-work in GPU systems too, where nothing travels back to the CPU.
+at the top level and checked when the program is built. Images support
+mirrors and quarter turns (`.turn_cw`, `.turn_ccw`, `.turn_180`), and
+`Draw.image` and `Draw.rect` accept an optional `angle:` in radians
+clockwise around the center. Shapes and images work in GPU systems too,
+where nothing travels back to the CPU.
 
 ```ruby
 system show
@@ -179,10 +184,12 @@ nix run . -- run examples/nbody.12am
 
 # Windows: 100,000 points moved and drawn on the GPU, a window whose
 # color follows the pointer, moths drawn toward a lamp following the
-# mouse, and a game: catch falling stars with the arrow keys (Escape ends each)
+# mouse, cars drifting around a course with turned tiles and angled skid
+# marks, and a game: catch falling stars with the arrow keys (Escape ends each)
 nix run . -- run examples/flock.12am
 nix run . -- run examples/input.12am
 nix run . -- run examples/moths.12am
+nix run . -- run examples/drift.12am
 nix run . -- run examples/catch.12am
 
 # The same kind of program headless: each frame printed as the
@@ -263,6 +270,7 @@ WGSL shader for each loop of a GPU system, which runs through
 | [`docs/json.md`](docs/json.md)                 | The JSON lines of the compiler and of programs        |
 | [`docs/building.md`](docs/building.md)         | Build modes, C flags, and what a program links against |
 | [`docs/png.md`](docs/png.md)                   | How declared PNG files are read                       |
+| [`docs/trig.md`](docs/trig.md)                 | Exact 64-bit and 32-bit trigonometry                  |
 | [`docs/development.md`](docs/development.md)   | Working on Midnight: the repository and its tests     |
 | [`docs/testing.md`](docs/testing.md)           | Detailed test suites, fixtures, and test modes        |
 | [`bench/README.md`](bench/README.md)           | The benchmarks                                        |
@@ -281,12 +289,12 @@ run them.
 
 ## Status
 
-Midnight is at 0.12 and young. Until 1.0 a better syntax is worth a
+Midnight is at 0.13 and young. Until 1.0 a better syntax is worth a
 breaking change, and every spec that changes the language raises the
 minor version.
 
 There is no sound or 3D yet, and no files or command-line arguments.
-[Not in 0.12](docs/language.md#not-in-012) lists everything the language
+[Not in 0.13](docs/language.md#not-in-013) lists everything the language
 leaves out.
 
 It is tested on `x86_64-linux`: GPU systems on an NVIDIA device, on an AMD

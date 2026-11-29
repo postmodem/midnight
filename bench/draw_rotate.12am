@@ -1,0 +1,85 @@
+# DRAWS opaque 16 by 16 images or rectangles, rotated or upright, drawn by a
+# GPU system in a window of 1920 by 1080 at a scale of 1, for TICKS ticks with
+# no pause between them. Prints the time per tick.
+#
+# bench/draws.sh runs it with DRAWS, IMAGES and ROTATED set to several values,
+# shown in the compositor of the window tests and headless.
+
+DRAWS = 100_000
+IMAGES = true
+ROTATED = true
+TICKS = 200
+WHITE = Color(255, 255, 255)
+
+SPRITE_COLORS = [
+  Color(36, 48, 84),
+  Color(72, 132, 196),
+  Color(148, 204, 232),
+  Color(244, 224, 148)
+]
+
+SPRITE = Image(16, 16, SPRITE_COLORS, [
+  "0000000000000000",
+  "0111111111111110",
+  "0122222222222210",
+  "0122333333332210",
+  "0123322222233210",
+  "0123221111223210",
+  "0123211331123210",
+  "0123213333123210",
+  "0123213333123210",
+  "0123211331123210",
+  "0123221111223210",
+  "0123322222233210",
+  "0122333333332210",
+  "0122222222222210",
+  "0111111111111110",
+  "0000000000000000"
+])
+
+component Spot
+  x: Float32
+  y: Float32
+  angle: Float32
+end
+
+gpu system show
+  each Spot do |s|
+    if IMAGES
+      if ROTATED
+        Draw.image(s.x, s.y, SPRITE, 1, WHITE, angle: s.angle)
+      else
+        Draw.image(s.x, s.y, SPRITE, 1, WHITE)
+      end
+    else
+      c = Color(72, 132, 196)
+      if ROTATED
+        Draw.rect(s.x, s.y, 16, 16, c, angle: s.angle)
+      else
+        Draw.rect(s.x, s.y, 16, 16, c)
+      end
+    end
+  end
+end
+
+Time.dt = 0.0
+Window.open("Draw rotate", 1920, 1080)
+DRAWS.times do |i|
+  spawn Spot((i * 37) % 1904, (i * 101) % 1064, ((i % 360).to_f - 180.0) * 0.017453292)
+end
+
+# The first ticks build the pipelines and send the spots and texels.
+10.times do
+  World.tick
+end
+
+start = clock
+TICKS.times do
+  World.tick
+end
+seconds = clock - start
+
+puts "draws: #{DRAWS}"
+puts "images: #{IMAGES}"
+puts "rotated: #{ROTATED}"
+puts "ms_per_tick: #{(seconds * 1000 / TICKS).round(3)}"

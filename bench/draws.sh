@@ -10,7 +10,10 @@
 # text, in lines of 40 at 24 points, drawn by an ordinary system. Then
 # bench/draw_image.12am runs with 0, 10,000, 100,000 and 1,000,000 opaque
 # images of 16 by 16 pixels, and 10,000 over a 1920 by 1080 image that
-# fills the window, drawn by its GPU system and by an ordinary one. Each
+# fills the window, drawn by its GPU system and by an ordinary one. Then
+# bench/draw_rotate.12am runs with 10,000, 100,000 and 1,000,000 upright and
+# rotated 16 by 16 rectangles and images, drawn by its GPU system and by an
+# ordinary one. Each
 # runs RUNS times (default 3) with its window shown and headless, and the
 # fastest run of each counts. A headless window makes no picture, so
 # "frame" is shown minus headless: the time a frame of those shapes adds
@@ -104,6 +107,42 @@ for spec in 0:false 10000:false 100000:false 1000000:false 10000:true; do
     headless=$(best "$work/$name" headless)
     frame=$(awk -v a="$shown" -v b="$headless" 'BEGIN { printf "%.3f", a - b }')
     printf '%-14s %-11s %9s ms %9s ms %9s ms\n' "$label" "$side" "$shown" "$headless" "$frame"
+  done
+done
+printf '\n%-18s %-11s %12s %12s %12s\n' rotated "drawn by" shown headless frame
+for spec in \
+  10000:false:false 10000:false:true \
+  100000:false:false 100000:false:true \
+  1000000:false:false 1000000:false:true \
+  10000:true:false 10000:true:true \
+  100000:true:false 100000:true:true \
+  1000000:true:false 1000000:true:true; do
+  IFS=: read -r count imgs rot <<< "$spec"
+  kind="rect"
+  if [ "$imgs" = true ]; then
+    kind="image"
+  fi
+  orient="upright"
+  if [ "$rot" = true ]; then
+    orient="rot"
+  fi
+  label="${count}:${kind}:${orient}"
+  for side in gpu cpu; do
+    name="draw_rot_${side}_${count}_${kind}_${orient}"
+    if [ "$side" = gpu ]; then
+      sed -e "s/^DRAWS = .*/DRAWS = $count/" -e "s/^IMAGES = .*/IMAGES = $imgs/" \
+        -e "s/^ROTATED = .*/ROTATED = $rot/" \
+        "$here/bench/draw_rotate.12am" > "$work/$name.12am"
+    else
+      sed -e "s/^DRAWS = .*/DRAWS = $count/" -e "s/^IMAGES = .*/IMAGES = $imgs/" \
+        -e "s/^ROTATED = .*/ROTATED = $rot/" -e 's/^gpu system show/system show/' \
+        "$here/bench/draw_rotate.12am" > "$work/$name.12am"
+    fi
+    "${midnight[@]}" build "$work/$name.12am" -o "$work/$name"
+    shown=$(best "$work/$name" "")
+    headless=$(best "$work/$name" headless)
+    frame=$(awk -v a="$shown" -v b="$headless" 'BEGIN { printf "%.3f", a - b }')
+    printf '%-18s %-11s %9s ms %9s ms %9s ms\n' "$label" "$side" "$shown" "$headless" "$frame"
   done
 done
 echo "device: $device"

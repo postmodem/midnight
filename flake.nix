@@ -26,6 +26,7 @@
         ./src
         ./runtime
         ./docs/language.md
+        ./docs/trig.md
         (lib.fileset.maybeMissing ./skills)
         (lib.fileset.maybeMissing ./tests)
         (lib.fileset.maybeMissing ./examples)

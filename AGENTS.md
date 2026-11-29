@@ -35,6 +35,9 @@ second binary of the crate. `README.md` has the overview.
   it and the reference renderer reads it. Nothing else holds the glyphs.
 - `docs/png.md` is the definition of how Midnight reads a PNG file, part of
   the reference's "Images".
+- `docs/trig.md` is the definition of Midnight's exact 64-bit and 32-bit
+  trigonometry (`Math.sin`, `Math.cos`, `Math.tan`, `Math.atan2`), part of
+  the reference.
 - `skills/midnight/SKILL.md` is the guide for agents that work with
   Midnight, an Agent Skill of at most 150 lines: how to work, pointing
   into the reference for what things mean. A change to the reference or
@@ -127,7 +130,11 @@ command that needs it.
 - `midnight_rt.c` and `midnight_drive.c` are C11 with libc and libm only,
   and define `_POSIX_C_SOURCE` for `clock_gettime`, `nanosleep` and
   `getline` (with which every program reads the commands of
-  `MIDNIGHT_DRIVE`). `midnight_loops.c` and `midnight_pool.c` are compiled
+  `MIDNIGHT_DRIVE`). `midnight_trig.c` is C11 with libc and libm only,
+  compiled only into programs whose ordinary C code calls `Math.sin`,
+  `Math.cos`, `Math.tan` or `Math.atan2`; its functions (`mn_sin`, `mn_cos`,
+  `mn_tan`, `mn_atan2`) are pure, reentrant and safe in split-loop pieces.
+  `midnight_loops.c` and `midnight_pool.c` are compiled
   with `-DMN_THREADS -pthread` only into programs with a loop that can be
   split (a GPU system or an independent `each`), and use POSIX threads,
   thread-local storage and `sigsetjmp`; any other program is built without

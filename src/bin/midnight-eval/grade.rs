@@ -893,7 +893,7 @@ mod tests {
         let script = format!(
             "#!{sh}\n\
              if [ \"$1\" = assets ] && [ \"$2\" = --format ] && [ \"$3\" = json ]; then\n\
-               printf '%s\\n' '{{\"kind\":\"midnight\",\"format\":2,\"version\":\"0.12.0\"}}'\n\
+               printf '%s\\n' '{{\"kind\":\"midnight\",\"format\":2,\"version\":\"0.13.0\"}}'\n\
                printf '%s\\n' '{{\"kind\":\"asset\",\"file\":\"solution.12am\",\"line\":1,\"name\":\"MOTH\",\"type\":\"image\",\"width\":1,\"height\":1,\"crc\":\"00000000\",\"path\":\"art/moth.png\"}}'\n\
                printf '%s\\n' '{{\"kind\":\"asset\",\"file\":\"sub/helper.12am\",\"line\":1,\"name\":\"TILE\",\"type\":\"image\",\"width\":1,\"height\":1,\"crc\":\"00000000\",\"path\":\"tile.png\"}}'\n\
                printf '%s\\n' '{{\"kind\":\"asset\",\"file\":\"solution.12am\",\"line\":2,\"name\":\"WRITTEN\",\"type\":\"image\",\"width\":1,\"height\":1,\"crc\":\"00000000\"}}'\n\

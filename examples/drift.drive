@@ -1,0 +1,20 @@
+# First frame at the starting grid.
+tick
+draws
+capture drift-start.png
+# Accelerate along the top straight and drift through the first two corners.
+key down ArrowUp
+tick 38
+key down ArrowRight
+tick 20
+key up ArrowRight
+tick 14
+key down ArrowRight
+tick 14
+key up ArrowRight
+draws
+capture drift-corner.png
+# End the run.
+key up ArrowUp
+key down Escape
+tick

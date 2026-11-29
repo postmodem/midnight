@@ -1,6 +1,6 @@
 # The Midnight language
 
-This is Midnight 0.12.
+This is Midnight 0.13.
 
 Midnight is a compiled, statically typed language for games and
 simulations, built around the entity-component-system (ECS) pattern. Its
@@ -15,7 +15,7 @@ compiler and this document disagree, one of them has a bug.
 - [Entities](#entities) · [Queries](#queries) · [Structural changes inside `each`](#structural-changes-inside-each) · [Systems and ticks](#systems-and-ticks) · [Events](#events) · [Built-ins](#built-ins) · [Programs and files](#programs-and-files)
 - [Driving](#driving) · [The window](#the-window) · [Drawing](#drawing) · [Keyboard and mouse](#keyboard-and-mouse)
 - [GPU systems](#gpu-systems) · [Several cores](#several-cores) · [What things cost](#what-things-cost)
-- [Errors](#errors) · [Grammar](#grammar) · [Not in 0.12](#not-in-012) · [Specs](#specs)
+- [Errors](#errors) · [Grammar](#grammar) · [Not in 0.13](#not-in-013) · [Specs](#specs)
 
 ## A first program
 
@@ -146,7 +146,7 @@ single-quoted string is taken as written; only `\'` and `\\` are escapes.
 | `Bool`      | `true` or `false`.                                       |
 | `String`    | Immutable UTF-8 text.                                    |
 | `Entity`    | A handle to an entity.                                   |
-| `Image`     | A picture to draw: a declared image, a frame of a sheet, either mirrored, or empty. |
+| `Image`     | A picture to draw: a declared image, a frame of a sheet, either mirrored or turned by quarter turns, or empty. |
 | `[T]`       | A list of `T`, for any value type `T`.                   |
 | struct      | Declared with `struct`.                                  |
 | component   | Declared with `component`.                               |
@@ -311,8 +311,8 @@ release build and in a debug build.
 **Comparison.** `==` and `!=` compare any two values of the same type (or an
 `Int` with a `Float`), by content: strings by their bytes, lists element by
 element, structs field by field, entities by identity, and images by
-declaration, frame and mirrors. `<`, `<=`, `>` and `>=` work on numbers and
-on strings.
+declaration, frame and orientation. `<`, `<=`, `>` and `>=` work on numbers
+and on strings.
 
 **Evaluation order.** Operands and arguments are evaluated left to right. The
 right-hand side of an assignment is evaluated before the place on the left is
@@ -554,10 +554,10 @@ top-level constant and nowhere else.
 
 Constant expressions also include `Image()`, an image constant, `SHEET[i]`
 with a constant-expression index, `SHEET.first` and `SHEET.last`, mirrors
-(`.flip_x`, `.flip_y`) of any of these, a sheet's `frames`, `columns` and
-`rows`, and `width` or `height` of any of them. Indexing a list constant is
-not a constant expression. Constants are visible everywhere and can't be
-changed.
+(`.flip_x`, `.flip_y`) and quarter turns (`.turn_cw`, `.turn_ccw`,
+`.turn_180`) of any of these, a sheet's `frames`, `columns` and `rows`, and
+`width` or `height` of any of them. Indexing a list constant is not a
+constant expression. Constants are visible everywhere and can't be changed.
 
 ## Entities
 
@@ -796,7 +796,8 @@ midnight: drive: resource Score: 3 ticks, Score(points: 30, best: 30)
 In both, a `Float32` is written with the fewest digits that read back as
 the same 32-bit value, read either as a 32-bit or as a 64-bit number
 rounded to 32 bits; `to_s` of a `Float32` writes its 64-bit value. An
-`Image` field prints as `to_s` prints it (`MOTH[2].flip_x`, `Image()`).
+`Image` field prints as `to_s` prints it (`MOTH[2].flip_x`, `ROAD.turn_cw`,
+`Image()`).
 
 A query of a component that a GPU system keeps on the device reads it as
 top-level code would: the column is brought back, and `stats` counts it
@@ -1234,29 +1235,68 @@ a value and has no fields. Its members are six statements:
 
 | Statement | Draws |
 | --------- | ----- |
-| `Draw.rect(x, y, width, height, color)` | The rectangle whose top left corner is at `x`, `y`, `width` points wide and `height` points high. |
+| `Draw.rect(x, y, width, height, color)` | The rectangle whose top left corner is at `x`, `y`, `width` points wide and `height` points high; takes an optional trailing `angle: a`. |
 | `Draw.circle(x, y, radius, color)` | The disc around `x`, `y`. |
 | `Draw.line(x1, y1, x2, y2, width, color)` | The line from `x1`, `y1` to `x2`, `y2`, `width` points thick, with round ends. |
 | `Draw.triangle(x1, y1, x2, y2, x3, y3, color)` | The triangle with those corners, in either direction. |
 | `Draw.text(x, y, text, size, color)` | The text whose first character's cell has its top left corner at `x`, `y`, in lines `size` points high (see [Text](#text)). |
-| `Draw.image(x, y, image, scale, color)` | The image whose top left corner is at `x`, `y`, each texel `scale` points square, multiplied by `color` (see [Images](#images)). |
+| `Draw.image(x, y, image, scale, color)` | The image whose top left corner is at `x`, `y`, each texel `scale` points square, multiplied by `color`; takes an optional trailing `angle: a` (see [Images](#images)). |
 
-- Every argument of a shape but the last is a `Float`; `Draw.text` takes
-  a `String` third, and `Draw.image` takes an `Image` third. An `Int`
-  converts to `Float` as everywhere. `color` is a `Color`.
+- Every positional argument of a shape but the last is a `Float`; `Draw.text`
+  takes a `String` third, and `Draw.image` takes an `Image` third. `color` is
+  a `Color`. On `Draw.rect` and `Draw.image`, an optional trailing named
+  argument `angle:` takes a `Float`. An `Int` converts to `Float` as
+  everywhere.
 - Positions and sizes are in **points**, from the window's top left
   corner, `x` to the right and `y` down: the space of `Mouse.x`,
   `Mouse.y`, `Window.width` and `Window.height`. A shape or image may lie
   partly or wholly outside the window; the part outside is not drawn.
 - Each is a statement: it has no value. It is written with its
-  parentheses and every argument, by position.
+  parentheses and every positional argument by position; only `angle:` on
+  `Draw.rect` and `Draw.image` is given by name, after the five positional
+  arguments.
 - A `width`, a `height`, a `radius`, a `size` or a `scale` that is not
-  greater than zero draws nothing, and so do the empty image and a draw
-  with a NaN among its numbers. None is an error while the program runs;
-  a `scale` written as a number literal below zero is a compile error that
-  says to mirror with `flip_x` or `flip_y`.
-- The numbers of a draw are kept as 32-bit `Float`s, each rounded to the
-  nearest when the statement runs.
+  greater than zero draws nothing, and so do the empty image, a draw
+  with a NaN among its numbers, and a `Draw.rect` or `Draw.image` whose
+  `angle` is `NaN`, `Infinity` or `-Infinity`. None is an error while the
+  program runs; a `scale` written as a number literal below zero is a compile
+  error that says to mirror with `flip_x` or `flip_y`.
+- The numbers of a draw, `angle` included, are kept as 32-bit `Float`s, each
+  rounded to the nearest when the statement runs.
+
+**Rotation.** `Draw.rect` and `Draw.image` take an optional trailing named
+argument `angle:`:
+
+```ruby
+Draw.rect(x, y, width, height, color, angle: a)
+Draw.image(x, y, image, scale, color, angle: a)
+```
+
+- `angle` is in **radians**, rotating **clockwise on screen**, matching
+  Midnight's y-down coordinate system: `(Math.cos(a), Math.sin(a))` points
+  right at `0`, down at `Math::PI / 2`, left at `Math::PI` and up at
+  `-Math::PI / 2`, so `Math.atan2(dy, dx)` passes straight to `angle:`.
+- `(x, y)` keeps its upright meaning: the top left corner of the upright box
+  (`width` by `height` for `Draw.rect`, `image.width * scale` by
+  `image.height * scale` for `Draw.image`). Rotation pivots around the center
+  of that box: `(x + width * 0.5, y + height * 0.5)` for `Draw.rect`, and
+  `(x + image.width * scale * 0.5, y + image.height * scale * 0.5)` for
+  `Draw.image`. An entity stored by its center subtracts half the box size:
+  `Draw.image(e.x - img.width * scale * 0.5, e.y - img.height * scale * 0.5, img, scale, WHITE, angle: e.angle)`.
+- Quarter turns and `angle:` are orthogonal: `Draw.image(x, y, BAR.turn_cw, 2, WHITE, angle: a)`
+  places the turned box (`BAR.height * 2` wide by `BAR.width * 2` high) at
+  `(x, y)` and rotates that box around its center.
+- Arguments evaluate left to right: the five positional arguments first, then
+  `angle`. A runtime error in an earlier argument (such as an out-of-range
+  sheet index in `image`) stops the program before `angle` is evaluated.
+- Rotated `Draw.rect` and `Draw.image` are allowed everywhere the upright
+  statements are: ordinary systems, functions, top-level code, independent
+  loops on several cores, and GPU systems (strict and non-strict).
+- `angle: 0` draws identically to the upright statement. A non-finite `angle`
+  (`NaN`, `Infinity` or `-Infinity`) covers no pixels and is not a runtime
+  error.
+- `Draw.circle`, `Draw.line`, `Draw.triangle` and `Draw.text` take no
+  `angle:` (a compile error).
 
 **Where.** A draw may stand wherever a statement can: in a system, a
 function, top-level code, inside `each`, `on` and every loop. In a GPU
@@ -1312,11 +1352,17 @@ error: nothing opens a window for `Draw.rect` to draw in
 ```
 
 The compiler knows the names other toolkits give these calls. `Draw.rectangle`,
-`Draw.ellipse`, `Draw.sprite`, `draw_circle`, `fill_rect`, `load_image`, and
-a `Circle` or `Sprite` that is constructed or spawned are errors that name
-the statement or declaration to write (see [Text](#text) and
-[Images](#images) for the rest), and a color given first is an error that
-says the color goes last:
+`Draw.ellipse`, `Draw.sprite`, `Draw.rect_rotated`, `Draw.rotated_rect`,
+`Draw.rect_pro`, `Draw.image_rotated`, `Draw.rotated_image`,
+`Draw.sprite_rotated`, `Draw.image_ex`, `Draw.texture_pro`, `draw_circle`,
+`fill_rect`, `load_image`, and a `Circle` or `Sprite` that is constructed or
+spawned are errors that name the statement or declaration to write (see
+[Text](#text) and [Images](#images) for the rest). So are passing a sixth
+positional argument for the angle instead of `angle:`, putting a named option
+before a positional argument, writing options such as `rotation:`, `rot:`,
+`degrees:`, `deg:`, `pivot:`, `origin:`, `center:`, `anchor:` or `flip_x:`,
+giving `angle:` on `Draw.circle`, `Draw.line`, `Draw.triangle` or `Draw.text`,
+and giving a color first, which says the color goes last:
 
 ```
 error: `Draw.circle` takes its color last
@@ -1342,7 +1388,9 @@ each product one 32-bit operation: at a scale of 1 that is
 it.** A pixel is covered or it is not; no edge is smoothed.
 
 - **Rectangle.** A center `(px, py)` is inside when `x <= px < x + width`
-  and `y <= py < y + height`.
+  and `y <= py < y + height`. When `angle:` is given, `(px, py)` is first
+  rotated back around the rectangle's center by `angle`, and the rotated
+  center is tested against the upright rectangle.
 - **Circle.** Inside when the center is nearer to `x`, `y` than `radius`.
 - **Triangle.** Inside when the center is on the inner side of all three
   edges. A center exactly on an edge is inside when that edge is a left
@@ -1369,14 +1417,39 @@ on its own, on the numbers as the draw keeps them. `(px, py)` is the
 center.
 
 - **Nothing.** A draw covers no pixel when one of its numbers is a NaN;
-  when a rectangle's `width` or `height`, a circle's `radius`, a line's
-  `width`, a text's `size` or an image's `scale` is not greater than zero;
-  when a triangle's `w`, below, is zero; when a text is empty; and when an
-  image is empty. Which pixels the characters of a text cover is in
-  [Text](#text), and which pixels an image covers is in [Images](#images).
-  The tests that follow are for the others.
+  when a rotated `Draw.rect` or `Draw.image` has an `angle` that is `NaN`,
+  `Infinity` or `-Infinity`; when a rectangle's `width` or `height`, a
+  circle's `radius`, a line's `width`, a text's `size` or an image's `scale`
+  is not greater than zero; when a triangle's `w`, below, is zero; when a
+  text is empty; and when an image is empty. Which pixels the characters of
+  a text cover is in [Text](#text), and which pixels an image covers is in
+  [Images](#images). The tests that follow are for the others.
 - **Rectangle:** `x <= px`, `px < x + width`, `y <= py` and
   `py < y + height`.
+- **Rotated rectangle:**
+  - **Zero-angle identity:** when `angle` is zero (`+0.0` or `-0.0`) or
+    subnormal (its 32-bit exponent bits are zero, `(bits & 0x7f800000) == 0`,
+    matching [`docs/trig.md`](trig.md)), `(qx, qy) = (px, py)` with no pivot
+    arithmetic, so `angle: 0`, `angle: -0.0` and subnormal angles cover the
+    exact same pixels as the upright rectangle at every position and scale.
+  - **Non-zero finite `angle`:** compute pivot `cx = x + width * 0.5`,
+    `cy = y + height * 0.5`, compute `(s, c) = sincos_f32(angle)` by
+    Midnight's exact 32-bit algorithm ([`docs/trig.md`](trig.md)), and
+    inverse-rotate `(px, py)` around `(cx, cy)`:
+
+    ```
+    dx = px - cx
+    dy = py - cy
+    rx = (dx * c) + (dy * s)
+    ry = (dy * c) - (dx * s)
+    qx = cx + rx
+    qy = cy + ry
+    ```
+
+    Every `+`, `-` and `*` is one 32-bit IEEE 754 operation, rounded to
+    nearest on its own, never fused and never reassociated. Then test
+    `(qx, qy)` by the upright rectangle rule: `x <= qx`, `qx < x + width`,
+    `y <= qy` and `qy < y + height`.
 - **Circle:** with `dx = px - x` and `dy = py - y`:
   `dx * dx + dy * dy < radius * radius`.
 - **Triangle:** `w = (x2 - x1) * (y3 - y1) - (y2 - y1) * (x3 - x1)`. When
@@ -1457,11 +1530,12 @@ error: a draw can't stand in a loop inside a GPU block
 - The arguments are computed by the rules of the block: 32-bit, and under
   the strict rules in a strict GPU system. `Color` and `Image` are plain,
   and may be built or read from a component, a constant or a resource
-  field; a block may index a sheet or take its `first` or `last`, mirror
-  an image, compare two, and assign an `Image` to a field of its own
-  components. Indexing a sheet is an operation that can fail unless the
-  compiler can bound the index within `-frames` to `frames - 1` (see
-  [Images](#images) and
+  field; a block may index a sheet or take its `first` or `last`, mirror or
+  quarter-turn an image, compare two, assign an `Image` to a field of its
+  own components, and draw `Draw.rect` and `Draw.image` with `angle:` in
+  both plain and strict GPU systems. Indexing a sheet is an operation that
+  can fail unless the compiler can bound the index within `-frames` to
+  `frames - 1` (see [Images](#images) and
   [Runtime errors in a GPU system](#runtime-errors-in-a-gpu-system)).
 - The draws of a GPU block take the place in the frame that the draws of
   an ordinary `each` would: entity after entity in visiting order, the
@@ -1720,8 +1794,8 @@ then the next row down. A sheet is used by its name, and only so:
 
 **Constants of images.** A constant's value may be an image constant,
 `SHEET[i]` with any constant-expression index, `SHEET.first`, `SHEET.last`,
-a mirror of any of these, a sheet's `frames`, `columns` or `rows`, and
-`width` or `height` of any of them:
+a mirror or quarter turn of any of these, a sheet's `frames`, `columns` or
+`rows`, and `width` or `height` of any of them:
 
 ```ruby
 JUMP = WALK[8]
@@ -1768,73 +1842,107 @@ and for agents. Draw larger things with shapes or use a PNG file, and
 inspect a written picture with `midnight assets --write` before trusting it.
 
 **The type `Image`.** `Image` is a built-in plain value type. A value of it
-is a declared image, a frame of a sheet, either of them mirrored, or the
-empty image. It may be a field of a struct, component, resource or event, a
-variable, a parameter, a return value or a list element, and it may be
-read, compared, mirrored and drawn in a GPU system.
+is a declared image, a frame of a sheet, either of them mirrored or turned by
+quarter turns, or the empty image. It may be a field of a struct, component,
+resource or event, a variable, a parameter, a return value or a list element,
+and it may be read, compared, mirrored, quarter-turned and drawn in a GPU
+system and in split loops on several cores.
 
 `Image()` is the **empty image**: 0 by 0, no texels, draws nothing, and the
 default to write for a field with no picture (`picture: Image = Image()`).
 
 | Member | Type | Meaning |
 | ------ | ---- | ------- |
-| `image.width` | `Int` | Its width in texels: the cell's width for a frame, 0 for `Image()`. |
-| `image.height` | `Int` | Its height in texels. |
+| `image.width` | `Int` | Its width in texels: the cell's width for a frame, 0 for `Image()`. Swapped by `.turn_cw` and `.turn_ccw`. |
+| `image.height` | `Int` | Its height in texels. Swapped by `.turn_cw` and `.turn_ccw`. |
 | `image.flip_x` | `Image` | The same picture mirrored left to right. |
 | `image.flip_y` | `Image` | The same picture mirrored top to bottom. |
+| `image.turn_cw` | `Image` | The picture turned 90 degrees clockwise. |
+| `image.turn_ccw` | `Image` | The picture turned 90 degrees counter-clockwise (270 degrees clockwise). |
+| `image.turn_180` | `Image` | The picture turned 180 degrees (equal to `image.flip_x.flip_y`). |
 
-- A mirror changes neither size; mirroring twice the same way returns the
-  picture; mirroring `Image()` gives `Image()`.
+- Each mirror and quarter turn acts on the image's current oriented picture.
+  `.turn_cw` and `.turn_ccw` swap `.width` and `.height` (a 16 by 8 image
+  turned 90 degrees is 8 wide and 16 high); `.flip_x`, `.flip_y` and
+  `.turn_180` leave `.width` and `.height` unchanged. On `Image()`, every
+  mirror and quarter turn returns `Image()`.
+- Mirrors and 90-degree turns do not commute:
+  `img.flip_x.turn_cw == img.turn_cw.flip_y`, while
+  `img.flip_x.turn_cw != img.turn_cw.flip_x`. Every chain of mirrors and
+  quarter turns reduces to one of the eight grid orientations (the dihedral
+  group D4): `.turn_cw.turn_ccw` and `.turn_ccw.turn_cw` return the original
+  image, `.turn_cw.turn_cw == .turn_180 == .flip_x.flip_y`,
+  `.turn_cw.turn_cw.turn_cw == .turn_ccw`, and four 90-degree turns return
+  the original image.
 - `==` and `!=` are true when two images are the same declared image or the
-  same frame of the same sheet, mirrored the same ways, or both empty
-  (`WALK[-1] == WALK.last`). Two declarations of one file are different
-  images. An `Image` can't be the value of a `case`.
-- `to_s` prints an image as source that makes it: the declared name, `[n]`
-  for a frame from 0, then `.flip_x` and `.flip_y` in that order, or
-  `Image()` for the empty image (`"WALK[8]"`, `"MOTH[2].flip_x"`).
-- `SHEET[i].width` and `SHEET[i].height` are the cell's size whatever `i`
-  is, and are numbers the compiler knows; `i` is still evaluated and
-  checked.
+  same frame of the same sheet in the same orientation, or both empty
+  (`WALK[-1] == WALK.last`, `HERO.turn_180 == HERO.flip_x.flip_y`,
+  `HERO.flip_x.turn_cw == HERO.turn_cw.flip_y`). Two declarations of one
+  file are different images. An `Image` can't be the value of a `case`.
+- `to_s` prints an image in canonical **flips-first, then optional quarter
+  turn** form as source that makes it: the declared name, `[n]` for a frame
+  from 0, then `.flip_x` and `.flip_y` (or `.flip_x` followed by `.turn_cw`
+  or `.turn_ccw`, or `.turn_cw` or `.turn_ccw` alone), or `Image()` for the
+  empty image. The eight orientations of `HERO` print as `HERO`,
+  `HERO.flip_x`, `HERO.flip_y`, `HERO.flip_x.flip_y` (including
+  `HERO.turn_180`), `HERO.turn_cw`, `HERO.turn_ccw`, `HERO.flip_x.turn_cw`
+  and `HERO.flip_x.turn_ccw`.
+- `SHEET[i].width` and `SHEET[i].height`, and those of any mirror or quarter
+  turn of one, are numbers the compiler knows whatever `i` is; `i` is still
+  evaluated and checked.
 - In a GPU system, and in a function while one calls it, `width` and
   `height` may be read only of an image the compiler knows: a constant of
   type `Image`, `SHEET[i]`, `SHEET.first`, `SHEET.last`, `Image()`, and
-  mirrors of these. Reading them on any other expression is a compile error.
+  mirrors and quarter turns of these. Reading them on any other expression
+  is a compile error.
 
 **The statement.**
 
 ```ruby
 Draw.image(x, y, image, scale, color)
+Draw.image(x, y, image, scale, color, angle: a)
 ```
 
 | Argument | Type | Meaning |
 | -------- | ---- | ------- |
-| `x`, `y` | `Float` | The top left corner of the image, in points. |
+| `x`, `y` | `Float` | The top left corner of the upright box, in points. |
 | `image`  | `Image` | What is drawn. |
 | `scale`  | `Float` | The width and height of a texel, in points. |
 | `color`  | `Color` | Multiplies every texel. `Color(255, 255, 255)` draws the image as it is. |
+| `angle`  | `Float` | Optional named argument: clockwise rotation in radians around the box's center. |
 
-- It follows the rules of the other draws: a statement with no value,
-  positional arguments, `Int` converting to `Float`, numbers kept as 32-bit
-  `Float`s, allowed wherever a statement can stand (including GPU systems),
+- It follows the rules of the other draws: a statement with no value, five
+  positional arguments followed by optional named `angle:`, `Int` converting
+  to `Float`, numbers (including `angle`) kept as 32-bit `Float`s, allowed
+  wherever a statement can stand (including GPU systems and split loops),
   and dropped after evaluating its arguments while no window is open.
-  Arguments evaluate left to right, including any sheet index check inside
-  `image`.
-- The image covers the rectangle from `x`, `y` that is `image.width * scale`
-  points wide and `image.height * scale` high. A mirror does not move it.
-- A `scale` not greater than zero, `Image()`, or a NaN among the numbers
-  draws nothing and is not a runtime error. A `scale` written as a number
-  literal below zero is a compile error that says to mirror with `flip_x` or
-  `flip_y`; a literal `0` is not an error.
+  Arguments evaluate left to right — the five positional arguments first,
+  then `angle` — so an out-of-range sheet index inside `image` stops the
+  program before `angle` is evaluated.
+- The upright box from `(x, y)` is `image.width * scale` points wide and
+  `image.height * scale` high. A mirror does not move it; `.turn_cw` and
+  `.turn_ccw` swap `image.width` and `image.height`, and `angle:` rotates
+  that box around its center `(x + image.width * scale * 0.5, y + image.height * scale * 0.5)`.
+- A `scale` not greater than zero, `Image()`, a NaN among the numbers, or a
+  non-finite `angle` (`NaN`, `Infinity` or `-Infinity`) draws nothing and is
+  not a runtime error. `angle: 0` draws identically to the upright statement.
+  A `scale` written as a number literal below zero is a compile error that
+  says to mirror with `flip_x` or `flip_y`; a literal `0` is not an error.
 - `color` multiplies each of a texel's four bytes (see [Color](#color)): its
   `r`, `g` and `b` tint the picture and its `a` fades it.
 
-**Even texels.** On a window whose scale is `s`, a texel covers `scale * s`
-pixels of the frame, and texels are all the same size only when that is a
-whole number. A `scale` of 2 looks even at window scales of 1, 1.5 and 2
-(and matches the size of a pixel of the font in text of size 24); a `scale`
-of 4 at 1.25 as well; a `scale` of 1 at 1 and 2. Other scales follow the
-same rule and are as exact, but some rows and columns of texels are a pixel
-wider than others.
+**Even texels and rotated pixel art.** On a window whose scale is `s`, a
+texel covers `scale * s` pixels of the frame, and texels are all the same
+size only when that is a whole number. A `scale` of 2 looks even at window
+scales of 1, 1.5 and 2 (and matches the size of a pixel of the font in text
+of size 24); a `scale` of 4 at 1.25 as well; a `scale` of 1 at 1 and 2.
+Other scales follow the same rule and are as exact, but some rows and columns
+of texels are a pixel wider than others.
+
+Hard-edged rotated pixel art reads cleanly at larger scales (such as 4 or
+more pixels per texel), while at 1 pixel per texel single-texel lines break
+up and shimmer. Use `.turn_cw`, `.turn_ccw` and `.turn_180` for crisp
+90-degree pixel-art rotations.
 
 **Animation** is arithmetic. `start + (Time.tick / ticks) % count` shows
 `count` frames from `start`, each for `ticks` ticks; an entity that starts
@@ -1844,37 +1952,80 @@ on one core as any list does.
 
 **Which pixels an image covers.** This extends
 [Which pixels a shape covers](#which-pixels-a-shape-covers), with its pixel
-centers and its 32-bit steps. An image `W` texels wide and `H` high, drawn
-at `x`, `y` with scale `u`, has its texel in column `c` (0 to `W - 1`) and
-row `r` (0 to `H - 1`) over the rectangle
+centers `(px, py)` and its 32-bit steps. Let the source picture be `W` texels
+wide and `H` high, and let the image's orientation have bits `(fx, fy, sw)`,
+where `sw` is set when turned 90 degrees (`.turn_cw`, `.turn_ccw`,
+`.flip_x.turn_cw` or `.flip_x.turn_ccw`). Its oriented grid is `G = sw ? H : W`
+(`image.width`) columns wide and `R = sw ? W : H` (`image.height`) rows high.
+Drawn at `x`, `y` with scale `u`:
 
-```
-from x + c * u        to x + (c + 1) * u
-from y + r * u        to y + (r + 1) * u
-```
+- **Zero-angle identity.** When `angle:` is omitted, or when `angle` is zero
+  (`+0.0` or `-0.0`) or subnormal (`(bits & 0x7f800000) == 0`, matching
+  [`docs/trig.md`](trig.md)), `(qx, qy) = (px, py)` directly, with no pivot
+  arithmetic. A draw with `angle: 0`, `angle: -0.0` or a subnormal `angle`
+  therefore covers the exact same pixels as the upright draw at every
+  position and window scale.
+- **Non-zero finite `angle`.** Compute `bw = f32(G) * u`, `bh = f32(R) * u`,
+  pivot `cx = x + bw * 0.5`, `cy = y + bh * 0.5`, and
+  `(s, c) = sincos_f32(angle)` by Midnight's exact 32-bit algorithm
+  ([`docs/trig.md`](trig.md)), then inverse-rotate `(px, py)` around
+  `(cx, cy)`:
 
-each bound computed as the product of the whole number (`c`, `c + 1`, `r` or
-`r + 1`, converted to the nearest 32-bit `Float`) and `u`, rounded, then the
-sum, rounded. A pixel of the frame is covered when its center is in a
-texel's rectangle (`left <= px < right` and `top <= py < bottom`), and that
-texel gives it its color.
+  ```
+  dx = px - cx
+  dy = py - cy
+  rx = (dx * c) + (dy * s)
+  ry = (dy * c) - (dx * s)
+  qx = cx + rx
+  qy = cy + ry
+  ```
+
+  where every `+`, `-` and `*` is one 32-bit IEEE 754 operation, rounded to
+  nearest on its own, never fused and never reassociated.
+- **Texel test.** Display column `c` (0 to `G - 1`) and row `r` (0 to `R - 1`)
+  cover the rectangle
+
+  ```
+  from x + c * u        to x + (c + 1) * u
+  from y + r * u        to y + (r + 1) * u
+  ```
+
+  each bound computed as the product of the whole number (`c`, `c + 1`, `r`
+  or `r + 1`, converted to the nearest 32-bit `Float`) and `u`, rounded, then
+  the sum, rounded. A pixel of the frame is covered when `(qx, qy)` is in a
+  texel's rectangle (`left <= qx < right` and `top <= qy < bottom`), and that
+  texel gives it its color.
 
 - Every bound is computed from `x` and `y`: neighboring texels share their
-  bound, so there is no gap and no overlap between texels, and at most one
-  texel covers a pixel. Bounds never decrease as `c` and `r` grow; where two
-  bounds are equal, the texel between them covers nothing.
+  bound, so there is no gap and no overlap between texels — upright or
+  rotated — and at most one texel covers any pixel, keeping a rotated image
+  one draw for translucent blending. Bounds never decrease as `c` and `r`
+  grow; where two bounds are equal, the texel between them covers nothing.
 - `u` is `scale` itself; nothing is divided. The whole numbers are exact as
   32-bit `Float`s up to the 8192-texel limit.
+- When `scale` is a binary-exact number (such as 1, 2 or 0.5),
+  `Draw.image(x, y, img, scale, WHITE, angle: a)` of an opaque image covers
+  the exact same pixels as
+  `Draw.rect(x, y, img.width * scale, img.height * scale, c, angle: a)`.
 - At a window scale of 1, `Draw.image(10, 20, HERO, 1, WHITE)` of a 16 by 16
   image puts each texel on one pixel: columns 10 to 25, rows 20 to 35. At
   `scale` 2, each texel is a square of four pixels.
-- **Which texel.** Column `c` and row `r` read column `c` (or `W - 1 - c`
-  when mirrored left to right) and row `r` (or `H - 1 - r` when mirrored top
-  to bottom) of the picture. For frame `f` of a sheet with `n` frames in a
-  row, the picture is the cell whose top left texel is in column
-  `(f % n) * cell_width` and row `(f / n) * cell_height` of the file.
+- **Which texel.** For display column `c` and row `r`, the 3-bit orientation
+  `(fx, fy, sw)` maps to source column `tc` and row `tr`:
+
+  ```
+  gc = fx ? (G - 1 - c) : c
+  gr = fy ? (R - 1 - r) : r
+  tc = sw ? gr : gc
+  tr = sw ? gc : gr
+  ```
+
+  For frame `f` of a sheet with `n` frames in a row, the source picture is
+  the cell whose top left texel is in column `(f % n) * cell_width` and row
+  `(f / n) * cell_height` of the file.
 - **Nothing.** An image covers no pixel when one of its numbers is a NaN,
-  when `scale` is not greater than zero, or when the image is empty.
+  when `scale` is not greater than zero, when the image is empty, or when a
+  rotated image's `angle` is `NaN`, `Infinity` or `-Infinity`.
 
 **Reading a PNG file.** Every PNG color type and bit depth the PNG
 specification pairs is read, interlaced or not. The file's bytes are taken
@@ -1893,31 +2044,39 @@ limits builds and draws on every device.
 
 **Mistakes the compiler explains.** Putting an image, sheet or string first
 or second in `Draw.image`, leaving off `color` (four arguments), giving two
-scales (six arguments), passing a `String`, number or sheet directly as the
-image, or writing a negative literal `scale` are each an error that says
-what to write. So are `Draw.sprite`, `Draw.texture`, `Draw.picture`,
-`Draw.bitmap`, `Draw.blit` and `Draw.spr`, functions named `draw_image`,
-`draw_sprite`, `draw_texture`, `blit`, `spr`, `load_image`, `load_texture`
-and `load_sprite`, `Image.load`, `Image.open`, `Image.new`, `Sprite`,
-`Texture`, `Bitmap` and `Surface` constructed or spawned, `.flip_h`,
-`.flip_v`, `.flipped`, `.mirror`, `.flip(…)`, `.w` and `.h` on an image,
-`.frame(i)`, `.cell(i)`, `.get(i)`, `.sub(…)`, `.width`, `.height`,
-`.length`, `.size` and `.count` on a sheet, and `.next`, `.prev` and
-`.previous` on either, where the program defines nothing by that name.
+scales or a positional sixth angle (six arguments), writing named options
+such as `rotation:`, `degrees:`, `pivot:`, `origin:`, `center:`, `anchor:` or
+`flip_x:`, passing a `String`, number or sheet directly as the image, or
+writing a negative literal `scale` are each an error that says what to write.
+So are `Draw.sprite`, `Draw.texture`, `Draw.picture`, `Draw.bitmap`,
+`Draw.blit`, `Draw.spr`, `Draw.image_rotated`, `Draw.rotated_image`,
+`Draw.sprite_rotated`, `Draw.image_ex` and `Draw.texture_pro`, functions
+named `draw_image`, `draw_sprite`, `draw_texture`, `blit`, `spr`,
+`load_image`, `load_texture` and `load_sprite`, `Image.load`, `Image.open`,
+`Image.new`, `Sprite`, `Texture`, `Bitmap` and `Surface` constructed or
+spawned, `.flip_h`, `.flip_v`, `.flipped`, `.mirror`, `.flip(…)`,
+`.rotate_90`, `.rot90`, `.turn_right`, `.rotate_cw`, `.cw`, `.rotate_270`,
+`.turn_left`, `.rotate_ccw`, `.ccw`, `.rotate_180`, `.rotate(…)`, `.turn(…)`,
+`.transpose`, `.flip_diag`, `.w` and `.h` on an image, `.frame(i)`,
+`.cell(i)`, `.get(i)`, `.sub(…)`, `.turn_cw`, `.turn_ccw`, `.turn_180`,
+`.width`, `.height`, `.length`, `.size` and `.count` on a sheet, and `.next`,
+`.prev` and `.previous` on either, where the program defines nothing by that
+name.
 
 ### Draws on several cores
 
-A draw of a shape or an image gives an `each` no reason to stay on one core:
-it is one of the queued changes, events and draws of rule 5 of
-[Independent loops](#several-cores). `Image` is a plain value under rule 1;
-indexing a sheet, `first`, `last`, mirrors and `width` or `height` of an
-image all run on several cores, and `midnight loops` has no reason for an
-image or a draw (a list constant of frames keeps its `each` on one core as
-any list does). The draws of a loop that is split are collected for each
-piece and joined in visiting order when the loop ends, which is the order
-one thread makes them in. A split loop whose sheet index fails stops with
-the error of the earliest failing row. A draw weighs what an `emit` does:
-its arguments and 8 (see [What several cores cost](#what-several-cores-cost)).
+A draw of a shape or an image (upright or rotated) gives an `each` no reason
+to stay on one core: it is one of the queued changes, events and draws of
+rule 5 of [Independent loops](#several-cores). `Image` is a plain value under
+rule 1; indexing a sheet, `first`, `last`, mirrors, quarter turns and `width`
+or `height` of an image all run on several cores, and `midnight loops` has no
+reason for an image or a draw (a list constant of frames keeps its `each` on
+one core as any list does). The draws of a loop that is split are collected
+for each piece and joined in visiting order when the loop ends, which is the
+order one thread makes them in. A split loop whose sheet index fails stops
+with the error of the earliest failing row. A draw weighs what an `emit`
+does: its arguments and 8 (see
+[What several cores cost](#what-several-cores-cost)).
 
 Text is the exception that follows from what strings are: every
 expression of type `String` keeps an `each` on one core (rule 1 of
@@ -1933,9 +2092,9 @@ labels for a few entities, or from a loop over a component the CPU keeps.
 - **The list of draws** is part of what a program computes, and follows
   the rules of everything else it computes: the same on every run and for
   every number of threads, and the same on every machine wherever the
-  numbers drawn are. A number that a GPU system that is not strict
-  computed, or a `Math` function, can differ between machines as it does
-  in a program's other output.
+  numbers drawn are. A number that a non-strict GPU system computed (outside
+  its exact operations), or ordinary `Math.exp`, `Math.log` or non-square
+  `**`, can differ between machines as it does in a program's other output.
 - **Which pixels a shape covers** is defined above. A device may differ
   from it only at a pixel for which the two sides of one of the tests,
   computed as above, are equal or one 32-bit step apart, and for a shape
@@ -1946,7 +2105,10 @@ labels for a few entities, or from a loop over a component the CPU keeps.
   and for a text with a line of more than 2,796,202 characters or more
   than 1,398,101 lines. For an image the same holds of each texel's
   rectangle, with the same allowance for infinite, subnormal or overflowing
-  values.
+  values. Rotated rectangles and rotated images require no further
+  pixel-difference allowance beyond this rule: `sincos_f32(angle)` is
+  bit-exact on every device and every step of the inverse rotation is
+  rounded on its own.
 - **A color with an `a` of 255** (for an image, a covering texel whose
   multiplied color `m` has an `a` of 255) gives exactly its bytes on every
   device.
@@ -2009,8 +2171,14 @@ midnight: drive:   Draw.circle(197.0, 96.0, 4.0, Color(255, 200, 0, 255))
   two upper-case hexadecimal digits; everything else as itself. So every
   draw is one line, and a string of any length is printed whole:
   `Draw.text(8.0, 8.0, "SCORE 00040\nLIVES 3", 24.0, Color(255, 255, 255, 255))`.
-  An image is printed with its `to_s`:
-  `Draw.image(40.0, 52.5, MOTH[2].flip_x, 2.0, Color(255, 255, 255, 255))`.
+  An image is printed with its canonical `to_s` (including quarter turns):
+  `Draw.image(40.0, 52.5, ROAD.turn_cw, 2.0, Color(255, 255, 255, 255))`.
+  A `Draw.rect` or `Draw.image` written with `angle:` prints `, angle: ` and
+  its 32-bit `Float` text form after `Color(...)`, whenever `angle:` was
+  written (even `0.0`, `-0.0`, `NaN`, `Infinity` or `-Infinity`):
+  `Draw.rect(120.0, 80.0, 8.0, 3.0, Color(24, 24, 30, 140), angle: 0.5)` and
+  `Draw.image(40.0, 52.5, CAR.flip_x.turn_cw, 2.0, Color(255, 255, 255, 255), angle: -0.25)`.
+  Draws written without `angle:` print unchanged.
   A draw that covers nothing is printed like any other. `draws`
   prints the 32-bit number; `puts` of a `Float32` field holding the same
   value prints it as the 64-bit `Float` it is read as.
@@ -2378,14 +2546,15 @@ one, these are allowed:
 - reading constants, resource fields and `Time`;
 - everything under [Numbers](#numbers), and `rand` and `rand(n)`;
 - `==` and `!=` on plain values, `Entity.none`, `Image()`, indexing a sheet
-  (`SHEET[i]`, `SHEET.first`, `SHEET.last`), `.flip_x`, `.flip_y`, and
-  `.width` or `.height` of an image the compiler knows (see
-  [Images](#images));
+  (`SHEET[i]`, `SHEET.first`, `SHEET.last`), `.flip_x`, `.flip_y`,
+  `.turn_cw`, `.turn_ccw`, `.turn_180`, and `.width` or `.height` of an
+  image the compiler knows (see [Images](#images));
 - calling functions that follow the rules below;
 - one nested `each`, directly inside the block: not inside a loop or a
   branch, and with no `each` inside it;
-- draws of shapes and images, directly in the block: see
-  [Draws in a GPU system](#draws-in-a-gpu-system).
+- draws of shapes and images, directly in the block (including `Draw.rect`
+  and `Draw.image` with `angle:`, in both plain and strict GPU systems):
+  see [Draws in a GPU system](#draws-in-a-gpu-system).
 
 Everything else is a compile error that names the construct and gives the
 reason: strings and lists in any form, `to_s`, `puts` and `print`, `spawn`,
@@ -2622,9 +2791,8 @@ unless `n` divides 4,294,967,296. A `rand(n)` that fails draws no number.
   agree closely but not to the last bit. `+`, `-` and `*` on their own
   are rounded as on the CPU. Beyond that, a GPU may:
   - compute `/`, `Math.sqrt` and `1.0 / Math.sqrt(x)` to within 2 units
-    in the last place, the other `Math` functions and `**` less exactly
-    still, and `Math.sin`, `Math.cos` and `Math.tan` closely only for
-    arguments between -π and π;
+    in the last place, and `Math.exp`, `Math.log` and non-square `**` less
+    exactly still;
   - combine a multiplication and an addition or subtraction into one
     operation with a single rounding, and in a sum of products choose
     which product to combine;
@@ -2641,8 +2809,11 @@ unless `n` divides 4,294,967,296. A `rand(n)` that fails draws no number.
   of nearly equal values, such as `a * b - c` with `a * b` close to `c`,
   the two sides may differ by as much as the rounding of the values that
   were subtracted, which can be far larger than the result itself.
-- `Int` arithmetic, `rand` and `rand(n)` give the same results everywhere,
-  strict or not.
+- `Int` arithmetic, `rand`, `rand(n)`, and `Math.sin`, `Math.cos`,
+  `Math.tan` and `Math.atan2` give the same bits everywhere, strict or not:
+  the four trigonometric functions run Midnight's exact 32-bit pure-integer
+  algorithm ([`docs/trig.md`](trig.md)), within 0.53 ULP across the whole
+  finite `Float32` range, with subnormals treated as zero.
 - A GPU system that is not strict draws with the numbers it computes,
   so its draws may differ between devices as its other `Float` results
   do: in their numbers and, where a `Float` decides whether a draw is
@@ -2673,19 +2844,25 @@ the 32-bit `Float` of [Arithmetic at 32 bits](#arithmetic-at-32-bits) with
 these rules:
 
 - **Subnormals count as zero.** An operand of `+`, `-`, `*`, `/`, `%`,
-  `Math.sqrt`, a comparison or a conversion whose magnitude is below
-  2 ** -126 (about 1.18e-38) is zero with its sign. A result of `+`, `-`,
-  `*`, `/` or `Math.sqrt` is rounded to 24 bits first; if it is then below
-  2 ** -126 in magnitude, it is zero with its sign. So a product whose exact
-  value lies just below 2 ** -126 and rounds to it is 2 ** -126, and
-  `1.0e-30 * 1.0e-10` is 0.0. A value that is only copied, stored, passed or
-  returned keeps its bits, and so do `-x` and `x.abs`, which change only the
-  sign.
+  `Math.sqrt`, `Math.sin`, `Math.cos`, `Math.tan`, `Math.atan2`, a comparison
+  or a conversion whose magnitude is below 2 ** -126 (about 1.18e-38) is zero
+  with its sign. A result of `+`, `-`, `*`, `/`, `Math.sqrt`, `Math.sin`,
+  `Math.cos`, `Math.tan` or `Math.atan2` is rounded to 24 bits first; if it
+  is then below 2 ** -126 in magnitude, it is zero with its sign. So a
+  product whose exact value lies just below 2 ** -126 and rounds to it is
+  2 ** -126, and `1.0e-30 * 1.0e-10` is 0.0. A value that is only copied,
+  stored, passed or returned keeps its bits, and so do `-x` and `x.abs`,
+  which change only the sign.
 - **`+`, `-` and `*`** are each rounded to nearest, ties to even, on their
   own. They are never combined into one operation with a single rounding,
   and never rearranged: `a * b + b * c` is two products and a sum, and
   `x - x` is NaN when `x` is an infinity.
 - **`/` and `Math.sqrt`** are correctly rounded, for every operand.
+- **`Math.sin`, `Math.cos`, `Math.tan` and `Math.atan2`** run Midnight's
+  exact 32-bit pure-integer algorithm ([`docs/trig.md`](trig.md)), giving
+  the same bits on every GPU and CPU across the entire finite `Float32`
+  range (within 0.51 ULP for `sin` and `cos`, and 0.53 ULP for `tan` and
+  `atan2`), with subnormals treated as zero.
 - **`%`** is the formula of [Arithmetic at 32 bits](#arithmetic-at-32-bits),
   every step under these rules, and so is `x.round(digits)`.
 - **Comparisons** are IEEE: with a NaN, `==`, `<`, `<=`, `>` and `>=` are
@@ -2694,15 +2871,19 @@ these rules:
 - **`n.to_f`** is correctly rounded, ties to even. `to_i`, `floor`, `ceil`
   and `round` are as at 32 bits, with a subnormal operand counting as zero.
 - **`x ** 2.0`** is `x * x`. Every other `**` with a `Float` result is an
-  error, and so are `Math.sin`, `Math.cos`, `Math.tan`, `Math.atan2`,
-  `Math.exp` and `Math.log`, whose results differ between devices:
+  error, and so are `Math.exp` and `Math.log`, whose results differ between
+  devices:
 
   ```
-  error: `Math.sin` cannot be used in a strict GPU system
+  error: `Math.exp` cannot be used in a strict GPU system
   ```
 
   In a function the message says `in a function called from a strict GPU
   system` and carries the usual note naming the GPU system and the call.
+- **Images and rotated draws.** Quarter turns (`.turn_cw`, `.turn_ccw`,
+  `.turn_180`) and rotated `Draw.rect` and `Draw.image` (`angle:`) are
+  allowed in strict GPU systems and produce the same bits on every device
+  and on the CPU.
 - **NaN.** Which NaN a result is cannot be seen, as everywhere.
 
 A function called from a strict GPU system and from one that is not means
@@ -2726,18 +2907,18 @@ the machine. Use it for a GPU system when:
 
 Leave it off when the results only need to agree closely: motion, particles
 and other effects whose small differences nobody sees, and statistics read
-with a tolerance. Leave it off when the system needs `Math.sin`, `Math.cos`,
-`Math.tan`, `Math.atan2`, `Math.exp`, `Math.log` or a `**` other than a
-square, which strict code cannot use.
+with a tolerance. Leave it off when the system needs `Math.exp`, `Math.log`
+or a `**` other than a square, which strict code cannot use.
 
 Things to know when writing one:
 
 - The guarantee covers what strict code computes from the same inputs. A
   value a non-strict GPU system wrote, or one an ordinary system computed
-  with a `Math` function, can differ between machines, and a strict system
-  that reads it carries the difference on. Make every GPU system strict that
-  writes the state which must agree, and keep ordinary code that writes it
-  to `+`, `-`, `*`, `/`, `Math.sqrt` and comparisons.
+  with `Math.exp`, `Math.log` or non-square `**`, can differ between
+  machines, and a strict system that reads it carries the difference on.
+  Make every GPU system strict that writes the state which must agree, and
+  keep ordinary code that writes it to `+`, `-`, `*`, `/`, `Math.sqrt`,
+  `Math.sin`, `Math.cos`, `Math.tan`, `Math.atan2` and comparisons.
 - Ordinary code computes at 64 bits and keeps subnormals; the strict
   system's results are 32-bit values with subnormals flushed. A strict
   system and ordinary code that compute the same formula do not give the
@@ -3213,7 +3394,7 @@ Every value has `to_s`:
 | `Bool`        | `true`, `false`                                         |
 | `String`      | The string itself.                                      |
 | `Entity`      | `Entity(3v1)`: index and generation. `Entity(none)`.    |
-| `Image`       | Source that makes it: `HERO`, `WALK[8]`, `WALK[23].flip_x.flip_y`, `Image()`. |
+| `Image`       | Source that makes it: `HERO`, `WALK[8]`, `WALK[23].flip_x.flip_y`, `ROAD.turn_cw`, `CAR.flip_x.turn_cw`, `Image()`. |
 | enum          | `Red`                                                   |
 | struct, component, event | `Vec2(x: 1.0, y: 2.0)`                       |
 | list          | `[1, 2, 3]`                                             |
@@ -3234,8 +3415,26 @@ A string inside a struct or list is shown quoted, with escapes.
 | `min(a, b)`, `max(a, b)`   | `Int` if both are `Int`, otherwise `Float`.       |
 
 `Math.sqrt`, `Math.sin`, `Math.cos`, `Math.tan`, `Math.atan2(y, x)`,
-`Math.exp` and `Math.log` take and return `Float`. `Math::PI` and `Math::E`
-are constants.
+`Math.exp` and `Math.log` take and return `Float`; angles are in radians.
+`Math::PI` and `Math::E` are constants.
+
+In ordinary code (top-level code, constants, functions, ordinary systems and
+independent loops on several cores), `Math.sin`, `Math.cos`, `Math.tan` and
+`Math.atan2` are **exact**: each returns the exact mathematical value rounded
+to the nearest 64-bit IEEE 754 `Float`, ties to even (IEEE 754-2019, at most
+0.5 ULP), across the entire finite `Float` domain, preserving subnormals.
+They produce identical bits across operating systems, C libraries, CPU
+architectures, compilers, build modes and thread counts, and are safe in
+split loops on several cores. In GPU systems (both `gpu system` and
+`strict gpu system`) and in rotated draws, the four functions run Midnight's
+exact 32-bit pure-integer algorithm (within 0.53 ULP across the whole finite
+`Float32` range, with subnormals treated as zero), giving identical bits on
+every GPU and CPU. [`docs/trig.md`](trig.md) is the exact definition of both.
+
+`Math.radians`, `Math.rad`, `Math.deg_to_rad`, `Math.to_radians`,
+`Math.degrees`, `Math.deg`, `Math.rad_to_deg`, `Math.to_degrees`, and bare
+`radians`, `deg_to_rad`, `degrees` and `rad_to_deg` (where the program
+defines none) are compile errors reminding that angles are in radians.
 
 ### Strings
 
@@ -3340,12 +3539,15 @@ match it and reads only the arrays of the components named as terms.
 **Memory per entity** is the size of its components plus 20 bytes. A
 component's size is the size of its fields, which the compiler orders to
 minimize padding (construction and `to_s` keep the declared order). `Bool`
-and enum fields take one byte. Tags take none. `Image` takes 8 bytes.
+and enum fields take one byte. Tags take none. `Image` takes 8 bytes (quarter
+turns add no space and no rendering cost).
 Strings and lists take 8 bytes in the component and keep their contents
 elsewhere. The size of a component that a GPU block writes is rounded up to
 a multiple of 4 bytes, wherever the program runs: a GPU stores whole 32-bit
 words, and two entities must not share one. A component that GPU blocks only
-read keeps its size.
+read keeps its size. Ordinary 64-bit trigonometry (`runtime/midnight_trig.c`)
+is compiled and linked into a program only when ordinary code calls
+`Math.sin`, `Math.cos`, `Math.tan` or `Math.atan2`.
 
 | Operation                                   | Cost                                    |
 | ------------------------------------------- | --------------------------------------- |
@@ -3490,6 +3692,9 @@ What follows from this:
   one table and the block does not write that component. When it matches
   several tables and the component's size is not a multiple of 4 bytes, the
   copy is put together in CPU memory instead.
+- **GPU trigonometry needs no extra storage-buffer binding.** `Math.sin`,
+  `Math.cos`, `Math.tan` and `Math.atan2` run as pure 32-bit integer
+  arithmetic with no lookup tables and no branch divergence.
 
 ### What several cores cost
 
@@ -3508,13 +3713,16 @@ operations:
   variable, `has?`, `alive?`, the simple methods of numbers (`abs`,
   `min`, `max`, `clamp`, `floor`, `ceil`, `round`, `to_i`, `nan?`),
   indexing a sheet (besides its index), a sheet's `first` or `last`, a
-  mirror (`.flip_x`, `.flip_y`), and `width` or `height` of an image value;
+  mirror (`.flip_x`, `.flip_y`) or quarter turn (`.turn_cw`, `.turn_ccw`,
+  `.turn_180`), and `width` or `height` of an image value;
 - nothing for reading a variable, a constant, a resource field, a field
   of `Time`, or `width` or `height` of an image the compiler knows, and
   nothing for assigning a whole variable;
 - 4 for `e[C]` and `World.count`;
-- 8 for `/`, `%`, `**` and a `Math` function, and for `despawn`, `add`,
-  `remove`, `emit` and a draw (shapes and images alike);
+- 8 for `/`, `%`, `**` and a `Math` function (including `Math.sin`,
+  `Math.cos`, `Math.tan` and `Math.atan2` in both ordinary and GPU code),
+  and for `despawn`, `add`, `remove`, `emit` and a draw (upright or rotated
+  shapes and images alike);
 - for a branch, its condition and the heaviest of its arms;
 - for a loop that is not a query, 8 times its body;
 - for a call, the weight of the function, and 64 for one that recurses;
@@ -3588,9 +3796,9 @@ What follows from this:
 
 ### What a draw costs
 
-- A draw of a shape or an image in ordinary code appends 32 bytes to the
-  frame's list. A window that is shown sends the list to the device once,
-  when the tick ends.
+- A draw of a shape or an image in ordinary code (upright or rotated) appends
+  32 bytes to the frame's list. A window that is shown sends the list to the
+  device once, when the tick ends.
 - Each draw statement of a GPU block has a record of 32 bytes among every
   run's records, used or not: a block with three draws keeps 96 bytes for
   each entity. On a device they are written there and nothing travels.
@@ -3600,8 +3808,15 @@ What follows from this:
   rectangle that holds it, covered or not.
 - An image costs the device a test for every pixel of the image's
   rectangle, made one pixel larger, and one texel read for each pixel
-  covered. Which images a frame draws, and in what order, costs nothing:
-  every draw of a frame is in one pass whatever its image.
+  covered. Quarter turns on an image have zero extra rendering cost over
+  upright images. Which images a frame draws, and in what order, costs
+  nothing: every draw of a frame is in one pass whatever its image.
+- A rotated `Draw.rect` or `Draw.image` stays 32 bytes per record (weight 8
+  plus its arguments). The vertex shader computes `sin` and `cos` once per
+  draw and passes them flat to the fragment shader, which inverse-rotates
+  each tested pixel center. The device tests every pixel of the conservative
+  rotated bounding box, largest at 45 degrees (up to √2 times as wide and
+  high).
 - When a frame is rendered, the CPU writes 32 bytes for each character of
   a text that shows a glyph, and the device tests every pixel of each such
   character's cell, made one pixel larger, as for a small rectangle.
@@ -3658,8 +3873,19 @@ Drawn by a GPU block with one draw statement, a million 16 by 16 images
 take 2.5 ms on the RTX 5090 (its records never travel from the CPU) and
 the same as an ordinary `each` on the Radeon and `llvmpipe`; a million
 image draws in an ordinary `each` take about 2.3 ms of the CPU's time in
-a tick, whether a frame is made or not. `bench/draws.sh` measures these
-on the machine it runs on.
+a tick, whether a frame is made or not.
+
+Rotated 16 by 16 rectangles and rotated 16 by 16 opaque images (across a
+range of angles), drawn by an ordinary `each`, add to a tick:
+
+| Rotated draws (16 by 16) | RTX 5090 | Integrated Radeon | `llvmpipe`, 32 threads |
+| ------------------------ | -------- | ----------------- | ---------------------- |
+| 10,000 rectangles        | 0.14 ms  | 2.1 ms            | 6.4 ms                 |
+| 100,000 rectangles       | 0.36 ms  | 19 ms             | 51 ms                  |
+| 10,000 images            | 0.18 ms  | 6.9 ms            | 9.2 ms                 |
+| 100,000 images           | 0.63 ms  | 66 ms             | 71 ms                  |
+
+`bench/draws.sh` measures these on the machine it runs on.
 
 What follows from this:
 
@@ -3741,9 +3967,10 @@ one thread: that of the earliest failing row in visiting order. See
 [Several cores](#several-cores).
 
 Drawing itself adds no runtime error: a shape or image of no size, an empty
-image, or a draw with a NaN among its numbers draws nothing, and a draw
-while no window is open is dropped. (Indexing a sheet out of range in a
-draw's argument is still a runtime error.)
+image, a draw with a NaN among its numbers, or a rotated rectangle or image
+with a non-finite `angle` draws nothing, and a draw while no window is open
+is dropped. (Indexing a sheet out of range in a draw's argument is still a
+runtime error.)
 
 A program that runs out of memory stops with `midnight: out of memory`,
 and so does one whose frame has text that would not fit in 2^32 - 1
@@ -3832,17 +4059,19 @@ not yet in scope creates the variable.
 A `do_block` after a call is accepted only for the loop forms listed in this
 document. A draw, `Draw.rect(…)` and the other five, is a `simple`
 statement written in the form of a call, with its parentheses and every
-argument by position; it is not an expression. The `NL` after `do |…|`, and the one after the last statement of a
+positional argument by position, plus an optional trailing named `angle:`
+argument on `Draw.rect` and `Draw.image`; it is not an expression. The `NL` after `do |…|`, and the one after the last statement of a
 block, may be left out when the block goes on along the same line:
 `xs.length.times do |i| xs[i] *= 2 end`.
 
-## Not in 0.12
+## Not in 0.13
 
 These are deliberately absent from this version: optional values and `nil`,
 maps and sets, ranges and slices, string indexing, user-defined generics,
 blocks as values, modules and namespaces, libraries found by name and shared
 directories of files, exceptions, input (standard input, files, command-line
-arguments), arithmetic at 32 bits outside GPU systems, system ordering
+arguments), arithmetic at 32 bits outside GPU systems, inverse trigonometric
+functions (`Math.asin`, `Math.acos`, `Math.atan`), system ordering
 constraints, running several systems at the same time, relationships between
 entities, and calling C libraries.
 
@@ -3853,8 +4082,8 @@ user asked for; and running faster or slower than real time while a
 window is open.
 
 Drawing leaves these out: loading or making pictures while a program runs;
-rotating an image and quarter turns, stretching an image to a separate width
-and height, pivots, drawing a sub-rectangle chosen at the draw, tiling an
+stretching an image to a separate width and height, custom rotation pivots
+(`pivot:`, `origin:`), drawing a sub-rectangle chosen at the draw, tiling an
 image over an area, nine-slice scaling, and smoothing or filtering of texels;
 image color effects other than multiplication (silhouettes, flashes, palette
 swaps at the draw); sheets with margins, spacing or unequal cells, packed
@@ -3864,19 +4093,18 @@ made of written pictures, animation constructs, tile maps, controlling when
 pictures enter or leave memory, and a contact sheet or commands that show an
 image in a window; fonts other than the
 built-in one, fonts as values, and text whose characters differ in width;
-a call that measures text, alignment, wrapping, rotation, outlines and
-shadows of text; characters outside the font drawn as themselves,
+a call that measures text, alignment, wrapping, rotated `Draw.text`, outlines
+and shadows of text; characters outside the font drawn as themselves,
 combining marks, right-to-left text and shaping; outlines, rounded
 rectangles, ellipses, arcs, polygons of more than three corners, curves
 and paths; any order but the program's, such as layers, sorting by a key
-or a depth buffer; a camera, a view transform, a logical size that
-differs from the window's, and rotating a shape by an argument; smoothed
-edges; blending other than laying a color over what is under it;
-drawing into anything but the window's frame, and keeping a frame's
-pixels for the next one; reading a frame's pixels in a program, and
-commands that look at pixels; arguments of a draw given by name; three
-dimensions; code written in Midnight that runs for each pixel; and lines
-for draws in `midnight plan`.
+or a depth buffer; a camera, a view transform and a logical size that
+differs from the window's; smoothed edges; blending other than laying a color
+over what is under it; drawing into anything but the window's frame, and
+keeping a frame's pixels for the next one; reading a frame's pixels in a
+program, and commands that look at pixels; named options on draws other than
+`angle:` on `Draw.rect` and `Draw.image`; three dimensions; code written in
+Midnight that runs for each pixel; and lines for draws in `midnight plan`.
 
 Driving leaves these out: interrupting a `tick N` that is running;
 servicing a shown window while a session waits for a command; frames
@@ -3901,10 +4129,10 @@ A loop on several cores leaves these out: `Float` sums, strings and lists,
 GPU systems leave these out: structural changes, events, output, strings,
 lists, `e[C]`, `has?`, `alive?` and `World.count` inside one; collecting a
 result across entities, such as a sum or a minimum, into a resource; spatial
-structures, so a nested `each` visits every pair; `Math` functions other
-than `Math.sqrt`, and `**` other than a square, in a strict GPU system; a
-draw in a loop inside a GPU block, in its nested `each` and in a function
-a GPU system calls; `Draw.text`; and the use of more than one GPU.
+structures, so a nested `each` visits every pair; `Math.exp`, `Math.log` and
+`**` other than a square in a strict GPU system; a draw in a loop inside a
+GPU block, in its nested `each` and in a function a GPU system calls;
+`Draw.text`; and the use of more than one GPU.
 
 ## Specs
 

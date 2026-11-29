@@ -1,0 +1,333 @@
+# Top-down cars drifting around a closed race course. The track's four corners
+# and four straights are built from two compact pictures turned with .turn_cw,
+# .turn_ccw and .turn_180. Each car uses exact Math.sin, Math.cos and
+# Math.atan2 for forward thrust, lateral grip and drift slip, draws with
+# Draw.image(..., angle: heading), and leaves fading skid marks drawn with
+# Draw.rect(..., angle: travel). Arrow keys or WASD steer the red car; Escape
+# or closing the window ends the program.
+#
+#   nix run . -- run examples/drift.12am
+#
+# Run it headless, with its commands, to see its frames as text:
+#
+#   MIDNIGHT_WINDOW=headless MIDNIGHT_DRIVE=examples/drift.drive \
+#     nix run . -- run examples/drift.12am
+
+WHITE = Color(255, 255, 255)
+PI = Math::PI
+TWO_PI = Math::PI * 2.0
+
+ROAD_COLORS = [
+  Color(34, 88, 44),    # 0: grass
+  Color(58, 62, 70),    # 1: asphalt
+  Color(74, 78, 88),    # 2: worn asphalt
+  Color(224, 64, 56),   # 3: red curb
+  Color(242, 242, 246), # 4: white curb / center stripe
+  Color(216, 196, 86)   # 5: inner line
+]
+
+# Top straight road tile (curb on top, dashed center stripe, inner curb on bottom).
+# Original pixel art for this repository, under the repository's license.
+ROAD_STRAIGHT = Image(16, 16, ROAD_COLORS, [
+  "0000000000000000",
+  "3333444433334444",
+  "1111111111111111",
+  "1121111111211111",
+  "1111111111111111",
+  "1111111111111111",
+  "1111111111111111",
+  "1114444441111111",
+  "1114444441111111",
+  "1111111111111111",
+  "1111111111111111",
+  "1111121111111211",
+  "1111111111111111",
+  "1111111111111111",
+  "5555555555555555",
+  "0000000000000000"
+])
+
+# Top-left rounded corner tile, turned with .turn_cw, .turn_180 and .turn_ccw
+# for the other three corners of the circuit.
+# Original pixel art for this repository, under the repository's license.
+ROAD_CORNER = Image(16, 16, ROAD_COLORS, [
+  "0000000000000000",
+  "0000000333344443",
+  "0000033111111111",
+  "0004411111111111",
+  "0041111121111111",
+  "0311111111111111",
+  "0311111111111111",
+  "0311111144411111",
+  "0411111441111111",
+  "0411111411111111",
+  "0411111111111111",
+  "0311121111111111",
+  "0311111111111111",
+  "0311111111111155",
+  "0311111111111550",
+  "0411111111111500"
+])
+
+# Start/finish checkered bar across the top straight.
+# Original pixel art for this repository, under the repository's license.
+FINISH = Image(4, 12, [Color(244, 244, 248), Color(32, 34, 40)], [
+  "0011",
+  "0011",
+  "1100",
+  "1100",
+  "0011",
+  "0011",
+  "1100",
+  "1100",
+  "0011",
+  "0011",
+  "1100",
+  "1100"
+])
+
+CAR_COLORS = [
+  Color(24, 26, 32),    # 0: tires
+  Color(235, 235, 240), # 1: main body (tinted per car)
+  Color(185, 185, 195), # 2: shaded body
+  Color(64, 96, 124),   # 3: windshield
+  Color(255, 244, 176), # 4: headlights
+  Color(210, 48, 48)    # 5: tail lights
+]
+
+# Top-down race car facing right (angle = 0).
+# Original pixel art for this repository, under the repository's license.
+CAR = Image(13, 7, CAR_COLORS, [
+  "..000...000..",
+  "5211111111144",
+  "5212233311114",
+  "2212233311111",
+  "5212233311114",
+  "5211111111144",
+  "..000...000.."
+])
+
+component Car
+  x: Float
+  y: Float
+  vx: Float
+  vy: Float
+  heading: Float
+  waypoint: Int
+  ai: Bool
+  tint: Color
+end
+
+component Skid
+  x: Float
+  y: Float
+  angle: Float
+  life: Int
+end
+
+resource Race
+  skids_total: Int = 0
+end
+
+# Eight waypoints around the clockwise oval circuit.
+def wp_x(i: Int) -> Float
+  case i % 8
+  when 0
+    220.0
+  when 1
+    272.0
+  when 2
+    272.0
+  when 3
+    220.0
+  when 4
+    100.0
+  when 5
+    48.0
+  when 6
+    48.0
+  else
+    100.0
+  end
+end
+
+def wp_y(i: Int) -> Float
+  case i % 8
+  when 0
+    52.0
+  when 1
+    64.0
+  when 2
+    136.0
+  when 3
+    148.0
+  when 4
+    148.0
+  when 5
+    136.0
+  when 6
+    64.0
+  else
+    52.0
+  end
+end
+
+# Wraps an angle difference into [-PI, PI].
+def wrap_angle(a: Float) -> Float
+  r = a
+  while r > PI
+    r -= TWO_PI
+  end
+  while r < -PI
+    r += TWO_PI
+  end
+  r
+end
+
+system drive_cars
+  World.stop if Keyboard.pressed?(Key::Escape)
+
+  each Car do |car|
+    throttle = 0.0
+    steer = 0.0
+
+    if car.ai
+      tx = wp_x(car.waypoint)
+      ty = wp_y(car.waypoint)
+      dx = tx - car.x
+      dy = ty - car.y
+      if dx * dx + dy * dy < 576.0
+        car.waypoint = (car.waypoint + 1) % 8
+        tx = wp_x(car.waypoint)
+        ty = wp_y(car.waypoint)
+        dx = tx - car.x
+        dy = ty - car.y
+      end
+      desired = Math.atan2(dy, dx)
+      diff = wrap_angle(desired - car.heading)
+      steer = (diff * 2.2).clamp(-1.0, 1.0)
+      throttle = diff.abs > 0.6 ? 0.82 : 1.0
+    else
+      throttle += 1.0 if Keyboard.down?(Key::ArrowUp) || Keyboard.down?(Key::W)
+      throttle -= 0.6 if Keyboard.down?(Key::ArrowDown) || Keyboard.down?(Key::S)
+      steer -= 1.0 if Keyboard.down?(Key::ArrowLeft) || Keyboard.down?(Key::A)
+      steer += 1.0 if Keyboard.down?(Key::ArrowRight) || Keyboard.down?(Key::D)
+    end
+
+    fx = Math.cos(car.heading)
+    fy = Math.sin(car.heading)
+    rx = -fy
+    ry = fx
+
+    # Forward speed and lateral slip before applying input.
+    vf = car.vx * fx + car.vy * fy
+    vs = car.vx * rx + car.vy * ry
+
+    # Turn rate scales with speed so cars pivot cleanly while moving.
+    turn_scale = (vf.abs / 1.4).clamp(0.0, 1.0)
+    turn_dir = vf >= -0.05 ? 1.0 : -1.0
+    car.heading = wrap_angle(car.heading + steer * 0.085 * turn_scale * turn_dir)
+
+    # Recompute axes after turning so lateral velocity creates real drift slip.
+    fx = Math.cos(car.heading)
+    fy = Math.sin(car.heading)
+    rx = -fy
+    ry = fx
+    vf = car.vx * fx + car.vy * fy
+    vs = car.vx * rx + car.vy * ry
+
+    # Grass drag when cutting across the infield.
+    on_grass = car.x > 68.0 && car.x < 252.0 && car.y > 70.0 && car.y < 130.0
+    drag = on_grass ? 0.91 : 0.968
+    vf = (vf + throttle * 0.16) * drag
+    vs = vs * 0.88
+
+    car.vx = fx * vf + rx * vs
+    car.vy = fy * vf + ry * vs
+    car.x += car.vx
+    car.y += car.vy
+
+    # Keep cars within the outer grass barrier.
+    if car.x < 36.0
+      car.x = 36.0
+      car.vx = car.vx.abs * 0.4
+    elsif car.x > 284.0
+      car.x = 284.0
+      car.vx = -car.vx.abs * 0.4
+    end
+    if car.y < 40.0
+      car.y = 40.0
+      car.vy = car.vy.abs * 0.4
+    elsif car.y > 160.0
+      car.y = 160.0
+      car.vy = -car.vy.abs * 0.4
+    end
+
+    # Leave paired rear-tire skid marks whenever lateral slip is high.
+    if vs.abs > 0.35 && (car.vx * car.vx + car.vy * car.vy) > 0.6
+      travel = Math.atan2(car.vy, car.vx)
+      rear_x = car.x - fx * 8.0
+      rear_y = car.y - fy * 8.0
+      spawn Skid(rear_x + rx * 4.5, rear_y + ry * 4.5, travel, 44)
+      spawn Skid(rear_x - rx * 4.5, rear_y - ry * 4.5, travel, 44)
+      Race.skids_total += 2
+    end
+  end
+end
+
+system fade_skids
+  each Entity, Skid do |e, mark|
+    mark.life -= 1
+    e.despawn if mark.life <= 0
+  end
+end
+
+system show
+  # Outer circuit built from two tiles and quarter turns.
+  Draw.image(32, 36, ROAD_CORNER, 2, WHITE)
+  Draw.image(256, 36, ROAD_CORNER.turn_cw, 2, WHITE)
+  Draw.image(256, 132, ROAD_CORNER.turn_180, 2, WHITE)
+  Draw.image(32, 132, ROAD_CORNER.turn_ccw, 2, WHITE)
+
+  6.times do |i|
+    tx = 64 + i * 32
+    Draw.image(tx, 36, ROAD_STRAIGHT, 2, WHITE)
+    Draw.image(tx, 132, ROAD_STRAIGHT.turn_180, 2, WHITE)
+  end
+  2.times do |i|
+    ty = 68 + i * 32
+    Draw.image(256, ty, ROAD_STRAIGHT.turn_cw, 2, WHITE)
+    Draw.image(32, ty, ROAD_STRAIGHT.turn_ccw, 2, WHITE)
+  end
+
+  # Checkered start/finish line across the top straight.
+  Draw.image(156, 40, FINISH, 2, WHITE)
+
+  # Infield markings and controls hint.
+  Draw.rect(72, 74, 176, 52, Color(28, 74, 38))
+  Draw.text(124, 82, "DRIFT", 24, Color(236, 236, 224))
+  if Time.tick <= 120
+    Draw.text(88, 110, "ARROWS / WASD STEER", 12, Color(196, 224, 196))
+  end
+
+  # Fading tire skid marks.
+  each Skid do |mark|
+    alpha = (mark.life * 4).clamp(0, 160)
+    Draw.rect(mark.x - 3.0, mark.y - 1.0, 6.0, 2.0, Color(20, 20, 24, alpha), angle: mark.angle)
+  end
+
+  # Cars drawn centered at (car.x, car.y) at scale 2.
+  each Car do |car|
+    Draw.image(car.x - CAR.width, car.y - CAR.height, CAR, 2, car.tint, angle: car.heading)
+  end
+end
+
+# Player car (coral red) and two AI drifters (cobalt blue and warm gold).
+spawn Car(142.0, 48.0, 0.0, 0.0, 0.0, 0, false, Color(235, 76, 66))
+spawn Car(124.0, 56.0, 0.8, 0.0, 0.0, 0, true, Color(78, 152, 242))
+spawn Car(98.0, 48.0, 0.6, 0.0, 0.0, 0, true, Color(242, 198, 68))
+
+Window.background = Color(34, 88, 44)
+Window.open("Drift", 320, 200)
+World.run
+puts "drift: #{Time.tick} ticks, #{Race.skids_total} skid marks"

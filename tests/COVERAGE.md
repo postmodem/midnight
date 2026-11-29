@@ -20,9 +20,9 @@ The expected output of the `cores_*` programs is what each prints on one
 thread, read against its source; every run on several threads must give
 the same.
 
-Counts: 339 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
-394 in `tests/fail`, 100 in `tests/panic`, 16 in `tests/plan`, 43 in
-`tests/loops`, 13 in `tests/json`, 9 in `tests/session`, 3 in
+Counts: 348 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
+394 in `tests/fail`, 101 in `tests/panic`, 16 in `tests/plan`, 44 in
+`tests/loops`, 14 in `tests/json`, 10 in `tests/session`, 3 in
 `tests/assets`, and 176 PNGs in `tests/png`.
 
 ## A first program, The model
@@ -386,6 +386,7 @@ Counts: 339 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
 | Every program's standard output unchanged and its standard error the same in JSON | `programs_in_json` |
 | `answer` of every command, `drive_error`, `drive_unopened`, `unknown_word`, `window_opened` | `drive_errors`, `drive_answers`, `query_errors`, `only_programs_with_a_window_read_the_window_variables`, `json/drive_window` |
 | `format` 2; `ready`, `refused`, a page of `draws` with `count` and `from`, `quit` | `json/session`, `json/drive_window`, `session_programs` |
+| Optional `"turn"` on `Image` (`"cw"` or `"ccw"`, `"flip_y"` false) and optional `"angle"` on `"rect"` and `"image"` draws | `json/rotation`, `session/rotation`, `programs_in_json` |
 | `session`, `session_listed`, `session_error` | `session_commands` |
 | `threads`, `threads_split` | `splits_match_expected`, `only_programs_that_split_read_the_threads_variable` |
 | `gpu_device`, `gpu_strict`, `stats`, the `.frames` answers | `gpu_stats_match_expected`, `window_frames` (GPU mode) |
@@ -471,6 +472,9 @@ reference renderer, `tests/render/mod.rs`, at four scales.
 | `draws` in pages of 100: the first, a middle, the last, past the end and past `INT64_MAX`, numbered among the draws listed where a GPU block's runs leave draws of nothing | `draws_from`, `draws_pages` (`draws_match_expected`, `gpu_programs`) |
 | A frame of more than 100 draws listed whole in pages and rendered | `window_drawn`, `window_shown` (`flock`, `draw_many`) |
 | With `MIDNIGHT_GPU=off`, `draws` works and `capture` captures nothing | `draws_match_expected`, `drive_errors` |
+| Optional trailing `angle:` on `Draw.rect` and `Draw.image`: radians clockwise around center, `Int` angle, edge angles (`0.0`, `-0.0`, subnormal, `NaN`, `±Infinity`, negative, huge), rotated draw before `Window.open`, left-to-right argument order, ordinary code, functions, split loops, plain and strict GPU systems | `draw_angle` (`.draws`, `.split`), `panic/draw_image_angle_order`, `loops/rotation_cores`, `json/rotation`, `session/rotation`, `examples/drift` |
+| Named-option and `angle:` form errors, duplicate `angle:`, unknown options (`rotation:`, `degrees:`, `pivot:`, `flip_x:`, etc.), 6 positional arguments on `Draw.rect`/`Draw.image`, `angle:` on `Draw.circle`/`Draw.line`/`Draw.triangle`/`Draw.text`, toolkit rotated draw and radian/degree hints | `fail/draw_angle_form`, `fail/draw_no_angle`, `fail/draw_image_form`, `fail/rotation_toolkit_hints` |
+| Rotated pixels and all four `(MN_TEXT, MN_IMAGES)` bind-group permutations on devices and reference renderer | `rotate_rect_only`, `rotate_rect_text`, `rotate_image_only`, `rotate_all`, `examples/drift` in `window_drawn` (four scales) and `window_shown`; `tests/render/mod.rs` unit tests (`u32_sincosf_matches_spec_and_cancellation_vectors`, `turns_and_angles_are_read`, `all_eight_d4_orientations_on_non_square_image`, `zero_angle_short_circuit_at_scale_one_point_five`, `rotated_rect_and_opaque_image_cover_same_pixels_at_binary_scales`, `non_finite_angles_cover_nothing`, `huge_and_negative_angles`) |
 
 ### Text
 
@@ -501,20 +505,21 @@ reference renderer, `tests/render/mod.rs`, at four scales.
 | Built-in names `Image` and `Sheet` cannot be declared | `fail/image_builtin_names` |
 | `Image(path)`, `Sheet(path, w, h)` and written `Image(w, h, colors, rows)` declarations; top-level constants only, valid constant expressions (`SHEET[i]`, `.first`, `.last`, `.flip_x`, `.flip_y`, `Image()`) | `image_values`, `image_written`, `image_members`, `fail/image_decls`, `fail/image_decls_place` |
 | `Image` as a value: variables, fields of structs/components/resources/events, lists, parameters, return values, `==`/`!=`, `to_s`, `Image()`, default all-zero value | `image_values`, `image_empty_only`, `image_no_window` |
-| `Image` members (`width`, `height`, `flip_x`, `flip_y`) and `Sheet` members (`frames`, `columns`, `rows`, `first`, `last`, `[i]`, negative indexes); `Sheet` is a name, not a value | `image_members`, `fail/sheet_members`, `fail/sheet_usage` |
+| `Image` members (`width`, `height`, `flip_x`, `flip_y`, `turn_cw`, `turn_ccw`, `turn_180`) and `Sheet` members (`frames`, `columns`, `rows`, `first`, `last`, `[i]`, negative indexes); `Sheet` is a name, not a value | `image_members`, `image_turn`, `fail/sheet_members`, `fail/sheet_usage`, `fail/image_turn_aliases` |
+| Quarter turns on `Image` (`.turn_cw`, `.turn_ccw`, `.turn_180`): all 8 D4 orientations, non-commutativity with flips, `.width`/`.height` swap on non-square images (runtime, constants, sheet frames, GPU), canonical `to_s`/`draws`/`query`/`resource` in text and JSON, aliases and sheet turn errors | `image_turn` (`.draws`, `.queries`), `fail/image_turn_aliases`, `json/rotation`, `session/rotation`, `examples/drift` |
 | `Draw.image(x, y, image, scale, color)`: `Int` and `Float` arguments, top-left placement, scale, tint, translucent images, mirrors, sheet frames, `Image()`, scale <= 0, `NaN`, draw before `Window.open`, argument order | `image_draw`, `image_order`, `image_written` |
-| `Draw.image` form errors, type errors, toolkit hints (`Draw.sprite`, `load_image`, `Sprite`, `Texture`, `flip_h`, `length`, `next`, etc.), and drawing without opening a window | `fail/draw_image_form`, `fail/draw_image_types`, `fail/draw_not_shapes`, `fail/image_toolkit_names`, `fail/image_toolkit_members`, `fail/draw_image_no_window` |
+| `Draw.image` form errors, type errors, toolkit hints (`Draw.sprite`, `load_image`, `Sprite`, `Texture`, `flip_h`, `length`, `next`, etc.), and drawing without opening a window | `fail/draw_image_form`, `fail/draw_angle_form`, `fail/draw_image_types`, `fail/draw_not_shapes`, `fail/image_toolkit_names`, `fail/image_toolkit_members`, `fail/draw_image_no_window` |
 | Written pictures: row count, row width, palette length (1..16), `.` transparent, hex digits `0`–`9` / `a`–`f` / `A`–`F`, out-of-range digit, non-literal / escaped rows | `image_written`, `fail/image_written` |
 | PNG reader (`src/png.rs`, `src/inflate.rs`, `docs/png.md`): all 162 valid PngSuite files match `tests/png/expected.txt` (size and texel CRC-32), all 14 corrupt files match their error, truncation at every byte length and 100,000 fixed-seed fuzz inputs never panic; unsupported/non-PNG formats | `png_suite_is_read`, `src/png.rs` unit tests, `fail/image_formats` |
 | Limits: image dimensions (1..8192), cell division and bounds, 33,554,432 texels (128 MiB) on `llvmpipe` and hardware, 4,096 declarations; device storage-buffer limit message | `fail/image_limits`, `fail/sheet_cells`, `the_limit_of_texels`, `the_limit_of_image_declarations`, `lines_no_program_writes_on_demand` |
 | `Draw.image` in a GPU block: bounded sheet indexes, unbounded sheet indexes (wait), mirrors, `Image` fields, `==` on `Image`, no `image.width`/`height` in GPU blocks | `image_gpu`, `image_gpu_unbounded`, `fail/image_gpu_width`, `gpu_programs` |
-| `Draw.image` on several cores: independent `each` with `Draw.image` splits cleanly; `midnight loops` gives no reason for an image | `image_cores` (`thread_programs`, `splits_match_expected`), `loops/image_cores`, `loops/image_list` |
-| `draws`, `query`, `resource` and `session` with images in text and JSON | `json/run_images`, `session/images`, `programs_in_json`, `session_programs` |
+| `Draw.image` on several cores: independent `each` with `Draw.image`, quarter turns and `angle:` splits cleanly; `midnight loops` gives no reason | `image_cores`, `draw_angle` (`thread_programs`, `splits_match_expected`), `loops/image_cores`, `loops/image_list`, `loops/rotation_cores` |
+| `draws`, `query`, `resource` and `session` with images in text and JSON | `json/run_images`, `json/rotation`, `session/images`, `session/rotation`, `programs_in_json`, `session_programs` |
 | `midnight assets` (text, JSON, `--write DIR [--scale N]`): declaration order, total texels, sheet frame PNGs, scaling; `midnight_images.bin` matches reported texels; missing file error identical across commands; declaring an image without a window builds without `MIDNIGHT_WINDOW_FLAGS` | `assets_match_expected`, `assets_writes_its_images`, `images_are_the_files`, `missing_image_same_error_on_every_command`, `image_no_window_built_without_window_flags`, `json/assets` |
-| Which pixels an image covers: unit scale, fractional scale, mirrors, sheet frames, integer tint, translucent blending, clipping, extreme 8192-wide tiny scale (binary search), `Image()`, zero/negative/`NaN` scale | `tests/render/mod.rs` unit tests; `image_draw`, `image_written`, `image_extreme`, `image_gpu`, `image_empty_only`, `examples/moths` in `window_drawn` (5090, RADV, `llvmpipe`, four scales) and `window_shown` |
+| Which pixels an image covers: unit scale, fractional scale, mirrors, quarter turns, rotation, sheet frames, integer tint, translucent blending, clipping, extreme 8192-wide tiny scale (binary search), `Image()`, zero/negative/`NaN` scale | `tests/render/mod.rs` unit tests; `image_draw`, `image_written`, `image_extreme`, `image_gpu`, `image_empty_only`, `rotate_image_only`, `rotate_all`, `examples/moths`, `examples/drift` in `window_drawn` (four scales) and `window_shown` |
 | Rendering a frame with images makes the uploads the frame makes without them | `image_stats` with `image_stats_shapes` |
-| Example program with sheet animation, mirroring, PNG and written pictures | `examples/moths` |
-| Eval harness: `draws` parses `Draw.image` and grading copies declared assets | `tests/harness/draws.rs` |
+| Example programs with sheet animation, mirroring, quarter-turned tiles, angled sprites/rects, PNG and written pictures | `examples/moths`, `examples/drift` |
+| Eval harness: `draws` parses `Draw.image`, quarter turns and `angle:`, and grading copies declared assets | `tests/harness/draws.rs`, `src/bin/midnight-eval/draws.rs` unit tests |
 
 ## Keyboard and mouse
 
@@ -616,7 +621,8 @@ tests in `src/check/tests/gpu.rs`.
 | Rule | Files |
 | --- | --- |
 | `strict` goes only before `gpu system` | `fail/strict_system_not_gpu`; the unit test `strict_applies_to_gpu_systems_only` |
-| No `Math.sin`, `Math.cos`, `Math.tan`, `Math.atan2`, `Math.exp`, `Math.log` | `fail/strict_math_sin`, `fail/strict_math_cos`, `fail/strict_math_tan`, `fail/strict_math_atan2`, `fail/strict_math_exp`, `fail/strict_math_log` |
+| No `Math.exp`, `Math.log` | `fail/strict_math_exp`, `fail/strict_math_log` |
+| Exact `Math.sin`, `Math.cos`, `Math.tan`, `Math.atan2` allowed in strict and plain GPU systems | `strict_trig`, `gpu_trig_exact`; `src/emit/tests/gpu.rs` (`g32_trig_helpers_are_accurate`); `gpu_strict_trig` (`tests/device/strict_trig.c`) |
 | No `**` with a `Float` result, except a square written `x ** 2.0` or `x ** 2` | `fail/strict_pow`; the unit tests `a_strict_system_may_square_and_take_roots`, `every_inexact_function_is_an_error_in_a_strict_system` |
 | A function a strict system calls follows the same rules, even when a GPU system that is not strict calls it first; one that both call is reported on once for the rules of every GPU system | `fail/strict_function_math`; the unit tests `a_function_is_checked_for_each_kind_of_system_that_calls_it`, `an_error_in_a_function_both_kinds_of_system_call_is_reported_once` |
 
@@ -670,7 +676,7 @@ by the program itself.
 | `Int` `/` floors and `%` takes the divisor's sign, by a variable and by a constant; the smallest `Int` by -1 | `gpu_div_mod` |
 | `/` and `%` by constants made by `/`, `%` and `**`: a constant is worked out at 64 bits and fits in 32 where the block reads it; the same operators between constants in the block work at 32 bits | `gpu_constant_divisors` |
 | `Float` `%` takes the divisor's sign | `gpu_div_mod` |
-| `abs`, `clamp`, `min`, `max`, `to_f`, `round(digits)`, the `Math` functions, `**` on `Float` with either sign of base | `gpu_numbers`, `gpu_float_literals` |
+| `abs`, `clamp`, `min`, `max`, `to_f`, `round(digits)`, the `Math` functions (exact 32-bit `sin`/`cos`/`tan`/`atan2` across all 49 `atan2` specials, subnormals, quadrant boundaries, top-5 cancellation floats and shared `def`), `**` on `Float` with either sign of base | `gpu_numbers`, `gpu_float_literals`, `gpu_trig_exact` |
 | `**` on `Float`: a zero exponent, a zero base with an exponent of either sign, a negative base with a whole, a fractional and an infinite exponent, a base of 1 with an infinite and a NaN exponent, a base of -1 with an infinite exponent | `gpu_float_power` |
 | `/` and `%` by a literal power of two: the quotient rounds toward negative infinity and the remainder takes the divisor's sign, for negative values and at the ends of the range | `gpu_power_of_two_divisors` |
 | Release and debug builds give the same `Float` results for `**` and the `Math` functions, of fields and of constants, in a GPU system and in ordinary code; `x ** 2.0` is `x * x` | `float_modes_agree` |
@@ -725,6 +731,7 @@ tolerance.
 | Comparisons with NaN, -0.0, subnormals and infinities; `min`, `max` and `clamp` | `strict_compare` |
 | `to_f` of `Int`s above 2^24, ties to even; `to_i`, `floor`, `ceil`, `round` with subnormals, out of range and NaN; `%` and `round(digits)` | `strict_conversions` |
 | A function called from a strict and from an ordinary GPU system means the strict thing in the first only | `strict_both_kinds` |
+| Exact 32-bit `Math.sin`, `Math.cos`, `Math.tan`, `Math.atan2` (all 49 `atan2` specials, subnormals, quadrant boundaries, top-5 cancellation floats, shared `def`, no tolerance) | `strict_trig`, `gpu_trig_exact`; `src/emit/tests/gpu.rs` (`g32_trig_helpers_are_accurate`) |
 | `rand` and `rand(n)` in a strict system | `strict_rand` |
 
 ### Strict GPU systems on a device
@@ -737,6 +744,7 @@ tolerance.
 | With `strict-cpu`, strict blocks run on the CPU with the same results and the other GPU systems on the device; `info` names the reason | `gpu_programs`, third run of every program with a strict system; `strict_both_kinds` has both kinds |
 | A device that fails the start-up check runs strict blocks on the CPU | not covered: no device here fails it. `strict-cpu` takes the same path, and the unit tests of `src/emit/gpu/check.rs` show that each row of the check tells apart the rewrite it is there for |
 | `/` and `Math.sqrt` of strict shaders are correctly rounded on the device: `sqrt` of every bit pattern, `/` of 2^28 pairs with edges and quotients next to a midpoint | `gpu_strict_div_sqrt` |
+| Pure-`u32` `Math.sin`, `Math.cos`, `Math.tan`, `Math.atan2` of GPU shaders match CPU bits identically and stay within 0.53 ULP of 64-bit reference: all 2^32 bit patterns on hardware, stride-256 (2^24) on `llvmpipe` | `gpu_strict_trig` (`tests/device/strict_trig.c`) |
 
 ## Several cores
 
@@ -751,7 +759,7 @@ pieces do.
 | Rule | Files |
 | --- | --- |
 | Output, exit status and runtime error do not depend on the number of threads | `thread_programs`: every program of `tests/run`, `examples` and `tests/panic` for which `midnight loops` prints a `gpu` or a `cores` line (123 programs), as a release and as a debug build, with `MIDNIGHT_THREADS` set to `1`, `4`, `3,small`, `7,small,reverse`, `64,small,jitter` and `2,small,awake`. A program that stops with an error must also print the same to standard output every time |
-| A loop that can be split is split | `splits_match_expected`: the `NAME.split` files of `cores_gpu_tables`, `cores_gpu_rand`, `cores_queued`, `cores_emit`, `cores_sums`, `cores_reads`, `cores_function`, `cores_captures`, `input_cores` and `draw_cores`, against the lines `MIDNIGHT_THREADS=4,small,info` prints |
+| A loop that can be split is split | `splits_match_expected`: the `NAME.split` files of `cores_gpu_tables`, `cores_gpu_rand`, `cores_queued`, `cores_emit`, `cores_sums`, `cores_reads`, `cores_function`, `cores_captures`, `input_cores`, `draw_cores`, `text_cores`, `image_cores`, `math_trig_exact` and `draw_angle`, against the lines `MIDNIGHT_THREADS=4,small,info` prints |
 | Pieces of several rows, and pieces that cross from one table into the next | `cores_gpu_tables`, `cores_queued`, `cores_emit`, `cores_sums`, `cores_reads` and `draw_cores`, which are split with `MIDNIGHT_THREADS=4` and have rows in three or four tables of uneven size |
 | No two threads touch the same memory unordered | `tsan_programs` and `tsan_pool_stress` with `MIDNIGHT_TEST_TSAN=1`; `checks.tsan` of the flake |
 | With a device in use, the output and the `stats` counts are what they are without threads | in GPU mode, `gpu_programs`, `gpu_stats_match_plan` and `gpu_stats_match_expected` run again with `MIDNIGHT_THREADS=4,small`. `gpu_batch`, `gpu_overwrite_cpu`, `gpu_overwrite_gpu`, `gpu_queue_order`, `gpu_rare_assign`, `gpu_rows_add_remove`, `gpu_rows_despawn` and `gpu_transfers` have independent loops over components that GPU blocks name |
@@ -801,7 +809,7 @@ prints, with the programs whose `.loops` file shows it and the unit test in
 | Rule 6: `` `break` `` that leaves the `each`; one that leaves a loop inside the block is fine | `loops/does_break`; `rule_6_a_break_counts_only_when_it_leaves_the_each` |
 | Rule 6: `` `return` `` in the block, in a loop inside it, in a nested `each`; one in a called function is fine | `loops/does_return`, `loops/swarm`; `rule_6_a_return_in_the_block_counts_and_one_in_a_called_function_does_not` |
 | Rule 7: ``reads `C`, which the GPU system `name` uses, by `e[C]` `` and ``… in the nested `each` ``, in the block and in a called function; the loop's own parameter, and a nested `each` that never uses its parameter, are fine | `loops/reads_gpu`; `rule_7_a_component_of_a_gpu_block_is_reached_only_through_own_parameters` |
-| What an independent loop may read: a constant, `Time`, a resource field, a variable and a parameter of the code around it, `e[C]`, `has?`, `alive?`, `World.count`, a nested `each`, one inside another; the queries of `Keyboard` and `Mouse` | `loops/cores_reads`, `loops/cores_input` |
+| What an independent loop may read: a constant, `Time`, a resource field, a variable and a parameter of the code around it, `e[C]`, `has?`, `alive?`, `World.count`, a nested `each`, one inside another; the queries of `Keyboard` and `Mouse`; exact trig, image quarter turns and rotated draws | `loops/cores_reads`, `loops/cores_input`, `loops/rotation_cores` |
 | `next`, branches, loops, calls of functions, of methods and of functions that recurse | `loops/cores_control` |
 | The first thing in source order is the reason | `loops/called_function` (`first_wins`, `in_order`), `loops/does_puts`, `loops/uses_list` (`stored`); `the_first_thing_in_source_order_is_the_reason` |
 | A reason in a function names the function it is written in, its line, and the call in the block, through any number of calls, recursion, a method and an operator method | `loops/called_function`; `at_a_call_the_first_effect_of_the_function_is_the_reason` |
@@ -888,7 +896,7 @@ prints, with the programs whose `.loops` file shows it and the unit test in
 | `x.nan?` | `num_nan`, `ops_float_special` |
 | `v.clamp(lo, hi)` for Int and Float | `num_clamp` |
 | `min(a, b)`, `max(a, b)` | `num_min_max` |
-| `Math.sqrt`, `sin`, `cos`, `tan`, `atan2`, `exp`, `log` | `math_functions` |
+| `Math.sqrt`, `sin`, `cos`, `tan`, `atan2`, `exp`, `log` | `math_functions`, `math_trig_exact` (`.split`: exact 64-bit `sin`/`cos`/`tan`/`atan2`, all 49 `atan2` specials, subnormals, Kahan's worst double, constants, split loop), `trig64_is_exact_across_modes` (`tests/runtime/trig64.c`: release, debug, software `NO_FMA`, hardware FMA) |
 | `Math::PI`, `Math::E` | `math_constants`, `const_expressions` |
 
 ### Strings
@@ -1131,6 +1139,7 @@ the rule for where a column lives.
 | | below the negative bound | `panic/sheet_index_low` | `frame index -9 out of range for sheet WALK (8 frames)` |
 | | from a top-level constant or variable | `panic/sheet_index_const` | `frame index 8 out of range for sheet WALK (8 frames)` |
 | | argument order before draw | `panic/sheet_index_draw_order` | `frame index 8 out of range for sheet WALK (8 frames)` |
+| | argument order before `angle:` evaluation | `panic/draw_image_angle_order` | `index 99 out of range for WALK, which has 8 frames` |
 | | in a GPU block (unbounded) | `panic/sheet_index_gpu` | `frame index out of range` |
 | | in a loop on several cores (earliest row) | `panic/sheet_index_cores` | `frame index 8 out of range for sheet WALK (8 frames)` |
 | No window can be shown | each reason the suite can reach | `a_window_that_cannot_be_shown_is_an_error` (suite) | `Window.open: no window can be shown: REASON; set MIDNIGHT_WINDOW=headless to run without one` |
@@ -1338,13 +1347,15 @@ against that header.
 | `delete_at` needs a list that can be modified; `batch` is the read-only parameter of `on` | `delete_at_readonly_on_param.12am` | 10 | What can be modified; Lists |
 | `push` does not take a `do` block; `do … end` is accepted only by the loop forms (`times`, `upto`, `downto`, `each`, `each_with_index`, `loop`, a query `each`, `on`) | `do_block_not_loop.12am` | 5 | Control flow: blocks are not values |
 | a function call can't take a `do` block (blocks are not values; `do … end` is accepted only by the loop forms) | `do_block_on_function.12am` | 8 | Control flow: blocks are not values |
+| `Draw.image` and `Draw.rect` `angle:` and named-option form errors (named before positional, duplicate `angle:`, unknown option hints, wrong count with `angle:`, 6 positional args on `Draw.rect`, wrong `angle:` type) | `draw_angle_form.12am` | 9 to 25 | Drawing |
 | `Draw.circle` takes 4 arguments, but 3 were given | `draw_arguments.12am` | 8 | Drawing |
 | `Draw` is a built-in name and can't be redefined | `draw_as_value.12am` | 4 | Drawing |
 | `Draw.circle` takes its color last | `draw_color_first.12am` | 6 | Drawing |
 | a draw can't stand in a function called from a GPU system | `draw_gpu_places.12am` | 9 | Drawing; GPU systems |
-| `Draw.image` form errors (by name, color first, path string, wrong argument order or count) | `draw_image_form.12am` | 9 | Drawing: Images |
+| `Draw.image` form errors (named before positional, color first, path string, wrong argument order or count, 6 positional args with color fifth hinting `angle:`) | `draw_image_form.12am` | 10 to 23 | Drawing: Images |
 | nothing opens a window for `Draw.image` to draw in | `draw_image_no_window.12am` | 7 | Drawing: Images |
 | `Draw.image` argument type errors | `draw_image_types.12am` | 10 | Drawing: Images |
+| `angle:` rejected with tailored hints on `Draw.circle`, `Draw.line`, `Draw.triangle` and `Draw.text` | `draw_no_angle.12am` | 8 to 11 | Drawing |
 | `Draw.sprite` and other toolkit draw names (hinting at `Draw.image`) | `draw_not_shapes.12am` | 6 | Drawing; Drawing: Images |
 | unknown type `Circle` (hinting at `Draw.circle`) | `draw_shape_names.12am` | 5 | Drawing |
 | `Draw.text` takes no arguments by name | `draw_text_form.12am` | 7 | Drawing: Text |
@@ -1529,13 +1540,9 @@ against that header.
 | `spawn` takes components and tags; `Vec2` is a struct | `spawn_non_component.12am` | 9 | Entities |
 | `spawn` lists the tag `Player` twice | `spawn_tag_twice.12am` | 6 | Entities |
 | `spawn` lists the component `Position` twice | `spawn_type_twice.12am` | 9 | Entities |
-| `Math.sin` cannot be used in a function called from a strict GPU system, though a GPU system that is not strict calls the same function first; a note names the call in `exact` | `strict_function_math.12am` | 9 | Strict GPU systems |
-| `Math.atan2` cannot be used in a strict GPU system | `strict_math_atan2.12am` | 11 | Strict GPU systems |
-| `Math.cos` cannot be used in a strict GPU system | `strict_math_cos.12am` | 10 | Strict GPU systems |
+| `Math.exp` cannot be used in a function called from a strict GPU system, though a GPU system that is not strict calls the same function first; a note names the call in `exact` | `strict_function_math.12am` | 9 | Strict GPU systems |
 | `Math.exp` cannot be used in a strict GPU system | `strict_math_exp.12am` | 10 | Strict GPU systems |
 | `Math.log` cannot be used in a strict GPU system | `strict_math_log.12am` | 10 | Strict GPU systems |
-| `Math.sin` cannot be used in a strict GPU system | `strict_math_sin.12am` | 10 | Strict GPU systems |
-| `Math.tan` cannot be used in a strict GPU system | `strict_math_tan.12am` | 10 | Strict GPU systems |
 | `**` on `Float` cannot be used in a strict GPU system; a square is allowed, a cube is not | `strict_pow.12am` | 11 | Strict GPU systems |
 | `strict` applies to a `gpu system` only | `strict_system_not_gpu.12am` | 8 | Strict GPU systems |
 | the struct `Node` contains itself through the field `child` (allowed only through a list, `[Node]`) | `struct_contains_itself.12am` | 6 | Structs |
@@ -1645,8 +1652,10 @@ against that header.
 | invalid image paths (absolute, `..`, backslash, non-ASCII, empty/`.` segment, case mismatch) | `image_paths.12am` | 4 | Programs and files; Drawing: Images |
 | unknown image/sheet members from other toolkits (`flip_h`, `length`, `next`, etc.) | `image_toolkit_members.12am` | 9 | Drawing: Images |
 | unknown functions/types from other toolkits (`load_image`, `Sprite`, `Texture`, etc.) | `image_toolkit_names.12am` | 8 | Drawing: Images |
+| quarter-turn aliases on `Image` (`.rotate_90`, `.turn_right`, `.rotate`, `.transpose`, etc.) and quarter turns on a `Sheet` | `image_turn_aliases.12am` | 8 to 23 | Drawing: Images |
 | written `Image(w, h, colors, rows)` errors (size, palette, row count/width, bad digit, escapes) | `image_written.12am` | 4 | Drawing: Images |
 | invalid `require` paths (absolute, `..`, backslash, non-ASCII, empty/`.` segment) | `require_paths.12am` | 4 | Programs and files |
+| toolkit names for rotated draws (`Draw.image_rotated`, `Draw.rect_rotated`) and radian/degree helpers (`Math.radians`, `Math.degrees`, `deg_to_rad`, etc.) | `rotation_toolkit_hints.12am` | 9 to 16 | Drawing; Built-ins: Numbers |
 | `Sheet` cell size errors (zero, negative, does not divide image dimensions) | `sheet_cells.12am` | 4 | Drawing: Images |
 | unknown member on a sheet (`SHEET.width`, etc.) | `sheet_members.12am` | 7 | Drawing: Images |
 | `Sheet` used as a value, type, or non-integer index | `sheet_usage.12am` | 7 | Drawing: Images |

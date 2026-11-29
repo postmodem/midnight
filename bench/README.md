@@ -60,8 +60,10 @@ nix develop -c bash tests/window/compositor.sh bash bench/draws.sh
 times `draw_frame.12am`, which draws 0 to 1,000,000 shapes a tick in a
 window of 1920 by 1080, from a GPU system and from an ordinary one,
 `draw_text.12am`, which draws 0 to 100,000 characters of text from an
-ordinary system, and `draw_image.12am`, which draws 0 to 1,000,000
+ordinary system, `draw_image.12am`, which draws 0 to 1,000,000
 images of 16 by 16 pixels and 10,000 over a window-filling image, from a
+GPU system and from an ordinary one, and `draw_rotate.12am`, which draws
+10,000 to 1,000,000 upright and rotated 16 by 16 rectangles and images from a
 GPU system and from an ordinary one, with the window shown in the
 compositor of the window tests and headless, and prints the time per
 tick of each and their difference: what a frame of those draws adds to a

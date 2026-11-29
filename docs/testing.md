@@ -30,6 +30,14 @@ from the language reference to individual tests.
 - `examples/NAME.12am` with `NAME.out`: as `tests/run`.
 - Every program above runs with `MIDNIGHT_GPU=off`: GPU systems run their CPU
   implementation, so the suite needs no device and is exact.
+- Exact 64-bit trigonometry: `trig64_is_exact_across_modes` compiles
+  `tests/runtime/trig64.c` with `runtime/midnight_trig.c` across release,
+  debug (ASan/UBSan), software `NO_FMA` (`-march=x86-64` on x86-64,
+  `-DMN_TRIG_NO_FMA` elsewhere) and hardware FMA builds, verifying `mn_sin`,
+  `mn_cos`, `mn_tan` and `mn_atan2` against known hard-to-round vectors and
+  requiring bit-identical output across all four builds. `g32_trig_helpers_are_accurate`
+  in `src/emit/tests/gpu.rs` also verifies the C-emitted 32-bit `g32_*` trig
+  helpers on the CPU on every `cargo test`.
 
 ## Drawing, text, driving, and queries
 
@@ -139,9 +147,10 @@ from the language reference to individual tests.
 With `MIDNIGHT_TEST_GPU=software` (llvmpipe) or
 `MIDNIGHT_TEST_GPU=hardware` (the machine's GPU), the tests
 `gpu_programs`, `gpu_stats_match_plan`, `gpu_stats_match_expected`,
-`gpu_driver_finds_its_parts`, `gpu_strict_div_sqrt`, `window_frames`,
-`window_drawn`, `text_stats`, `image_stats`, `the_limit_of_texels` and
-`session_capture` also run, on release and debug builds.
+`gpu_driver_finds_its_parts`, `gpu_strict_div_sqrt`, `gpu_strict_trig`,
+`window_frames`, `window_drawn`, `text_stats`, `image_stats`,
+`the_limit_of_texels` and `session_capture` also run, on release and debug
+builds.
 Without it they do nothing. `checks.gpu` is the software mode in the build
 sandbox; `apps.gpu-test` is the hardware mode, on the device the Vulkan
 loader finds, which a `VK_DRIVER_FILES` the caller sets chooses.
@@ -189,6 +198,16 @@ loader finds, which a `VK_DRIVER_FILES` the caller sets chooses.
   of the CPU's `/` and `sqrtf` with subnormals flushed: `sqrt` of every
   bit pattern and `/` of 2^28 pairs on hardware, 2^24 of each on
   llvmpipe.
+- `gpu_strict_trig` extracts the pure-`u32` `g32_*` trig helpers emitted
+  for `sin`, `cos`, `tan` and `atan2` by `midnight emit-wgsl` and runs them
+  on the device against the CPU through `tests/device/strict_trig.c`: on
+  hardware (`MIDNIGHT_TEST_GPU=hardware`), all 2^32 `Float32` bit patterns
+  for `sin`, `cos` and `tan` plus all 49 specials, extremes, subnormals and
+  2^24 pairs for `atan2`; on `llvmpipe` (`MIDNIGHT_TEST_GPU=software`), a
+  stride-256 sweep (2^24 inputs) plus special and cancellation vectors for
+  `sin`, `cos` and `tan`, and all 49 specials plus 2^20 pairs for `atan2`.
+  It requires 0 bit differences between GPU and CPU and error at most 0.53
+  ULP against the 64-bit reference.
 - `window_frames` runs every program of `tests/run` that has a
   `NAME.frames` file headless with all its commands, `capture` included,
   in a directory of its own, and requires `NAME.out`, exactly the answers
@@ -205,9 +224,15 @@ loader finds, which a `VK_DRIVER_FILES` the caller sets chooses.
   answer: every byte equal, but for a pixel under translucent draws,
   which may differ by one for each of them. The renderer states
   "Which pixels a shape covers", "Color", "Which pixels text covers" and
-  "Which pixels an image covers" apart from the shaders, reads the glyphs
-  from `runtime/font.txt` and declared images from the PNGs `midnight
-  assets --write` writes (via `check_drawn`), and has unit tests of its own.
+  "Which pixels an image covers" apart from the shaders (including quarter
+  turns and rotated `Draw.rect` and `Draw.image`), reads the glyphs from
+  `runtime/font.txt` and declared images from the PNGs `midnight assets
+  --write` writes (via `check_drawn`), and has unit tests of its own
+  (covering all 8 D4 orientations, the scale-1.5 zero-angle identity,
+  non-finite and huge angles, and rotated rect/image equality).
+  `rotate_rect_only`, `rotate_rect_text`, `rotate_image_only` and
+  `rotate_all` cover all four `(MN_TEXT, MN_IMAGES)` bind-group
+  permutations in `window_drawn` and `window_shown`.
 - `text_stats` runs `tests/run/text_stats.12am`, which draws shapes and
   text and captures a frame each tick, on the device with
   `MIDNIGHT_GPU=stats`, in both build modes, and requires the `stats`
