@@ -1,0 +1,83 @@
+error: `Draw.image` takes no arguments by name
+  --> tests/fail/draw_image_form.12am:10:14
+   |
+10 |   Draw.image(x: 8, 8, HERO, 2, WHITE)
+   |              ^ its arguments go by position: `Draw.image(x, y, image, scale, color)`
+
+error: `Draw.image` takes no arguments by name
+  --> tests/fail/draw_image_form.12am:11:14
+   |
+11 |   Draw.image(image: HERO, 8, 8, 2, WHITE)
+   |              ^^^^^ its arguments go by position: `Draw.image(x, y, image, scale, color)`
+
+error: `Draw.image` takes its color last
+  --> tests/fail/draw_image_form.12am:12:14
+   |
+12 |   Draw.image(WHITE, 8, 8, HERO, 2)
+   |              ^^^^^ write `Draw.image(x, y, image, scale, color)`
+
+error: `Draw.image` takes its color last
+  --> tests/fail/draw_image_form.12am:13:14
+   |
+13 |   Draw.image(WHITE, HERO, 8, 2, 1)
+   |              ^^^^^ write `Draw.image(x, y, image, scale, color)`
+
+error: `Draw.image` takes its image third
+  --> tests/fail/draw_image_form.12am:14:14
+   |
+14 |   Draw.image(HERO, 8, 8, 2, WHITE)
+   |              ^^^^ write `Draw.image(x, y, image, scale, color)`
+
+error: `Draw.image` takes its image third
+  --> tests/fail/draw_image_form.12am:15:17
+   |
+15 |   Draw.image(8, WALK, 8, 2, WHITE)
+   |                 ^^^^ write `Draw.image(x, y, image, scale, color)`
+
+error: `Draw.image` takes its image third
+  --> tests/fail/draw_image_form.12am:16:14
+   |
+16 |   Draw.image("art/ok.png", 8, 8, 2, WHITE)
+   |              ^^^^^^^^^^^^ write `Draw.image(x, y, image, scale, color)`
+
+error: `Draw.image` takes its image third
+  --> tests/fail/draw_image_form.12am:17:17
+   |
+17 |   Draw.image(8, HERO, 8, 2)
+   |                 ^^^^ write `Draw.image(x, y, image, scale, color)`
+
+error: `Draw.image` takes a color last
+  --> tests/fail/draw_image_form.12am:18:3
+   |
+18 |   Draw.image(8, 8, HERO, 2)
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^ `Color(255, 255, 255)` draws the image as it is
+
+error: `Draw.image` takes one scale
+  --> tests/fail/draw_image_form.12am:19:3
+   |
+19 |   Draw.image(8, 8, HERO, 2, 3, WHITE)
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the size of a texel in points: an image 16 texels wide at a scale of 2 is 32 points wide
+
+error: `Draw.image` takes 5 arguments, but 3 were given
+  --> tests/fail/draw_image_form.12am:20:3
+   |
+20 |   Draw.image(8, 8, HERO)
+   |   ^^^^^^^^^^^^^^^^^^^^^^ `Draw.image(x, y, image, scale, color)`
+
+error: `Draw.image` takes 5 arguments, but 4 were given
+  --> tests/fail/draw_image_form.12am:21:3
+   |
+21 |   Draw.image(8, 8, HERO, WHITE)
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Draw.image(x, y, image, scale, color)`
+
+error: `Draw.image` takes 5 arguments, but 6 were given
+  --> tests/fail/draw_image_form.12am:22:3
+   |
+22 |   Draw.image(8, 8, HERO, 2, WHITE, 1)
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Draw.image(x, y, image, scale, color)`
+
+error: `Draw.image` takes 5 arguments, but 7 were given
+  --> tests/fail/draw_image_form.12am:23:3
+   |
+23 |   Draw.image(8, 8, HERO, 2, WHITE, 1, 2)
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Draw.image(x, y, image, scale, color)`

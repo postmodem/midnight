@@ -1,0 +1,42 @@
+# A GPU system that reads an `Image` from a component, indexes a sheet
+# with a bounded index (`m.step % WALK.frames`), mirrors it, stores it
+# back into the component, and draws images, followed by a second block
+# in the same tick. Because the bounded index cannot fail, both blocks
+# batch into one submission and one end-of-tick wait (no extra wait for
+# the bounded block).
+
+SQUARE = Image("art/square.png")
+WALK = Sheet("art/walk.png", 2, 2)
+WHITE = Color(255, 255, 255)
+
+component Moth
+  x: Float32
+  y: Float32
+  step: Int32
+  pic: Image
+end
+
+gpu system fly
+  each Moth do |m|
+    Draw.image(m.x, m.y, m.pic, 3, WHITE)
+    frame = WALK[m.step % WALK.frames]
+    frame = frame.flip_x if m.step % 2 == 1
+    frame = frame.flip_y if m.step % 4 == 2
+    m.pic = frame
+    m.step += 1
+    Draw.image(m.x, m.y + 16, frame, 4, Color(240, 220, 200))
+  end
+  each Moth do |m|
+    m.x += 2.0
+  end
+end
+
+spawn Moth(4, 4, 0, SQUARE)
+spawn Moth(24, 4, 3, WALK[1].flip_x)
+spawn Moth(44, 4, -2, Image())
+spawn Moth(64, 4, 7, WALK.last)
+
+Window.open("ImageGpu", 96, 48)
+World.tick
+World.tick
+puts "ticks: #{Time.tick}"

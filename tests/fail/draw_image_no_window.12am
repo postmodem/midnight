@@ -1,0 +1,10 @@
+# expect: a program that draws an image and opens no window is told to open one, at its first draw
+# at: line 7, the draw of an image
+
+HERO = Image("art/ok.png")
+
+system show
+  Draw.image(8, 8, HERO, 2, Color(255, 255, 255))
+end
+
+World.tick

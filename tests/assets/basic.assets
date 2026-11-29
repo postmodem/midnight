@@ -1,0 +1,4 @@
+tests/assets/basic.12am:3  SQUARE  image  4x4  "art/square.png"                            crc 817b70ff
+tests/assets/basic.12am:4  WALK    sheet  8x4  "art/walk.png"    8 frames of 2x2, 4 a row  crc 6953f783
+tests/assets/basic.12am:5  DOT     image  2x2  written                                     crc 4fbe2544
+3 declarations, 52 texels of 33554432

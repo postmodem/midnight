@@ -1,0 +1,54 @@
+# Members of an image (`.width`, `.height`) and a sheet (`.frames`,
+# `.columns`, `.rows`, `.first`, `.last`) in constants and in code;
+# constants naming frames and a list of frames; one file declared as an
+# image and as two sheets with different cell sizes; and `WALK[i].width`
+# evaluating `i`.
+
+SQUARE = Image("art/square.png")
+WHOLE = Image("art/walk.png")
+WALK = Sheet("art/walk.png", 2, 2)
+WIDE = Sheet("art/walk.png", 4, 2)
+
+SQ_W = SQUARE.width
+SQ_H = SQUARE.height
+WH_W = WHOLE.width
+WH_H = WHOLE.height
+WALK_F = WALK.frames
+WALK_C = WALK.columns
+WALK_R = WALK.rows
+WIDE_F = WIDE.frames
+WIDE_C = WIDE.columns
+WIDE_R = WIDE.rows
+
+JUMP = WALK[2]
+JUMP_F = JUMP.flip_x
+FIRST_F = WALK.first
+LAST_F = WALK.last.flip_y
+RUN = [WALK[0], WALK[1], WALK[2]]
+
+JUMP_W = JUMP.width
+JUMP_H = JUMP.height
+JUMPF_W = JUMP_F.width
+FIRST_W = FIRST_F.width
+LAST_H = LAST_F.height
+EMPTY_W = Image().width
+EMPTY_H = Image().height
+
+def pick(i: Int) -> Int
+  puts "pick #{i}"
+  i
+end
+
+puts "square const: #{SQ_W}x#{SQ_H} code: #{SQUARE.width}x#{SQUARE.height}"
+puts "whole const: #{WH_W}x#{WH_H} code: #{WHOLE.width}x#{WHOLE.height}"
+puts "walk const: #{WALK_F} (#{WALK_C}x#{WALK_R}) code: #{WALK.frames} (#{WALK.columns}x#{WALK.rows})"
+puts "wide const: #{WIDE_F} (#{WIDE_C}x#{WIDE_R}) code: #{WIDE.frames} (#{WIDE.columns}x#{WIDE.rows})"
+puts "jump: #{JUMP} #{JUMP_W}x#{JUMP_H} flip: #{JUMP_F} #{JUMPF_W}x#{JUMP_F.height}"
+puts "first: #{FIRST_F} #{FIRST_W} last: #{LAST_F} #{LAST_H}"
+puts "empty: #{EMPTY_W}x#{EMPTY_H} code: #{Image().width}x#{Image().height}"
+puts "run: #{RUN.length} #{RUN[0]} #{RUN[1]} #{RUN[2]}"
+puts "same file diff decls: #{WHOLE == WALK[0]} #{WALK[0] == WIDE[0]}"
+
+w1 = WALK[pick(3)].width
+h1 = WIDE[pick(-1)].height
+puts "eval dims: #{w1}x#{h1}"

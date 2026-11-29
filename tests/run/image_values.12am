@@ -1,0 +1,75 @@
+# Images as values: held in a component, a resource and a list, passed to
+# and returned by a function, compared with `==` and `!=`, formatted with
+# `to_s`, and inspected by `query` and `resource`.
+
+SQUARE = Image("art/square.png")
+SQUARE_B = Image("art/square.png")
+WALK = Sheet("art/walk.png", 2, 2)
+JUMP = WALK[3]
+
+component Sprite
+  pic: Image = Image()
+  frames: [Image] = []
+end
+
+resource Art
+  hero: Image = SQUARE
+  empty: Image = Image()
+  seq: [Image] = []
+end
+
+def mirror_both(img: Image) -> Image
+  img.flip_y.flip_x
+end
+
+def swap_pic(a: Image, b: Image, pick_first: Bool) -> Image
+  if pick_first
+    a
+  else
+    b
+  end
+end
+
+system step
+  each Sprite do |s|
+    s.pic = s.pic.flip_x
+  end
+  Art.hero = WALK[6].flip_y
+end
+
+puts "eq same: #{SQUARE == SQUARE}"
+puts "eq two decls: #{SQUARE == SQUARE_B}"
+puts "ne two decls: #{SQUARE != SQUARE_B}"
+puts "eq last: #{WALK[-1] == WALK.last}"
+puts "eq first: #{WALK[0] == WALK.first}"
+puts "ne frames: #{WALK[0] != WALK[1]}"
+puts "eq double x: #{SQUARE.flip_x.flip_x == SQUARE}"
+puts "eq double y: #{SQUARE.flip_y.flip_y == SQUARE}"
+puts "eq mirror order: #{SQUARE.flip_x.flip_y == SQUARE.flip_y.flip_x}"
+puts "ne mirror: #{SQUARE != SQUARE.flip_x}"
+puts "eq empty flip_x: #{Image().flip_x == Image()}"
+puts "eq empty flip_y: #{Image().flip_y == Image()}"
+puts "eq const frame: #{JUMP == WALK[3]}"
+
+puts "to_s square: #{SQUARE.to_s}"
+puts "to_s frame: #{WALK[0].to_s}"
+puts "to_s neg: #{WALK[-1].to_s}"
+puts "to_s const: #{JUMP.to_s}"
+puts "to_s fx: #{WALK[2].flip_x.to_s}"
+puts "to_s fy: #{WALK[2].flip_y.to_s}"
+puts "to_s both: #{mirror_both(WALK[2]).to_s}"
+puts "to_s empty: #{Image().to_s}"
+puts "to_s swapped: #{swap_pic(SQUARE, WALK[5], false).to_s}"
+
+list = [SQUARE, WALK[1].flip_x, Image(), mirror_both(WALK[7])]
+puts "list len: #{list.length}"
+list.each do |img|
+  puts "item: #{img}"
+end
+
+Art.seq = [WALK.first, WALK.last.flip_x]
+spawn Sprite(SQUARE, [WALK[0], WALK[2].flip_y])
+spawn Sprite(Image(), [])
+spawn Sprite(WALK[4].flip_x.flip_y, [SQUARE_B])
+World.tick
+puts "done"

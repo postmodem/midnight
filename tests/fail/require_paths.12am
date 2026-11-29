@@ -1,0 +1,16 @@
+# expect: every path rule for `require`: leading `/`, `\`, empty parts, `.` and `..`, disallowed character, leading and trailing space, trailing `.`, directory, and ASCII case mismatch picking first in byte order (`HELPER.12am` before `Helper.12am`)
+# at: line 4, leading `/`; line 5, `\`; lines 6 to 8, empty parts; lines 9 and 10, `.` and `..`; line 11, `é`; lines 12 and 13, leading and trailing space; line 14, trailing `.`; line 15, directory; line 16, case mismatch naming `HELPER.12am`
+
+require "/art/helper"
+require "art\\helper"
+require ""
+require "art//helper"
+require "art/"
+require "./art/helper"
+require "../helper"
+require "art/café"
+require " art/helper"
+require "art /helper"
+require "art/helper."
+require "art/dir"
+require "art/helper"

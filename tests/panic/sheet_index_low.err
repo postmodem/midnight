@@ -1,0 +1,1 @@
+tests/panic/sheet_index_low.12am:7: runtime error: index -9 out of range for WALK, which has 8 frames

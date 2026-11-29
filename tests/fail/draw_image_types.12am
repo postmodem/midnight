@@ -1,0 +1,20 @@
+# expect: with five positional arguments, `Draw.image` reports every type error in one pass: string literal, string variable, number, multi-frame sheet, one-frame sheet, negative literal scale, and other mismatched types
+# at: line 12, string literal third; line 13, string variable third; line 14, number third; line 15, multi-frame sheet `WALK` third; line 16, one-frame sheet `ONE` third; lines 17 and 18, negative integer and float literal scales; line 19, bad x, y, image, scale and color together in one pass
+
+HERO = Image("art/ok.png")
+WALK = Sheet("art/sheet.png", 4, 2)
+ONE = Sheet("art/one.png", 4, 4)
+WHITE = Color(255, 255, 255)
+Window.open("Types", 64, 48)
+
+system show
+  path = "art/ok.png"
+  Draw.image(8, 8, "art/ok.png", 2, WHITE)
+  Draw.image(8, 8, path, 2, WHITE)
+  Draw.image(8, 8, 0, 2, WHITE)
+  Draw.image(8, 8, WALK, 2, WHITE)
+  Draw.image(8, 8, ONE, 2, WHITE)
+  Draw.image(8, 8, HERO, -2, WHITE)
+  Draw.image(8, 8, HERO, -0.5, WHITE)
+  Draw.image(true, false, true, "big", 123)
+end

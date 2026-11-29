@@ -1,0 +1,77 @@
+error: a path in source is relative
+ --> tests/fail/require_paths.12am:4:9
+  |
+4 | require "/art/helper"
+  |         ^^^^^^^^^^^^^ name the file from this file's directory
+
+error: a path separates its parts with `/`
+ --> tests/fail/require_paths.12am:5:9
+  |
+5 | require "art\\helper"
+  |         ^^^^^^^^^^^^^ write `/` on every system
+
+error: a path has an empty part
+ --> tests/fail/require_paths.12am:6:9
+  |
+6 | require ""
+  |         ^^ parts are names with one "/" between them
+
+error: a path has an empty part
+ --> tests/fail/require_paths.12am:7:9
+  |
+7 | require "art//helper"
+  |         ^^^^^^^^^^^^^ parts are names with one "/" between them
+
+error: a path has an empty part
+ --> tests/fail/require_paths.12am:8:9
+  |
+8 | require "art/"
+  |         ^^^^^^ parts are names with one "/" between them
+
+error: a path can't have `.`
+ --> tests/fail/require_paths.12am:9:9
+  |
+9 | require "./art/helper"
+  |         ^^^^^^^^^^^^^^ a file names files in its own directory or below it
+
+error: a path can't have `..`
+  --> tests/fail/require_paths.12am:10:9
+   |
+10 | require "../helper"
+   |         ^^^^^^^^^^^ a file names files in its own directory or below it
+
+error: a path can't have `é`
+  --> tests/fail/require_paths.12am:11:9
+   |
+11 | require "art/café"
+   |         ^^^^^^^^^^ use letters, digits, "_", "-", "." and spaces, and rename the file to match
+
+error: a part of a path can't begin or end with a space
+  --> tests/fail/require_paths.12am:12:9
+   |
+12 | require " art/helper"
+   |         ^^^^^^^^^^^^^ use letters, digits, "_", "-", "." and spaces, and rename the file to match
+
+error: a part of a path can't begin or end with a space
+  --> tests/fail/require_paths.12am:13:9
+   |
+13 | require "art /helper"
+   |         ^^^^^^^^^^^^^ use letters, digits, "_", "-", "." and spaces, and rename the file to match
+
+error: a part of a path can't end with `.`
+  --> tests/fail/require_paths.12am:14:9
+   |
+14 | require "art/helper."
+   |         ^^^^^^^^^^^^^ use letters, digits, "_", "-", "." and spaces, and rename the file to match
+
+error: `tests/fail/art/dir.12am` is a directory
+  --> tests/fail/require_paths.12am:15:9
+   |
+15 | require "art/dir"
+   |         ^^^^^^^^^
+
+error: can't find `tests/fail/art/helper.12am`
+  --> tests/fail/require_paths.12am:16:1
+   |
+16 | require "art/helper"
+   | ^^^^^^^^^^^^^^^^^^^^ the file is named `HELPER.12am`

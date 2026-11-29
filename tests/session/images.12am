@@ -1,0 +1,26 @@
+# expect: a session program with a sheet answers `draws` and `query`
+# with image values and mirrors across ticks.
+
+WALK = Sheet("art/walk.png", 2, 2)
+WHITE = Color(255, 255, 255)
+
+component Moth
+  x: Float
+  frame: Int
+  pic: Image = Image()
+end
+
+system show
+  each Moth do |m|
+    pic = WALK[(m.frame + Time.tick) % WALK.frames]
+    pic = pic.flip_x if Time.tick % 2 == 1
+    m.pic = pic
+    Draw.image(m.x, 8, pic, 3, WHITE)
+  end
+end
+
+spawn Moth(4, 0)
+spawn Moth(20, 5)
+Window.open("SessionImages", 64, 32)
+World.run
+puts "ended at #{Time.tick}"

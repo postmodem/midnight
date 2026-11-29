@@ -1,0 +1,24 @@
+# expect: the form of `Draw.image`'s arguments, one error a statement, the first rule that applies: by name, color first, image or sheet or string first or second whatever the count, four arguments whose last is not a color, six arguments with two numeric scales, then the count
+# at: lines 10 and 11, by name (line 11 also puts image first, not reported); lines 12 and 13, color first (line 13 also puts image second); lines 14 to 17, `Image`, sheet name and `String` first or second (line 17 with four arguments); line 18, four arguments whose last is not a color; line 19, six arguments with fourth and fifth numbers; lines 20 to 23, other argument counts
+
+HERO = Image("art/ok.png")
+WALK = Sheet("art/sheet.png", 4, 2)
+WHITE = Color(255, 255, 255)
+Window.open("Form", 64, 48)
+
+system show
+  Draw.image(x: 8, 8, HERO, 2, WHITE)
+  Draw.image(image: HERO, 8, 8, 2, WHITE)
+  Draw.image(WHITE, 8, 8, HERO, 2)
+  Draw.image(WHITE, HERO, 8, 2, 1)
+  Draw.image(HERO, 8, 8, 2, WHITE)
+  Draw.image(8, WALK, 8, 2, WHITE)
+  Draw.image("art/ok.png", 8, 8, 2, WHITE)
+  Draw.image(8, HERO, 8, 2)
+  Draw.image(8, 8, HERO, 2)
+  Draw.image(8, 8, HERO, 2, 3, WHITE)
+  Draw.image(8, 8, HERO)
+  Draw.image(8, 8, HERO, WHITE)
+  Draw.image(8, 8, HERO, 2, WHITE, 1)
+  Draw.image(8, 8, HERO, 2, WHITE, 1, 2)
+end

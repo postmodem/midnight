@@ -1,0 +1,47 @@
+error: an image is declared at the top level
+ --> tests/fail/image_decls_place.12am:7:20
+  |
+7 |   picture: Image = Image("art/ok.png")
+  |                    ^^^^^^^^^^^^^^^^^^^ write `HERO = Image("art/ok.png")` outside every system and function
+
+error: an image is declared at the top level
+  --> tests/fail/image_decls_place.12am:11:12
+   |
+11 |   player = Image("art/ok.png")
+   |            ^^^^^^^^^^^^^^^^^^^ write `PLAYER = Image("art/ok.png")` outside every system and function
+
+error: a sheet is declared at the top level
+  --> tests/fail/image_decls_place.12am:12:9
+   |
+12 |   run = Sheet("art/sheet.png", 4, 2)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ write `RUN = Sheet("art/sheet.png", 4, 2)` outside every system and function
+
+error: an image is declared at the top level
+  --> tests/fail/image_decls_place.12am:13:20
+   |
+13 |   Draw.image(0, 0, Image("art/ok.png"), 1, Color(255, 255, 255))
+   |                    ^^^^^^^^^^^^^^^^^^^ write `HERO = Image("art/ok.png")` outside every system and function
+
+error: an image is declared at the top level
+  --> tests/fail/image_decls_place.12am:14:9
+   |
+14 |   xs = [Image("art/ok.png")]
+   |         ^^^^^^^^^^^^^^^^^^^ write `HERO = Image("art/ok.png")` outside every system and function
+
+error: an image is declared at the top level
+  --> tests/fail/image_decls_place.12am:18:8
+   |
+18 |   puts Image("art/ok.png")
+   |        ^^^^^^^^^^^^^^^^^^^ write `HERO = Image("art/ok.png")` outside every system and function
+
+error: an image is declared at the top level
+  --> tests/fail/image_decls_place.12am:19:8
+   |
+19 |   puts Image(1, 1, [Color(255, 255, 255)], ["0"])
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ write `HERO = Image(1, 1, [Color(255, 255, 255)], ["0"])` outside every system and function
+
+error: a sheet is declared at the top level
+  --> tests/fail/image_decls_place.12am:20:8
+   |
+20 |   puts Sheet("art/sheet.png", 4, 2)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ write `WALK = Sheet("art/sheet.png", 4, 2)` outside every system and function

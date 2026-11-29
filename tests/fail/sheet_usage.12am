@@ -1,0 +1,32 @@
+# expect: sheet indexing out of range at compile time (multi-frame and one-frame), a sheet used as a value, `Sheet` used as a type, indexing a list of images in a constant, and `case` on an `Image`
+# at: lines 9 to 12, `WALK[24]`, `WALK[-25]`, `ONE[1]` and `ONE[-2]`; line 14, `RUN[0]` in a constant; line 17, `Sheet` field; line 20, `Sheet` parameter; line 24, `[Sheet]` list type; lines 25 to 27, `WALK` alone, assigned and passed as argument; line 28, `case` on `Image`
+
+HERO = Image("art/ok.png")
+WALK = Sheet("art/sheet.png", 4, 2)
+ONE = Sheet("art/one.png", 4, 4)
+RUN = [WALK[0], WALK[1]]
+
+PAST_END = WALK[24]
+BEFORE_START = WALK[-25]
+ONE_PAST = ONE[1]
+ONE_BEFORE = ONE[-2]
+
+BAD_CONST = RUN[0]
+
+struct Bad
+  sheet: Sheet
+end
+
+def take_sheet(s: Sheet)
+end
+
+def take_image(img: Image)
+  xs: [Sheet] = []
+  WALK
+  w = WALK
+  take_image(WALK)
+  case img
+  when HERO then puts "hero"
+  else puts "other"
+  end
+end

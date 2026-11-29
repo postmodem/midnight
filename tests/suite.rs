@@ -26,9 +26,9 @@
 //!
 //! The GPU tests (`gpu_programs`, `gpu_stats_match_plan`,
 //! `gpu_stats_match_expected`, `gpu_driver_finds_its_parts`,
-//! `gpu_strict_div_sqrt`, `window_frames`, `window_drawn`, `text_stats` and
-//! `session_capture`) do nothing unless
-//! `MIDNIGHT_TEST_GPU` names where GPU systems and frames are to run:
+//! `gpu_strict_div_sqrt`, `window_frames`, `window_drawn`, `text_stats`,
+//! `image_stats`, `the_limit_of_texels` and `session_capture`) do nothing
+//! unless `MIDNIGHT_TEST_GPU` names where GPU systems and frames are to run:
 //!
 //! - `software`: on Mesa's `llvmpipe`. `MIDNIGHT_TEST_SOFTWARE_ICD` is the
 //!   path of its Vulkan driver file.
@@ -122,7 +122,7 @@
 //! Programs are found relative to the working directory, which must be the
 //! repository root.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -920,9 +920,9 @@ fn plan_and_loops_in_json() {
 const VERSION_MARK: &str = "\"version\":\"VERSION\"";
 
 /// `tests/json/NAME.12am`: its first line, `# json: COMMAND`, names the
-/// command whose JSON `NAME.json` holds exactly: `check`, `plan` or
-/// `loops`, or `run` for the standard error of a headless run with its
-/// `NAME.drive` and `MIDNIGHT_FORMAT=json`.
+/// command whose JSON `NAME.json` holds exactly: `check`, `plan`,
+/// `loops` or `assets`, or `run` for the standard error of a headless run
+/// with its `NAME.drive` and `MIDNIGHT_FORMAT=json`.
 #[test]
 fn json_programs() {
     let sources = programs("tests/json");
@@ -937,7 +937,7 @@ fn json_programs() {
             .and_then(|line| line.strip_prefix("# json: "))
             .ok_or_else(|| label("no `# json: COMMAND` line".to_string()))?;
         let actual = match command {
-            "check" | "plan" | "loops" => {
+            "check" | "plan" | "loops" | "assets" => {
                 let output = midnight()
                     .arg(command)
                     .arg(source)
@@ -1004,6 +1004,7 @@ fn format_takes_one_word_on_five_commands() {
         vec!["check", file, "--format"],
         vec!["check", file, "--format", "json", "--format", "json"],
         vec!["check", file, "--format=json"],
+        vec!["assets", file, "--format", "xml"],
         vec!["emit-c", file, "--format", "json"],
         vec!["emit-wgsl", file, "--format", "text"],
     ] {
@@ -1017,7 +1018,7 @@ fn format_takes_one_word_on_five_commands() {
     }
     let usage = text(&midnight().arg("--help").output().unwrap().stdout);
     assert!(usage.contains("--format text|json"), "{usage}");
-    for command in ["check", "plan", "loops"] {
+    for command in ["check", "plan", "loops", "assets"] {
         let output = midnight()
             .args([command, file, "--format", "text"])
             .output()
@@ -2197,6 +2198,80 @@ fn text_stats() {
     note(&format!("text_stats: on {device:?}"));
 }
 
+/// Rendering a frame with images makes the uploads the frame makes without
+/// them: `tests/run/image_stats.12am`, run on the device with its captures,
+/// gives the `stats` lines of `image_stats_shapes`, the same program with
+/// every `Draw.image` taken out.
+#[test]
+fn image_stats() {
+    let Some(device) = Device::from_env() else {
+        return;
+    };
+    let dir = scratch("image-stats");
+    let run = |source: &Path, mode: Mode| -> Result<String, String> {
+        let expected_shots = std::fs::read_to_string(source.with_extension("drive"))
+            .unwrap_or_default()
+            .lines()
+            .filter(|line| {
+                let t = line.trim_start();
+                t.starts_with("capture ") || t.starts_with("capture\t")
+            })
+            .count();
+        let exe = exe_path(&dir, source, mode);
+        build(source, &exe, mode)?;
+        let captures = dir.join(format!(
+            "{}-{mode:?}-captures",
+            source.file_stem().unwrap().to_string_lossy()
+        ));
+        std::fs::create_dir_all(&captures).unwrap();
+        let mut command = Command::new(&exe);
+        headless(&mut command, source, true);
+        command.current_dir(&captures);
+        let mut words = vec!["info", "stats"];
+        if device == Device::Software {
+            words.push("software");
+            command
+                .env("VK_DRIVER_FILES", software_driver())
+                .env_remove("VK_ADD_DRIVER_FILES");
+        }
+        command.env("MIDNIGHT_GPU", words.join(","));
+        let output = command.output().expect("run program");
+        let stderr = text(&output.stderr);
+        if output.status.code() != Some(0) {
+            return Err(format!(
+                "{}: exited with {:?}\n{stderr}",
+                source.display(),
+                output.status
+            ));
+        }
+        let shots = std::fs::read_dir(&captures).unwrap().count();
+        if shots == 0 || shots != expected_shots {
+            return Err(format!(
+                "{}: {shots} captures, expected {expected_shots}",
+                source.display()
+            ));
+        }
+        Ok(stderr
+            .lines()
+            .filter_map(|line| line.strip_prefix("midnight: gpu: tick "))
+            .map(|line| format!("{line}\n"))
+            .collect())
+    };
+    let images = Path::new("tests/run/image_stats.12am");
+    let shapes = Path::new("tests/run/image_stats_shapes.12am");
+    for mode in MODES {
+        let with = run(images, mode).unwrap();
+        let without = run(shapes, mode).unwrap();
+        assert!(!with.is_empty(), "{mode:?}: no `stats` lines");
+        assert_eq!(
+            with, without,
+            "{mode:?}: the `stats` lines with images and without"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    note(&format!("image_stats: on {device:?}"));
+}
+
 #[test]
 fn gpu_stats_match_expected() {
     let Some(device) = Device::from_env() else {
@@ -2478,11 +2553,104 @@ fn drawn_programs() -> Vec<PathBuf> {
         .collect()
 }
 
+/// Loads every image and sheet declared by `source`, reading the PNGs
+/// `midnight assets --write` writes through the suite's own PNG reader.
+/// Writes nothing when `source` declares no images.
+fn load_program_assets(
+    source: &Path,
+    work_dir: &Path,
+) -> Result<HashMap<String, render::ImageAsset>, String> {
+    let output = midnight()
+        .arg("assets")
+        .arg(source)
+        .args(["--format", "json"])
+        .output()
+        .expect("run midnight assets");
+    if output.status.code() != Some(0) {
+        return Err(format!(
+            "`midnight assets` failed on {}: {}",
+            source.display(),
+            text(&output.stderr)
+        ));
+    }
+    let lines = json_lines::parse_form(&text(&output.stdout))?;
+    let has_assets = lines.iter().any(|line| line.kind() == "asset");
+    if !has_assets {
+        return Ok(HashMap::new());
+    }
+    let _ = std::fs::remove_dir_all(work_dir);
+    let output = midnight()
+        .arg("assets")
+        .arg(source)
+        .args(["--format", "json", "--write"])
+        .arg(work_dir)
+        .output()
+        .expect("run midnight assets --write");
+    if output.status.code() != Some(0) {
+        let _ = std::fs::remove_dir_all(work_dir);
+        return Err(format!(
+            "`midnight assets --write` failed on {}: {}",
+            source.display(),
+            text(&output.stderr)
+        ));
+    }
+    let lines = json_lines::parse_form(&text(&output.stdout))?;
+    let mut assets = HashMap::new();
+    for line in &lines {
+        if line.kind() != "asset" {
+            continue;
+        }
+        let name = line.str("name")?.to_string();
+        let width = line.int("width")? as u32;
+        let height = line.int("height")? as u32;
+        let (cell_width, cell_height, columns, frames) = if line.str("type")? == "sheet" {
+            (
+                line.int("cell_width")? as u32,
+                line.int("cell_height")? as u32,
+                line.int("columns")? as u32,
+                line.int("frames")? as u32,
+            )
+        } else {
+            (width, height, 1, 1)
+        };
+        let png_path = work_dir.join(format!("{name}.png"));
+        let bytes = std::fs::read(&png_path)
+            .map_err(|error| format!("read {}: {error}", png_path.display()))?;
+        let (pw, ph, rgba) =
+            png_pixels(&bytes).map_err(|message| format!("{}: {message}", png_path.display()))?;
+        if (pw, ph) != (width, height) {
+            let _ = std::fs::remove_dir_all(work_dir);
+            return Err(format!(
+                "{}: written PNG is {pw}x{ph}, expected {width}x{height}",
+                png_path.display()
+            ));
+        }
+        assets.insert(
+            name,
+            render::ImageAsset {
+                width,
+                height,
+                cell_width,
+                cell_height,
+                columns,
+                frames,
+                rgba,
+            },
+        );
+    }
+    let _ = std::fs::remove_dir_all(work_dir);
+    Ok(assets)
+}
+
 /// Requires each capture answered in `answers` whose answer comes right
 /// after a `draws` answer to agree with the reference renderer's picture
 /// of that answer, at the size the capture gives; the file is in `dir`.
 /// Returns how many there were.
-fn check_drawn(answers: &str, dir: &Path) -> Result<usize, String> {
+fn check_drawn(
+    answers: &str,
+    dir: &Path,
+    assets: &HashMap<String, render::ImageAsset>,
+) -> Result<usize, String> {
     let lines: Vec<&str> = answers.lines().collect();
     let mut count = 0;
     for (at, line) in lines.iter().enumerate() {
@@ -2501,7 +2669,7 @@ fn check_drawn(answers: &str, dir: &Path) -> Result<usize, String> {
         let frame = render::parse(&lines[first - 1..at].join("\n"))?;
         let bytes = std::fs::read(dir.join(file)).map_err(|error| format!("{file}: {error}"))?;
         let (_, _, pixels) = png_pixels(&bytes).map_err(|message| format!("{file}: {message}"))?;
-        let picture = render::render(&frame, width, height);
+        let picture = render::render_with_images(&frame, width, height, assets);
         render::agrees(&picture, &pixels).map_err(|message| format!("{file}: {message}"))?;
         count += 1;
     }
@@ -2580,6 +2748,11 @@ fn window_drawn() {
     let failures = for_each_parallel(&jobs, |(source, mode)| {
         let exe = std::path::absolute(exe_path(&dir, source, *mode)).expect("an absolute path");
         build(source, &exe, *mode)?;
+        let assets_dir = dir.join(format!(
+            "assets-{}-{mode:?}",
+            source.file_stem().unwrap().to_string_lossy()
+        ));
+        let assets = load_program_assets(source, &assets_dir)?;
         let commands =
             std::fs::read_to_string(source.with_extension("drive")).expect("read the commands");
         let reason = cpu_reason_of(source);
@@ -2634,8 +2807,8 @@ fn window_drawn() {
             if let Some(paged) = with_pages(&given, &run.drive) {
                 run = run_given(&paged)?;
             }
-            let count =
-                check_drawn(&run.drive, &files).map_err(|message| format!("{label}: {message}"))?;
+            let count = check_drawn(&run.drive, &files, &assets)
+                .map_err(|message| format!("{label}: {message}"))?;
             if count == 0 {
                 return Err(format!("{label}: no capture after a `draws`"));
             }
@@ -4178,6 +4351,12 @@ fn lines_no_program_writes_on_demand() {
             Some(70),
             "midnight: window error: lost the \"window\"\n",
             "{\"kind\":\"window_error\",\"message\":\"lost the \\\"window\\\"\"}\n",
+        ),
+        (
+            "pictures_limit",
+            Some(70),
+            "midnight: GPU error: the device can't hold the program's pictures\n",
+            "{\"kind\":\"gpu_error\",\"message\":\"the device can't hold the program's pictures\"}\n",
         ),
         (
             "out_of_memory",
@@ -6754,7 +6933,8 @@ fn shown_frames(dir: &Path, source: &Path, mode: Mode, device: Device) -> Result
         ));
     }
     check_captures(&run.drive, &files)?;
-    check_drawn(&run.drive, &files)?;
+    let assets = load_program_assets(source, &files.join("assets"))?;
+    check_drawn(&run.drive, &files, &assets)?;
 
     let last = run
         .drive
@@ -7768,4 +7948,1019 @@ fn window_input() {
         RUNS * MODES.len(),
         failures,
     );
+}
+
+/// Encodes one PNG chunk with its length, type, body and CRC-32.
+fn png_chunk(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+    let mut typed = Vec::with_capacity(4 + body.len());
+    typed.extend_from_slice(kind);
+    typed.extend_from_slice(body);
+    let mut out = Vec::with_capacity(12 + body.len());
+    out.extend_from_slice(&(body.len() as u32).to_be_bytes());
+    out.extend_from_slice(&typed);
+    out.extend_from_slice(&crc32(&typed).to_be_bytes());
+    out
+}
+
+/// Wraps `raw` in a valid zlib stream using uncompressed deflate stored blocks.
+fn zlib_stored(raw: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(raw.len() + raw.len() / 65535 * 5 + 16);
+    out.extend_from_slice(&[0x78, 0x01]);
+    if raw.is_empty() {
+        out.extend_from_slice(&[0x01, 0, 0, 0xff, 0xff]);
+    } else {
+        let chunks: Vec<&[u8]> = raw.chunks(65535).collect();
+        for (i, chunk) in chunks.iter().enumerate() {
+            let final_flag = if i + 1 == chunks.len() { 0x01 } else { 0x00 };
+            let len = chunk.len() as u16;
+            out.push(final_flag);
+            out.extend_from_slice(&len.to_le_bytes());
+            out.extend_from_slice(&(!len).to_le_bytes());
+            out.extend_from_slice(chunk);
+        }
+    }
+    let (mut a, mut b) = (1u32, 0u32);
+    for &byte in raw {
+        a = (a + u32::from(byte)) % 65521;
+        b = (b + a) % 65521;
+    }
+    out.extend_from_slice(&((b << 16) | a).to_be_bytes());
+    out
+}
+
+/// Writes an 8-bit RGBA PNG file with unfiltered rows.
+fn write_rgba_png(path: &Path, width: u32, height: u32, rgba: &[u8]) {
+    assert_eq!(rgba.len(), width as usize * height as usize * 4);
+    let row_bytes = width as usize * 4;
+    let mut raw = Vec::with_capacity((row_bytes + 1) * height as usize);
+    for y in 0..height as usize {
+        raw.push(0);
+        raw.extend_from_slice(&rgba[y * row_bytes..(y + 1) * row_bytes]);
+    }
+    let mut ihdr = Vec::with_capacity(13);
+    ihdr.extend_from_slice(&width.to_be_bytes());
+    ihdr.extend_from_slice(&height.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.extend_from_slice(&png_chunk(b"IHDR", &ihdr));
+    png.extend_from_slice(&png_chunk(b"IDAT", &zlib_stored(&raw)));
+    png.extend_from_slice(&png_chunk(b"IEND", &[]));
+    std::fs::write(path, png).expect("write RGBA PNG");
+}
+
+/// Writes a 1-bit indexed PNG of `width` (a multiple of 8) by `height` with a
+/// two-color palette; every pixel uses index 0 except, when `last_pixel_index1`
+/// is true, the bottom-right texel `(width - 1, height - 1)` which uses index 1.
+fn write_palette1_png(
+    path: &Path,
+    width: u32,
+    height: u32,
+    palette: [[u8; 3]; 2],
+    last_pixel_index1: bool,
+) {
+    assert_eq!(width % 8, 0);
+    let row_stride = 1 + (width / 8) as usize;
+    let mut raw = vec![0u8; row_stride * height as usize];
+    if last_pixel_index1 && width > 0 && height > 0 {
+        let last = raw.len() - 1;
+        raw[last] = 0x01;
+    }
+    let mut ihdr = Vec::with_capacity(13);
+    ihdr.extend_from_slice(&width.to_be_bytes());
+    ihdr.extend_from_slice(&height.to_be_bytes());
+    ihdr.extend_from_slice(&[1, 3, 0, 0, 0]);
+    let plte = [
+        palette[0][0],
+        palette[0][1],
+        palette[0][2],
+        palette[1][0],
+        palette[1][1],
+        palette[1][2],
+    ];
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.extend_from_slice(&png_chunk(b"IHDR", &ihdr));
+    png.extend_from_slice(&png_chunk(b"PLTE", &plte));
+    png.extend_from_slice(&png_chunk(b"IDAT", &zlib_stored(&raw)));
+    png.extend_from_slice(&png_chunk(b"IEND", &[]));
+    std::fs::write(path, png).expect("write 1-bit palette PNG");
+}
+
+/// `tests/png/` holds PngSuite (2017jul19), its license, and `expected.txt`:
+/// `midnight assets --format json` gives the recorded size and CRC-32 for each
+/// of the 162 valid PNGs, and `midnight check` gives the recorded diagnostic
+/// message for each of the 14 corrupt PNGs.
+#[test]
+fn png_suite_is_read() {
+    assert!(
+        Path::new("tests/png/PngSuite.LICENSE").is_file(),
+        "tests/png/PngSuite.LICENSE is missing"
+    );
+    let expected =
+        std::fs::read_to_string("tests/png/expected.txt").expect("read tests/png/expected.txt");
+    let header: String = expected
+        .lines()
+        .take_while(|line| line.starts_with("# "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for needed in [
+        "PngSuite (2017jul19)",
+        "ImageMagick 7.1.2-32",
+        "-depth 8 rgba:",
+    ] {
+        assert!(
+            header.contains(needed),
+            "tests/png/expected.txt header does not name {needed}"
+        );
+    }
+
+    let mut valid: Vec<(String, u32, u32, String)> = Vec::new();
+    let mut corrupt: Vec<(String, String)> = Vec::new();
+    let mut listed: BTreeSet<String> = BTreeSet::new();
+    for line in expected.lines() {
+        if line.is_empty() || line.starts_with("# ") {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("ok ") {
+            let parts: Vec<&str> = rest.split_whitespace().collect();
+            assert_eq!(parts.len(), 4, "bad `ok` line in expected.txt: {line}");
+            let name = parts[0].to_string();
+            let width: u32 = parts[1].parse().expect("width");
+            let height: u32 = parts[2].parse().expect("height");
+            let crc = parts[3].to_string();
+            assert!(listed.insert(name.clone()), "duplicate entry `{name}`");
+            valid.push((name, width, height, crc));
+        } else if let Some(rest) = line.strip_prefix("err ") {
+            let (name, msg) = rest
+                .split_once(' ')
+                .unwrap_or_else(|| panic!("bad `err` line in expected.txt: {line}"));
+            assert!(listed.insert(name.to_string()), "duplicate entry `{name}`");
+            corrupt.push((name.to_string(), msg.to_string()));
+        } else {
+            panic!("unexpected line in tests/png/expected.txt: {line}");
+        }
+    }
+    assert_eq!(valid.len(), 162, "expected 162 valid PNGs");
+    assert_eq!(corrupt.len(), 14, "expected 14 corrupt PNGs");
+
+    let on_disk: BTreeSet<String> = std::fs::read_dir("tests/png")
+        .expect("read tests/png")
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            (path.extension().and_then(OsStr::to_str) == Some("png"))
+                .then(|| path.file_name().unwrap().to_string_lossy().into_owned())
+        })
+        .collect();
+    assert_eq!(on_disk.len(), 176, "expected 176 PNGs in tests/png");
+    assert_eq!(
+        listed, on_disk,
+        "expected.txt does not match tests/png/*.png"
+    );
+
+    let dir = scratch("png-suite");
+    for name in &on_disk {
+        std::fs::copy(Path::new("tests/png").join(name), dir.join(name))
+            .expect("copy PngSuite PNG");
+    }
+
+    let mut source = String::new();
+    for (i, (name, _, _, _)) in valid.iter().enumerate() {
+        source.push_str(&format!("P{:03} = Image(\"{name}\")\n", i + 1));
+    }
+    std::fs::write(dir.join("all.12am"), source).expect("write all.12am");
+
+    let output = midnight()
+        .args(["assets", "--format", "json", "all.12am"])
+        .current_dir(&dir)
+        .output()
+        .expect("run midnight assets");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "midnight assets failed:\n{}",
+        text(&output.stderr)
+    );
+    assert!(
+        output.stderr.is_empty(),
+        "unexpected stderr:\n{}",
+        text(&output.stderr)
+    );
+    let lines = json_lines::parse_form(&text(&output.stdout)).expect("parse assets JSON");
+    let mut got: HashMap<String, (u32, u32, String)> = HashMap::new();
+    let mut summary_count = None;
+    for line in &lines {
+        match line.kind() {
+            "asset" => {
+                let path = line.str("path").unwrap().to_string();
+                let w = line.int("width").unwrap() as u32;
+                let h = line.int("height").unwrap() as u32;
+                let crc = line.str("crc").unwrap().to_string();
+                got.insert(path, (w, h, crc));
+            }
+            "assets" => summary_count = Some(line.int("count").unwrap()),
+            other => panic!("unexpected JSON kind `{other}`"),
+        }
+    }
+    assert_eq!(summary_count, Some(162));
+    assert_eq!(got.len(), 162);
+    for (name, width, height, crc) in &valid {
+        let actual = got
+            .get(name)
+            .unwrap_or_else(|| panic!("missing `{name}` in assets output"));
+        assert_eq!(
+            actual,
+            &(*width, *height, crc.clone()),
+            "{name}: size or CRC differs"
+        );
+    }
+
+    for (name, expected_msg) in &corrupt {
+        std::fs::write(dir.join("bad.12am"), format!("X = Image(\"{name}\")\n"))
+            .expect("write bad.12am");
+        let output = midnight()
+            .args(["check", "--format", "json", "bad.12am"])
+            .current_dir(&dir)
+            .output()
+            .expect("run midnight check");
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{name}: expected exit 1, got {:?}",
+            output.status
+        );
+        let lines = json_lines::parse_form(&text(&output.stderr))
+            .unwrap_or_else(|e| panic!("{name}: bad JSON: {e}"));
+        let errors: Vec<_> = lines.iter().filter(|l| l.kind() == "error").collect();
+        assert_eq!(errors.len(), 1, "{name}: expected 1 error, got {errors:?}");
+        assert_eq!(
+            errors[0].str("message"),
+            Ok(expected_msg.as_str()),
+            "{name}: diagnostic message differs"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `tests/assets/NAME.12am`: `midnight assets` prints `NAME.assets` and
+/// `midnight assets --format json` round-trips back to the same text.
+#[test]
+fn assets_match_expected() {
+    let sources = programs("tests/assets");
+    let failures = for_each_parallel(&sources, |source| {
+        let label = |message: String| format!("{}: {message}", source.display());
+        let output = midnight()
+            .arg("assets")
+            .arg(source)
+            .output()
+            .expect("run midnight assets");
+        if output.status.code() != Some(0) || !output.stderr.is_empty() {
+            return Err(label(format!(
+                "`midnight assets` exited with {:?}, expected 0 and no diagnostics\n{}",
+                output.status,
+                text(&output.stderr)
+            )));
+        }
+        let actual = text(&output.stdout);
+        expect(&source.with_extension("assets"), &actual, "assets").map_err(&label)?;
+
+        let (stdout, stderr) =
+            midnight_json(&[OsStr::new("assets"), source.as_os_str()], 0).map_err(&label)?;
+        if !stderr.is_empty() {
+            return Err(label(format!("wrote to standard error\n{stderr}")));
+        }
+        let lines = json_lines::parse_form(&stdout).map_err(&label)?;
+        let from_json = json_lines::assets_text(&lines).map_err(&label)?;
+        if from_json != actual {
+            return Err(label(format!(
+                "the JSON says\n{from_json}but the text says\n{actual}"
+            )));
+        }
+        Ok(())
+    });
+    report("assets", sources.len(), failures);
+}
+
+/// `midnight assets --write` writes declared texels at scale 1 and scale 3,
+/// gives identical bytes twice, and reports case collisions, scale overflow
+/// and invalid `--scale` usage.
+#[test]
+fn assets_writes_its_images() {
+    let dir = scratch("assets-write");
+    let pic_rgba: [u8; 16] = [
+        255, 0, 0, 255, 0, 255, 0, 255, // row 0
+        0, 0, 255, 128, 0, 0, 0, 0, // row 1
+    ];
+    let sheet_rgba: [u8; 32] = [
+        10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255, 100, 110, 120, 255, // row 0
+        130, 140, 150, 255, 160, 170, 180, 255, 190, 200, 210, 255, 220, 230, 240,
+        255, // row 1
+    ];
+    let written_rgba: [u8; 16] = [
+        255, 128, 0, 255, 0, 0, 0, 0, // row 0
+        0, 0, 0, 0, 10, 20, 30, 200, // row 1
+    ];
+    write_rgba_png(&dir.join("pic.png"), 2, 2, &pic_rgba);
+    write_rgba_png(&dir.join("sheet.png"), 4, 2, &sheet_rgba);
+
+    let prog = dir.join("prog.12am");
+    std::fs::write(
+        &prog,
+        "\
+PIC = Image(\"pic.png\")
+SHEET = Sheet(\"sheet.png\", 2, 2)
+ART = Image(2, 2, [Color(255, 128, 0), Color(10, 20, 30, 200)], [\"0.\", \".1\"])
+",
+    )
+    .unwrap();
+
+    let out1 = dir.join("out1");
+    let run = midnight()
+        .arg("assets")
+        .arg(&prog)
+        .arg("--write")
+        .arg(&out1)
+        .output()
+        .unwrap();
+    assert_eq!(run.status.code(), Some(0), "{}", text(&run.stderr));
+    assert!(run.stderr.is_empty());
+
+    let expected_assets: [(&str, u32, u32, &[u8]); 3] = [
+        ("PIC", 2, 2, &pic_rgba),
+        ("SHEET", 4, 2, &sheet_rgba),
+        ("ART", 2, 2, &written_rgba),
+    ];
+    let mut first_bytes: Vec<(&str, Vec<u8>)> = Vec::new();
+    for (name, w, h, rgba) in expected_assets {
+        let bytes = std::fs::read(out1.join(format!("{name}.png"))).expect("read written PNG");
+        let (pw, ph, pixels) = png_pixels(&bytes).expect("decode written PNG");
+        assert_eq!((pw, ph), (w, h), "{name} size");
+        assert_eq!(pixels.as_slice(), rgba, "{name} texels");
+        first_bytes.push((name, bytes));
+    }
+
+    // Running `--write` a second time produces byte-identical files.
+    let out1_again = dir.join("out1-again");
+    let run2 = midnight()
+        .arg("assets")
+        .arg(&prog)
+        .arg("--write")
+        .arg(&out1_again)
+        .output()
+        .unwrap();
+    assert_eq!(run2.status.code(), Some(0), "{}", text(&run2.stderr));
+    for (name, bytes) in &first_bytes {
+        let second = std::fs::read(out1_again.join(format!("{name}.png"))).unwrap();
+        assert_eq!(bytes, &second, "{name}: `--write` is not reproducible");
+    }
+
+    // `--scale 3` makes every texel 3x3 pixels.
+    let out3 = dir.join("out3");
+    let run3 = midnight()
+        .arg("assets")
+        .arg(&prog)
+        .arg("--write")
+        .arg(&out3)
+        .args(["--scale", "3"])
+        .output()
+        .unwrap();
+    assert_eq!(run3.status.code(), Some(0), "{}", text(&run3.stderr));
+    assert!(run3.stderr.is_empty());
+    for (name, w, h, rgba) in expected_assets {
+        let bytes = std::fs::read(out3.join(format!("{name}.png"))).unwrap();
+        let (pw, ph, pixels) = png_pixels(&bytes).unwrap();
+        assert_eq!((pw, ph), (w * 3, h * 3), "{name} scaled size");
+        for ty in 0..h {
+            for tx in 0..w {
+                let src = &rgba[(ty * w + tx) as usize * 4..][..4];
+                for dy in 0..3 {
+                    for dx in 0..3 {
+                        let px = tx * 3 + dx;
+                        let py = ty * 3 + dy;
+                        let dst = &pixels[(py * pw + px) as usize * 4..][..4];
+                        assert_eq!(dst, src, "{name} scaled pixel ({px}, {py})");
+                    }
+                }
+            }
+        }
+    }
+
+    // ASCII-case collision refuses to write and creates no directory.
+    let case_prog = dir.join("case.12am");
+    std::fs::write(
+        &case_prog,
+        "\
+HERO = Image(1, 1, [Color(255, 0, 0)], [\"0\"])
+Hero = Image(1, 1, [Color(0, 255, 0)], [\"0\"])
+",
+    )
+    .unwrap();
+    let out_case = dir.join("out-case");
+    let run_case = midnight()
+        .arg("assets")
+        .arg(&case_prog)
+        .arg("--write")
+        .arg(&out_case)
+        .output()
+        .unwrap();
+    assert_eq!(run_case.status.code(), Some(1));
+    let case_err = text(&run_case.stderr);
+    assert!(
+        case_err.contains("`HERO`") && case_err.contains("`Hero`"),
+        "expected case-collision names in stderr: {case_err}"
+    );
+    assert!(!out_case.exists(), "should not create output dir on error");
+
+    // `--scale` overflow names the image and the largest scale that fits.
+    write_rgba_png(&dir.join("wide.png"), 200, 10, &vec![255u8; 200 * 10 * 4]);
+    let wide_prog = dir.join("wide.12am");
+    std::fs::write(&wide_prog, "WIDE = Image(\"wide.png\")\n").unwrap();
+    let out_over = dir.join("out-over");
+    let run_over = midnight()
+        .arg("assets")
+        .arg(&wide_prog)
+        .arg("--write")
+        .arg(&out_over)
+        .args(["--scale", "50"])
+        .output()
+        .unwrap();
+    assert_eq!(run_over.status.code(), Some(1));
+    let over_err = text(&run_over.stderr);
+    assert!(
+        over_err.contains("`WIDE`") && over_err.contains("40"),
+        "expected image name and largest scale 40 in stderr: {over_err}"
+    );
+    assert!(
+        !out_over.exists(),
+        "should not create output dir on overflow"
+    );
+
+    // `--scale` without `--write`, and invalid `--scale` values are usage errors.
+    for args in [
+        vec![
+            "assets".into(),
+            prog.as_os_str().to_owned(),
+            "--scale".into(),
+            "2".into(),
+        ],
+        vec![
+            "assets".into(),
+            prog.as_os_str().to_owned(),
+            "--write".into(),
+            dir.join("bad0").into_os_string(),
+            "--scale".into(),
+            "0".into(),
+        ],
+        vec![
+            "assets".into(),
+            prog.as_os_str().to_owned(),
+            "--write".into(),
+            dir.join("bad65").into_os_string(),
+            "--scale".into(),
+            "65".into(),
+        ],
+        vec![
+            "assets".into(),
+            prog.as_os_str().to_owned(),
+            "--write".into(),
+            dir.join("badabc").into_os_string(),
+            "--scale".into(),
+            "abc".into(),
+        ],
+        vec![
+            "assets".into(),
+            prog.as_os_str().to_owned(),
+            "--write".into(),
+            dir.join("badnone").into_os_string(),
+            "--scale".into(),
+        ],
+    ] {
+        let out = midnight().args(&args).output().unwrap();
+        let err = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {err}");
+        assert!(
+            err.starts_with("midnight: ") && err.contains("Usage:"),
+            "{args:?}: {err}"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The bytes of `midnight_images.bin` the driver writes equal the concatenated
+/// RGBA texels `midnight assets --write` reports in declaration order; a
+/// program with `Draw.image` and 0 declarations writes 4 zero bytes; a program
+/// with no `Draw.image` writes no `midnight_images.bin`.
+#[test]
+fn images_are_the_files() {
+    let dir = scratch("images-files");
+    std::fs::copy("tests/png/s02n3p01.png", dir.join("pic.png")).expect("copy s02n3p01.png");
+    let sheet_rgba: Vec<u8> = (0..32u8).map(|i| i.wrapping_mul(7)).collect();
+    write_rgba_png(&dir.join("sheet.png"), 4, 2, &sheet_rgba);
+
+    let keep_build_dir = |source: &Path, out: &Path| -> PathBuf {
+        let output = midnight()
+            .arg("build")
+            .arg(source)
+            .args(["--format", "json", "-o"])
+            .arg(out)
+            .env("MIDNIGHT_CC", "false")
+            .env("MIDNIGHT_GPU_FLAGS", "-lm")
+            .env("MIDNIGHT_WINDOW_FLAGS", "-lm")
+            .output()
+            .unwrap();
+        let lines = json_lines::parse_form(&text(&output.stderr)).unwrap();
+        let kept = lines
+            .iter()
+            .find(|line| line.kind() == "c_compiler")
+            .and_then(|line| line.str("kept").ok())
+            .unwrap_or_else(|| panic!("no kept build: {}", text(&output.stderr)))
+            .to_string();
+        Path::new(&kept).parent().unwrap().to_path_buf()
+    };
+
+    // 1. Declared image, sheet, and written picture with `Draw.image`.
+    let with_images = dir.join("with_images.12am");
+    std::fs::write(
+        &with_images,
+        "\
+PIC = Image(\"pic.png\")
+SHEET = Sheet(\"sheet.png\", 2, 2)
+ART = Image(2, 1, [Color(12, 34, 56, 78)], [\"0.\"])
+Window.open(\"img\", 32, 32)
+Draw.image(0, 0, PIC, 1, Color(255, 255, 255))
+Draw.image(4, 0, SHEET[1], 1, Color(255, 255, 255))
+Draw.image(8, 0, ART, 1, Color(255, 255, 255))
+World.tick
+",
+    )
+    .unwrap();
+    let written_dir = dir.join("written");
+    let assets_out = midnight()
+        .arg("assets")
+        .arg(&with_images)
+        .args(["--format", "json", "--write"])
+        .arg(&written_dir)
+        .output()
+        .unwrap();
+    assert_eq!(
+        assets_out.status.code(),
+        Some(0),
+        "{}",
+        text(&assets_out.stderr)
+    );
+    let asset_lines = json_lines::parse_form(&text(&assets_out.stdout)).unwrap();
+    let mut expected_bytes = Vec::new();
+    for line in &asset_lines {
+        if line.kind() == "asset" {
+            let name = line.str("name").unwrap();
+            let png = std::fs::read(written_dir.join(format!("{name}.png"))).unwrap();
+            let (_, _, rgba) = png_pixels(&png).unwrap();
+            expected_bytes.extend_from_slice(&rgba);
+        }
+    }
+    assert!(!expected_bytes.is_empty());
+
+    let build_with = keep_build_dir(&with_images, &dir.join("with_images"));
+    let got_bytes =
+        std::fs::read(build_with.join("midnight_images.bin")).expect("read midnight_images.bin");
+    let _ = std::fs::remove_dir_all(&build_with);
+    assert_eq!(got_bytes, expected_bytes);
+
+    // 2. Zero declarations + `Draw.image(..., Image(), ...)` writes 4 zero bytes.
+    let empty_img = dir.join("empty_img.12am");
+    std::fs::write(
+        &empty_img,
+        "\
+Window.open(\"empty\", 32, 32)
+Draw.image(0, 0, Image(), 1, Color(255, 255, 255))
+World.tick
+",
+    )
+    .unwrap();
+    let build_empty = keep_build_dir(&empty_img, &dir.join("empty_img"));
+    let empty_bytes = std::fs::read(build_empty.join("midnight_images.bin"))
+        .expect("read midnight_images.bin for 0 declarations");
+    let _ = std::fs::remove_dir_all(&build_empty);
+    assert_eq!(empty_bytes, vec![0u8; 4]);
+
+    // 3. No `Draw.image` writes no `midnight_images.bin`.
+    let no_draw = dir.join("no_draw.12am");
+    std::fs::write(
+        &no_draw,
+        "\
+PIC = Image(\"pic.png\")
+Window.open(\"nodraw\", 32, 32)
+Draw.rect(0, 0, PIC.width, PIC.height, Color(255, 255, 255))
+World.tick
+",
+    )
+    .unwrap();
+    let build_nodraw = keep_build_dir(&no_draw, &dir.join("no_draw"));
+    let exists = build_nodraw.join("midnight_images.bin").exists();
+    let _ = std::fs::remove_dir_all(&build_nodraw);
+    assert!(
+        !exists,
+        "midnight_images.bin should not be written when the program has no Draw.image"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Two 4096x4096 images fill the 33,554,432-texel limit, report the total in
+/// `midnight assets`, draw the last texel on the GPU device (when GPU mode is
+/// enabled), and fail `midnight check` when one 1x1 image more is added.
+#[test]
+fn the_limit_of_texels() {
+    let dir = scratch("texel-limit");
+    let palette = [[10u8, 20, 30], [200, 100, 50]];
+    write_palette1_png(&dir.join("a.png"), 4096, 4096, palette, false);
+    write_palette1_png(&dir.join("b.png"), 4096, 4096, palette, true);
+
+    let limit_prog = dir.join("limit.12am");
+    std::fs::write(
+        &limit_prog,
+        "\
+A = Image(\"a.png\")
+B = Image(\"b.png\")
+
+system show
+  Draw.image(-4095, -4095, B, 1, Color(255, 255, 255))
+end
+
+Window.background = Color(0, 0, 0)
+Window.open(\"Limit\", 4, 4)
+World.tick
+",
+    )
+    .unwrap();
+
+    let assets = midnight()
+        .arg("assets")
+        .arg(&limit_prog)
+        .output()
+        .expect("run midnight assets");
+    assert_eq!(assets.status.code(), Some(0), "{}", text(&assets.stderr));
+    let stdout = text(&assets.stdout);
+    assert!(
+        stdout.ends_with("2 declarations, 33554432 texels of 33554432\n"),
+        "unexpected assets output:\n{stdout}"
+    );
+
+    let over_prog = dir.join("over.12am");
+    std::fs::write(
+        &over_prog,
+        "\
+A = Image(\"a.png\")
+B = Image(\"b.png\")
+C = Image(1, 1, [Color(255, 255, 255)], [\"0\"])
+",
+    )
+    .unwrap();
+    let over = midnight()
+        .arg("check")
+        .arg(&over_prog)
+        .args(["--format", "json"])
+        .output()
+        .expect("run midnight check");
+    assert_eq!(over.status.code(), Some(1), "{}", text(&over.stderr));
+    let lines = json_lines::parse_form(&text(&over.stderr)).unwrap();
+    let err = lines
+        .iter()
+        .find(|line| line.kind() == "error")
+        .expect("error line");
+    assert_eq!(
+        err.str("message"),
+        Ok("the program's images hold 33554433 texels")
+    );
+    assert_eq!(err.str("label"), Ok("a program has at most 33554432"));
+
+    if let Some(device) = Device::from_env() {
+        let drive = dir.join("limit.drive");
+        std::fs::write(&drive, "tick\ncapture last.png\n").unwrap();
+        let exe = dir.join("limit");
+        build(&limit_prog, &exe, Mode::Release).expect("build 33,554,432-texel program");
+        let captures = dir.join("captures");
+        std::fs::create_dir_all(&captures).unwrap();
+        let mut command = Command::new(&exe);
+        command
+            .env("MIDNIGHT_WINDOW", "headless")
+            .env("MIDNIGHT_DRIVE", &drive)
+            .current_dir(&captures);
+        no_display(&mut command);
+        on_device(&mut command, device);
+        let mut run = run_within(&mut command, Duration::from_secs(60));
+        let said = device_said(&mut run, device).expect("device info");
+        assert_eq!(
+            run.status,
+            Some(0),
+            "exited with {:?}\n--- answers\n{}--- stderr\n{}",
+            run.status,
+            run.drive,
+            run.stderr
+        );
+        assert!(run.stderr.is_empty(), "stderr: {}", run.stderr);
+        let bytes = std::fs::read(captures.join("last.png")).expect("read last.png");
+        let (w, h, pixels) = png_pixels(&bytes).expect("decode last.png");
+        assert_eq!((w, h), (4, 4));
+        assert_eq!(&pixels[0..4], &[200, 100, 50, 255], "last texel at (0, 0)");
+        assert_eq!(&pixels[4..8], &[0, 0, 0, 255], "background at (1, 0)");
+        note(&format!("the_limit_of_texels: on {said}"));
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A program declaring 65,536 images fails `midnight check` with the
+/// declaration limit diagnostic.
+#[test]
+fn the_limit_of_image_declarations() {
+    let dir = scratch("image-decl-limit");
+    let prog = dir.join("many.12am");
+    let mut source = String::with_capacity(65_536 * 32);
+    source.push_str("PAL = [Color(255, 0, 0)]\n");
+    for i in 0..65_536u32 {
+        source.push_str(&format!("I{i} = Image(1, 1, PAL, [\"0\"])\n"));
+    }
+    std::fs::write(&prog, source).unwrap();
+
+    let output = midnight()
+        .arg("check")
+        .arg(&prog)
+        .args(["--format", "json"])
+        .output()
+        .expect("run midnight check");
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
+    let lines = json_lines::parse_form(&text(&output.stderr)).unwrap();
+    let err = lines
+        .iter()
+        .find(|line| line.kind() == "error")
+        .expect("error line");
+    assert_eq!(
+        err.str("message"),
+        Ok("a program has at most 65535 images and sheets")
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A missing image file produces the exact same diagnostic on every compiler
+/// command that checks a program.
+#[test]
+fn missing_image_same_error_on_every_command() {
+    let dir = scratch("missing-image");
+    let prog = dir.join("prog.12am");
+    std::fs::write(&prog, "A = Image(\"missing.png\")\n").unwrap();
+    let out_bin = dir.join("prog");
+    let xdg = dir.join("xdg");
+    std::fs::create_dir_all(&xdg).unwrap();
+
+    let cases: Vec<(&str, Vec<OsString>)> = vec![
+        ("check", vec!["check".into(), prog.as_os_str().to_owned()]),
+        ("plan", vec!["plan".into(), prog.as_os_str().to_owned()]),
+        ("loops", vec!["loops".into(), prog.as_os_str().to_owned()]),
+        ("emit-c", vec!["emit-c".into(), prog.as_os_str().to_owned()]),
+        (
+            "emit-wgsl",
+            vec!["emit-wgsl".into(), prog.as_os_str().to_owned()],
+        ),
+        ("assets", vec!["assets".into(), prog.as_os_str().to_owned()]),
+        (
+            "build",
+            vec![
+                "build".into(),
+                prog.as_os_str().to_owned(),
+                "-o".into(),
+                out_bin.as_os_str().to_owned(),
+            ],
+        ),
+        (
+            "session start",
+            vec![
+                "session".into(),
+                "start".into(),
+                prog.as_os_str().to_owned(),
+            ],
+        ),
+    ];
+
+    let mut expected_err: Option<String> = None;
+    for (name, args) in cases {
+        let mut command = midnight();
+        command.args(&args);
+        no_display(&mut command);
+        command.env("XDG_RUNTIME_DIR", &xdg);
+        let output = command.output().expect("run midnight");
+        let stdout = text(&output.stdout);
+        let stderr = text(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{name}: {stderr}");
+        assert!(stdout.is_empty(), "{name} wrote to stdout: {stdout}");
+        assert!(
+            stderr.contains("can't find") && stderr.contains("missing.png"),
+            "{name}: unexpected stderr:\n{stderr}"
+        );
+        match &expected_err {
+            None => expected_err = Some(stderr),
+            Some(first) => assert_eq!(&stderr, first, "`{name}` diagnostic differed from `check`"),
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Symbolic links in image and `require` paths: links escaping the program's
+/// directory are refused, links staying inside are accepted, a root file named
+/// through a linked directory is accepted, and `check` gives the same
+/// diagnostics from the repository's root and from the program's directory.
+#[test]
+fn image_path_symlinks_and_cwd() {
+    use std::os::unix::fs::symlink;
+
+    let dir = scratch("image-symlinks");
+    let prog_dir = dir.join("prog");
+    let sub = prog_dir.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+
+    let outside_png = dir.join("outside.png");
+    std::fs::copy("tests/png/s01n3p01.png", &outside_png).unwrap();
+    let outside_mod = dir.join("outside_mod.12am");
+    std::fs::write(&outside_mod, "OUTSIDE = 1\n").unwrap();
+
+    let inside_png = sub.join("inside.png");
+    std::fs::copy("tests/png/s01n3p01.png", &inside_png).unwrap();
+
+    symlink("../outside.png", prog_dir.join("escape.png")).unwrap();
+    symlink("../outside_mod.12am", prog_dir.join("escape_mod.12am")).unwrap();
+    symlink("sub/inside.png", prog_dir.join("local.png")).unwrap();
+    let linked_dir = dir.join("linked_prog");
+    symlink(&prog_dir, &linked_dir).unwrap();
+
+    let escape_img = prog_dir.join("escape.12am");
+    std::fs::write(&escape_img, "A = Image(\"escape.png\")\n").unwrap();
+    let escape_req = prog_dir.join("escape_req.12am");
+    std::fs::write(&escape_req, "require \"escape_mod\"\n").unwrap();
+    let local_img = prog_dir.join("local.12am");
+    std::fs::write(&local_img, "A = Image(\"local.png\")\n").unwrap();
+    let missing_img = prog_dir.join("missing.12am");
+    std::fs::write(&missing_img, "A = Image(\"no_such.png\")\n").unwrap();
+
+    // Symlink escaping program dir is refused for both Image and require.
+    for path in [&escape_img, &escape_req] {
+        let out = midnight()
+            .arg("check")
+            .arg(path)
+            .args(["--format", "json"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1), "{}", path.display());
+        let lines = json_lines::parse_form(&text(&out.stderr)).unwrap();
+        let err = lines.iter().find(|l| l.kind() == "error").unwrap();
+        assert!(
+            err.str("message")
+                .unwrap()
+                .ends_with("is outside the program's directory"),
+            "{}: {}",
+            path.display(),
+            err.text()
+        );
+        assert!(
+            err.str("label")
+                .unwrap()
+                .starts_with("a symbolic link on the way leads out of "),
+            "{}: {}",
+            path.display(),
+            err.text()
+        );
+    }
+
+    // Symlink staying inside program dir is accepted.
+    let out = midnight().arg("check").arg(&local_img).output().unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+
+    // Root file named through a symlinked directory: inside link accepted, outside still refused.
+    let out = midnight()
+        .arg("check")
+        .arg(linked_dir.join("local.12am"))
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+
+    let out = midnight()
+        .arg("check")
+        .arg(linked_dir.join("escape.12am"))
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        text(&out.stderr).contains("is outside the program's directory"),
+        "{}",
+        text(&out.stderr)
+    );
+
+    // `check` from the repository root and from the program's directory gives
+    // the same diagnostics.
+    for file in [&escape_img, &missing_img] {
+        let from_repo = midnight().arg("check").arg(file).output().unwrap();
+        let from_prog_abs = midnight()
+            .arg("check")
+            .arg(file)
+            .current_dir(&prog_dir)
+            .output()
+            .unwrap();
+        assert_eq!(from_repo.status, from_prog_abs.status);
+        assert_eq!(
+            text(&from_repo.stderr),
+            text(&from_prog_abs.stderr),
+            "{}: stderr differed across working directories",
+            file.display()
+        );
+
+        let name = file.file_name().unwrap();
+        let rel_from_parent = midnight()
+            .args(["check", "--format", "json"])
+            .arg(Path::new("prog").join(name))
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        let rel_from_prog = midnight()
+            .args(["check", "--format", "json"])
+            .arg(name)
+            .current_dir(&prog_dir)
+            .output()
+            .unwrap();
+        assert_eq!(rel_from_parent.status, rel_from_prog.status);
+        let a = json_lines::parse_form(&text(&rel_from_parent.stderr)).unwrap();
+        let b = json_lines::parse_form(&text(&rel_from_prog.stderr)).unwrap();
+        let ea = a.iter().find(|l| l.kind() == "error").unwrap();
+        let eb = b.iter().find(|l| l.kind() == "error").unwrap();
+        assert_eq!(ea.get("start"), eb.get("start"));
+        assert_eq!(ea.get("end"), eb.get("end"));
+        if file == &missing_img {
+            assert_eq!(ea.str("label"), eb.str("label"));
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A program that declares images and sheets without opening a window or
+/// drawing builds cleanly without `MIDNIGHT_WINDOW_FLAGS` or
+/// `MIDNIGHT_GPU_FLAGS` and reads no `MIDNIGHT_WINDOW` variable.
+#[test]
+fn image_no_window_built_without_window_flags() {
+    let dir = scratch("image-no-window");
+    std::fs::copy("tests/png/s02n3p01.png", dir.join("pic.png")).unwrap();
+    write_rgba_png(&dir.join("sheet.png"), 4, 2, &[255u8; 4 * 2 * 4]);
+    let prog = dir.join("prog.12am");
+    std::fs::write(
+        &prog,
+        "\
+PIC = Image(\"pic.png\")
+SHEET = Sheet(\"sheet.png\", 2, 2)
+DOT = Image(1, 1, [Color(255, 0, 0)], [\"0\"])
+puts \"#{PIC.width}x#{PIC.height} #{SHEET.frames} #{DOT}\"
+",
+    )
+    .unwrap();
+
+    for mode in MODES {
+        let exe = exe_path(&dir, &prog, mode);
+        let mut build_cmd = midnight();
+        build_cmd
+            .arg("build")
+            .arg(&prog)
+            .arg("-o")
+            .arg(&exe)
+            .env("MIDNIGHT_CFLAGS", STRICT_CFLAGS)
+            .env_remove("MIDNIGHT_WINDOW_FLAGS")
+            .env_remove("MIDNIGHT_GPU_FLAGS");
+        if mode == Mode::Debug {
+            build_cmd.arg("--debug");
+        }
+        let built = build_cmd.output().expect("run midnight build");
+        assert_eq!(
+            built.status.code(),
+            Some(0),
+            "{mode:?}: build failed:\n{}",
+            text(&built.stderr)
+        );
+        assert!(
+            built.stderr.is_empty(),
+            "{mode:?}: unexpected build stderr:\n{}",
+            text(&built.stderr)
+        );
+
+        let mut run_cmd = Command::new(&exe);
+        run_cmd.env("MIDNIGHT_WINDOW", "nonsense");
+        no_display(&mut run_cmd);
+        let run = run_within(&mut run_cmd, RUN_LIMIT);
+        assert_eq!(run.status, Some(0), "{mode:?}: stderr={}", run.stderr);
+        assert!(
+            run.stderr.is_empty(),
+            "{mode:?}: program read MIDNIGHT_WINDOW or wrote stderr:\n{}",
+            run.stderr
+        );
+        assert_eq!(run.stdout, "2x2 2 DOT\n", "{mode:?}");
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

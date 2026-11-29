@@ -1,0 +1,17 @@
+# expect: top-level `Image` and `Sheet` declaration errors: lowercase variable, larger expression in constant, non-literal or interpolated path, wrong argument counts or non-string path, named argument, and non-positive or non-constant size
+# at: lines 6 and 7, lowercase top-level `Image` and `Sheet`; line 8, larger expression in constant; lines 9 and 10, non-literal and interpolated path; lines 11 to 14, non-string 1-arg and 2, 3, 5 arguments; line 15, named argument; lines 16 and 17, non-positive and non-integer written picture sizes
+
+PATH = "art/ok.png"
+
+player = Image("art/ok.png")
+run = Sheet("art/sheet.png", 4, 2)
+HERO = Image("art/ok.png").flip_x
+FROM_CONST = Image(PATH)
+INTERP = Image("art/#{PATH}")
+NUM_ARG = Image(42)
+TWO_ARGS = Image("art/ok.png", 2)
+THREE_ARGS = Image("art/ok.png", 2, 3)
+FIVE_ARGS = Image("art/ok.png", 1, 2, 3, 4)
+NAMED = Image(path: "art/ok.png")
+BAD_SIZE = Image(0, -1, [Color(255, 255, 255)], ["0"])
+FLOAT_SIZE = Image(1.5, 1, [Color(255, 255, 255)], ["0"])

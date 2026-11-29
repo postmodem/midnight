@@ -1,0 +1,44 @@
+# Shapes, text and images drawn from ordinary systems on both sides of a
+# GPU system that draws, a frame captured in each tick: rendering a frame
+# with images makes the uploads the frame makes without them,
+# `image_stats_shapes`, which is this program with no `Draw.image`.
+
+SQUARE = Image("art/square.png")
+WALK = Sheet("art/walk.png", 2, 2)
+WHITE = Color(255, 255, 255)
+
+component Dot
+  x: Float32
+  v: Float32
+end
+
+system under
+  Draw.rect(0, 0, 96, 12, Color(40, 40, 80))
+  Draw.text(2, 0, "tick #{Time.tick}", 12, WHITE)
+  Draw.image(72, 2, SQUARE, 2, WHITE)
+end
+
+gpu system fly
+  each Dot do |dot|
+    dot.x += dot.v
+    dot.x -= 96 if dot.x >= 96
+    Draw.rect(dot.x, 30, 2, 2, Color(255, 255, 0))
+    Draw.image(dot.x, 34, WALK[0], 1, WHITE)
+  end
+end
+
+system over
+  Draw.circle(48, 48, 8, Color(0, 255, 0))
+  Draw.text(4, 40, "ok\n  ", 24, Color(0, 0, 255, 128))
+  Draw.image(80, 48, WALK.last.flip_x, 3, WHITE)
+end
+
+Window.background = Color(0, 0, 0)
+Window.open("Stats", 96, 64)
+i = 0
+while i < 50
+  spawn Dot(i * 2, 0.5 + 0.25 * (i % 3))
+  i += 1
+end
+World.run
+puts "ran #{Time.tick} ticks"

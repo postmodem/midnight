@@ -1,0 +1,19 @@
+# expect: reading `width` or `height` of an image the compiler does not know is rejected in a `gpu system` and in a function called from one
+# at: line 11, `width` and `height` in a helper function called from a `gpu system`; lines 16 and 17, directly in a `gpu system`
+
+component Sprite
+  pic: Image = Image()
+  w: Int32 = 0
+  h: Int32 = 0
+end
+
+def measure(pic: Image) -> Int
+  pic.width + pic.height
+end
+
+gpu system update
+  each Sprite do |s|
+    s.w = s.pic.width
+    s.h = s.pic.height + measure(s.pic)
+  end
+end

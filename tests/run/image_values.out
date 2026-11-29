@@ -1,0 +1,28 @@
+eq same: true
+eq two decls: false
+ne two decls: true
+eq last: true
+eq first: true
+ne frames: true
+eq double x: true
+eq double y: true
+eq mirror order: true
+ne mirror: true
+eq empty flip_x: true
+eq empty flip_y: true
+eq const frame: true
+to_s square: SQUARE
+to_s frame: WALK[0]
+to_s neg: WALK[7]
+to_s const: WALK[3]
+to_s fx: WALK[2].flip_x
+to_s fy: WALK[2].flip_y
+to_s both: WALK[2].flip_x.flip_y
+to_s empty: Image()
+to_s swapped: WALK[5]
+list len: 4
+item: SQUARE
+item: WALK[1].flip_x
+item: Image()
+item: WALK[7].flip_x.flip_y
+done

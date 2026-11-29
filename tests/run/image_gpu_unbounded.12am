@@ -1,0 +1,34 @@
+# A GPU system that indexes a sheet with an unbounded index from a
+# component field and draws it, followed by a second block in the same
+# tick. Because the unbounded index can fail, the first block submits
+# and waits before the second runs (2 submissions and 2 waits on tick 0,
+# versus 1 and 1 for the bounded block in `image_gpu`).
+
+WALK = Sheet("art/walk.png", 2, 2)
+WHITE = Color(255, 255, 255)
+
+component Moth
+  x: Float32
+  y: Float32
+  frame: Int32
+end
+
+gpu system show
+  each Moth do |m|
+    pic = WALK[m.frame]
+    Draw.image(m.x, m.y, pic, 4, WHITE)
+  end
+  each Moth do |m|
+    m.x += 2.0
+  end
+end
+
+spawn Moth(4, 4, 0)
+spawn Moth(20, 4, -1)
+spawn Moth(36, 4, 5)
+spawn Moth(52, 4, -8)
+
+Window.open("ImageGpuUnbounded", 80, 32)
+World.tick
+World.tick
+puts "ticks: #{Time.tick}"

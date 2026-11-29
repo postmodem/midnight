@@ -1,0 +1,5 @@
+{"kind":"midnight","format":2,"version":"VERSION"}
+{"kind":"asset","file":"tests/json/assets.12am","line":5,"name":"SQUARE","type":"image","width":4,"height":4,"crc":"817b70ff","path":"art/square.png"}
+{"kind":"asset","file":"tests/json/assets.12am","line":6,"name":"WALK","type":"sheet","width":8,"height":4,"crc":"6953f783","path":"art/walk.png","cell_width":2,"cell_height":2,"frames":8,"columns":4}
+{"kind":"asset","file":"tests/json/assets.12am","line":7,"name":"DOT","type":"image","width":2,"height":2,"crc":"4fbe2544"}
+{"kind":"assets","count":3,"texels":52,"limit":33554432}

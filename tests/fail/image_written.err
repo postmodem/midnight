@@ -1,0 +1,77 @@
+error: the picture has 2 rows; the image is 3 high
+ --> tests/fail/image_written.12am:6:34
+  |
+6 | WRONG_ROWS = Image(2, 3, GREENS, [
+  |                                  ^ a picture has one row for each texel of its height
+
+error: row 1 has 3 characters; the image is 4 wide
+  --> tests/fail/image_written.12am:13:3
+   |
+13 |   "012",
+   |   ^^^^^ a row has one character for each texel
+
+error: row 2 has 5 characters; the image is 4 wide
+  --> tests/fail/image_written.12am:14:3
+   |
+14 |   "01201"
+   |   ^^^^^^^ a row has one character for each texel
+
+error: `x` is not a texel
+  --> tests/fail/image_written.12am:18:4
+   |
+18 |   "xAF"
+   |    ^ write `.` for a clear texel, or `0` to `9` and `a` to `f` for a color
+
+error: `A` is not a texel
+  --> tests/fail/image_written.12am:18:5
+   |
+18 |   "xAF"
+   |     ^ write it in lower case: `a`
+
+error: `F` is not a texel
+  --> tests/fail/image_written.12am:18:6
+   |
+18 |   "xAF"
+   |      ^ write it in lower case: `f`
+
+error: `7` is past the picture's colors
+  --> tests/fail/image_written.12am:22:5
+   |
+22 |   "07"
+   |     ^ `GREENS` has 3 colors: `0` to `2`
+
+error: `2` is past the picture's colors
+  --> tests/fail/image_written.12am:26:5
+   |
+26 |   "02"
+   |     ^ the list has 2 colors: `0` to `1`
+
+error: `1` is past the picture's colors
+  --> tests/fail/image_written.12am:30:5
+   |
+30 |   "01"
+   |     ^ the list has 1 color: `0`
+
+error: the colors of a picture are written out
+  --> tests/fail/image_written.12am:33:27
+   |
+33 | BAD_PALETTE = Image(1, 1, 123, [
+   |                           ^^^ a list of `Color(r, g, b)` with numbers, or a constant written so
+
+error: the colors of a picture are written out
+  --> tests/fail/image_written.12am:37:25
+   |
+37 | BAD_COLOR = Image(1, 1, [Color(1 + 1, 2, 3)], [
+   |                         ^^^^^^^^^^^^^^^^^^^^ a list of `Color(r, g, b)` with numbers, or a constant written so
+
+error: the rows of a picture are written out
+  --> tests/fail/image_written.12am:42:3
+   |
+42 |   "0\n"
+   |   ^^^^^ each row is a plain string with no escape and no interpolation
+
+error: `TOO_BIG` is 8193 by 1 texels
+  --> tests/fail/image_written.12am:45:17
+   |
+45 | TOO_BIG = Image(8193, 1, GREENS, [
+   |                 ^^^^^^^ an image has at most 8192 texels a side

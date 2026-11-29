@@ -1,0 +1,101 @@
+error: unknown method `flip_h` for `Image`
+ --> tests/fail/image_toolkit_members.12am:7:11
+  |
+7 | puts HERO.flip_h
+  |           ^^^^^^ `.flip_x` mirrors left to right and `.flip_y` top to bottom
+
+error: unknown method `flip_v` for `Image`
+ --> tests/fail/image_toolkit_members.12am:8:11
+  |
+8 | puts HERO.flip_v
+  |           ^^^^^^ `.flip_x` mirrors left to right and `.flip_y` top to bottom
+
+error: unknown method `flipped` for `Image`
+ --> tests/fail/image_toolkit_members.12am:9:11
+  |
+9 | puts HERO.flipped
+  |           ^^^^^^^ `.flip_x` mirrors left to right and `.flip_y` top to bottom
+
+error: unknown method `mirror` for `Image`
+  --> tests/fail/image_toolkit_members.12am:10:11
+   |
+10 | puts HERO.mirror
+   |           ^^^^^^ `.flip_x` mirrors left to right and `.flip_y` top to bottom
+
+error: unknown method `flip` for `Image`
+  --> tests/fail/image_toolkit_members.12am:11:11
+   |
+11 | puts HERO.flip(true)
+   |           ^^^^ `.flip_x` mirrors left to right and `.flip_y` top to bottom
+
+error: a sheet has `frames`, `columns` and `rows`
+  --> tests/fail/image_toolkit_members.12am:12:11
+   |
+12 | puts WALK.frame(0)
+   |           ^^^^^ a frame is `WALK[i]`
+
+error: a sheet has `frames`, `columns` and `rows`
+  --> tests/fail/image_toolkit_members.12am:13:11
+   |
+13 | puts WALK.cell(0)
+   |           ^^^^ a frame is `WALK[i]`
+
+error: a sheet has `frames`, `columns` and `rows`
+  --> tests/fail/image_toolkit_members.12am:14:11
+   |
+14 | puts WALK.get(0)
+   |           ^^^ a frame is `WALK[i]`
+
+error: a sheet has `frames`, `columns` and `rows`
+  --> tests/fail/image_toolkit_members.12am:15:11
+   |
+15 | puts WALK.sub(0, 0, 4, 4)
+   |           ^^^ a frame is `WALK[i]`
+
+error: unknown method `next` for `Image`
+  --> tests/fail/image_toolkit_members.12am:16:11
+   |
+16 | puts HERO.next
+   |           ^^^^ a frame is chosen by its number: `WALK[i]`
+
+error: unknown method `prev` for `Image`
+  --> tests/fail/image_toolkit_members.12am:17:11
+   |
+17 | puts HERO.prev
+   |           ^^^^ a frame is chosen by its number: `WALK[i]`
+
+error: unknown method `previous` for `Image`
+  --> tests/fail/image_toolkit_members.12am:18:11
+   |
+18 | puts HERO.previous
+   |           ^^^^^^^^ a frame is chosen by its number: `WALK[i]`
+
+error: a sheet has `frames`, `columns` and `rows`
+  --> tests/fail/image_toolkit_members.12am:19:11
+   |
+19 | puts WALK.next
+   |           ^^^^ a frame is chosen by its number: `WALK[i]`
+
+error: a sheet has `frames`, `columns` and `rows`
+  --> tests/fail/image_toolkit_members.12am:20:11
+   |
+20 | puts WALK.prev
+   |           ^^^^ a frame is chosen by its number: `WALK[i]`
+
+error: a sheet has `frames`, `columns` and `rows`
+  --> tests/fail/image_toolkit_members.12am:21:11
+   |
+21 | puts WALK.previous
+   |           ^^^^^^^^ a frame is chosen by its number: `WALK[i]`
+
+error: unknown method `w` for `Image`
+  --> tests/fail/image_toolkit_members.12am:22:11
+   |
+22 | puts HERO.w
+   |           ^ `.width`, `.height`
+
+error: unknown method `h` for `Image`
+  --> tests/fail/image_toolkit_members.12am:23:11
+   |
+23 | puts HERO.h
+   |           ^ `.width`, `.height`

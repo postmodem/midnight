@@ -1,0 +1,12 @@
+# expect: files that are not PNG (JPEG, GIF, BMP, WebP, QOI, other, empty), a damaged PNG, and a PNG with a side above 8192 each report one error at the path string
+# at: lines 4 to 8, JPEG, GIF, BMP, WebP and QOI; lines 9 and 10, non-PNG and empty; line 11, damaged PNG; line 12, side above 8192
+
+A = Image("art/photo.jpg")
+B = Image("art/anim.gif")
+C = Image("art/pic.bmp")
+D = Image("art/pic.webp")
+E = Image("art/pic.qoi")
+F = Image("art/bad.png")
+G = Image("art/empty.png")
+H = Image("art/damaged.png")
+I = Image("art/too_wide.png")

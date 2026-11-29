@@ -1,0 +1,5 @@
+error: the program's images hold 50331648 texels
+ --> tests/fail/image_limits.12am:6:1
+  |
+6 | C = Image("art/big4096.png")
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a program has at most 33554432

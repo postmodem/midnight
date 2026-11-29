@@ -1,0 +1,95 @@
+error: unknown function `draw_image`
+ --> tests/fail/image_toolkit_names.12am:6:1
+  |
+6 | draw_image(0, 0, HERO)
+  | ^^^^^^^^^^ write `Draw.image(x, y, image, scale, color)`
+
+error: unknown function `draw_sprite`
+ --> tests/fail/image_toolkit_names.12am:7:1
+  |
+7 | draw_sprite(0, 0, HERO)
+  | ^^^^^^^^^^^ write `Draw.image(x, y, image, scale, color)`
+
+error: unknown function `draw_texture`
+ --> tests/fail/image_toolkit_names.12am:8:1
+  |
+8 | draw_texture(0, 0, HERO)
+  | ^^^^^^^^^^^^ write `Draw.image(x, y, image, scale, color)`
+
+error: unknown function `blit`
+ --> tests/fail/image_toolkit_names.12am:9:1
+  |
+9 | blit(HERO, 0, 0)
+  | ^^^^ write `Draw.image(x, y, image, scale, color)`
+
+error: unknown function `spr`
+  --> tests/fail/image_toolkit_names.12am:10:1
+   |
+10 | spr(HERO, 0, 0)
+   | ^^^ write `Draw.image(x, y, image, scale, color)`
+
+error: unknown type `Sprite`
+  --> tests/fail/image_toolkit_names.12am:11:5
+   |
+11 | a = Sprite(HERO)
+   |     ^^^^^^ write `Draw.image(x, y, image, scale, color)`: an image is drawn by a statement each tick
+
+error: unknown type `Texture`
+  --> tests/fail/image_toolkit_names.12am:12:5
+   |
+12 | b = Texture("art/ok.png")
+   |     ^^^^^^^ write `Draw.image(x, y, image, scale, color)`: an image is drawn by a statement each tick
+
+error: unknown type `Bitmap`
+  --> tests/fail/image_toolkit_names.12am:13:5
+   |
+13 | c = Bitmap("art/ok.png")
+   |     ^^^^^^ write `Draw.image(x, y, image, scale, color)`: an image is drawn by a statement each tick
+
+error: unknown type `Surface`
+  --> tests/fail/image_toolkit_names.12am:14:5
+   |
+14 | d = Surface(4, 4)
+   |     ^^^^^^^ write `Draw.image(x, y, image, scale, color)`: an image is drawn by a statement each tick
+
+error: unknown component `Sprite`
+  --> tests/fail/image_toolkit_names.12am:15:7
+   |
+15 | spawn Sprite
+   |       ^^^^^^ write `Draw.image(x, y, image, scale, color)`: an image is drawn by a statement each tick
+
+error: unknown function `load_image`
+  --> tests/fail/image_toolkit_names.12am:16:5
+   |
+16 | e = load_image("art/ok.png")
+   |     ^^^^^^^^^^ images are read when the program is built: `HERO = Image("hero.png")` at the top level
+
+error: unknown function `load_texture`
+  --> tests/fail/image_toolkit_names.12am:17:5
+   |
+17 | f = load_texture("art/ok.png")
+   |     ^^^^^^^^^^^^ images are read when the program is built: `HERO = Image("hero.png")` at the top level
+
+error: unknown function `load_sprite`
+  --> tests/fail/image_toolkit_names.12am:18:5
+   |
+18 | g = load_sprite("art/ok.png")
+   |     ^^^^^^^^^^^ images are read when the program is built: `HERO = Image("hero.png")` at the top level
+
+error: unknown method `load` for `Image`
+  --> tests/fail/image_toolkit_names.12am:19:11
+   |
+19 | h = Image.load("art/ok.png")
+   |           ^^^^ images are read when the program is built: `HERO = Image("hero.png")` at the top level
+
+error: unknown method `open` for `Image`
+  --> tests/fail/image_toolkit_names.12am:20:11
+   |
+20 | i = Image.open("art/ok.png")
+   |           ^^^^ images are read when the program is built: `HERO = Image("hero.png")` at the top level
+
+error: unknown method `new` for `Image`
+  --> tests/fail/image_toolkit_names.12am:21:11
+   |
+21 | j = Image.new(4, 4)
+   |           ^^^ images are read when the program is built: `HERO = Image("hero.png")` at the top level

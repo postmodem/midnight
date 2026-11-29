@@ -1,0 +1,23 @@
+error: `Image` is a built-in name and can't be redefined
+ --> tests/fail/image_builtin_names.12am:4:8
+  |
+4 | struct Image
+  |        ^^^^^
+
+error: `Sheet` is a built-in name and can't be redefined
+ --> tests/fail/image_builtin_names.12am:8:11
+  |
+8 | component Sheet
+  |           ^^^^^
+
+error: `Image` is a built-in name and can't be redefined
+  --> tests/fail/image_builtin_names.12am:12:6
+   |
+12 | enum Image
+   |      ^^^^^
+
+error: `Sheet` is a built-in name and can't be redefined
+  --> tests/fail/image_builtin_names.12am:16:1
+   |
+16 | Sheet = 1
+   | ^^^^^

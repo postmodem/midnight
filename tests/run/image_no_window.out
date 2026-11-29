@@ -1,0 +1,5 @@
+square: SQUARE 4x4
+walk: 8 4x2 WALK[0] WALK[7]
+dot: DOT 2x2
+eq: true true true
+empty: Image() 0x0

@@ -1,0 +1,21 @@
+# A sheet indexed out of range in a GPU system: reports the sheet's name
+# without a value.
+# Expected: index out of range for WALK
+
+WALK = Sheet("art/walk.png", 2, 2)
+
+component Moth
+  frame: Int32
+  pic: Image = Image()
+end
+
+gpu system pick
+  each Moth do |m|
+    m.pic = WALK[m.frame]
+  end
+end
+
+spawn Moth(0)
+spawn Moth(8)
+spawn Moth(3)
+World.tick

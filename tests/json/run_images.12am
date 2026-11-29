@@ -1,0 +1,28 @@
+# json: run
+# A driven window whose frame draws images and whose `query` and
+# `resource` inspect `Image` fields.
+
+SQUARE = Image("art/square.png")
+WALK = Sheet("art/walk.png", 2, 2)
+WHITE = Color(255, 255, 255)
+
+component Sprite
+  pic: Image = Image()
+end
+
+resource Art
+  active: Image = WALK[2].flip_x
+  blank: Image = Image()
+end
+
+system show
+  Draw.image(4, 8.5, SQUARE, 2, WHITE)
+  Draw.image(16, 8, WALK[5].flip_x.flip_y, 3, Color(200, 150, 100, 180))
+  Draw.image(0, 0, Image(), 1, WHITE)
+end
+
+spawn Sprite(SQUARE)
+spawn Sprite(WALK[3].flip_y)
+spawn Sprite(Image())
+Window.open("JsonImages", 64, 48)
+World.tick

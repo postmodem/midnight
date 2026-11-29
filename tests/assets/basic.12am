@@ -1,0 +1,10 @@
+# Image, sheet, and written picture declarations listed by `midnight assets`.
+
+SQUARE = Image("art/square.png")
+WALK = Sheet("art/walk.png", 2, 2)
+DOT = Image(2, 2, [Color(255, 0, 0), Color(0, 255, 0)], [
+  "0.",
+  ".1"
+])
+
+puts SQUARE

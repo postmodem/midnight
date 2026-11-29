@@ -175,6 +175,8 @@
           "window_frames"
           "window_drawn"
           "text_stats"
+          "image_stats"
+          "the_limit_of_texels"
           "session_capture"
         ];
 

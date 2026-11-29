@@ -469,3 +469,146 @@ fn report_lists_how_draws_failed() {
     assert!(text.contains("- A rectangle placed by its center: poster/haiku/2.1\n"));
     assert!(!report::render(&fixture_json("results-a.json")).contains("## Draws"));
 }
+
+#[test]
+fn image_draws_are_parsed_and_compared() {
+    let want = "draws: 1 tick, 64x64, 3 draws
+  Window.background = Color(0, 0, 0, 255)
+  Draw.image(10.0, 20.0, WALK[1].flip_x, 2.0, Color(255, 255, 255, 255))
+  Draw.image(0.0, 0.0, HERO.flip_x.flip_y, 1.5, Color(255, 255, 255, 128))
+  Draw.image(4.0, 8.0, Image(), 1.0, Color(255, 255, 255, 255))
+";
+    let respelt = "draws: 1 tick, 64x64, 3 draws
+  Window.background = Color(0, 0, 0, 255)
+  Draw.image(10, 20.00, WALK[1].flip_x, 2, Color(255, 255, 255, 255))
+  Draw.image(0, 0, HERO.flip_x.flip_y, 1.50, Color(255, 255, 255, 128))
+  Draw.image(4, 8, Image(), 1, Color(255, 255, 255, 255))
+";
+    assert_eq!(diff(respelt, want, false), None);
+    assert_eq!(
+        diff(
+            &want.replace("WALK[1].flip_x", "WALK[0].flip_x"),
+            want,
+            false
+        )
+        .map(|x| x.how)
+        .as_deref(),
+        Some("differs")
+    );
+    assert_eq!(
+        diff(
+            &want.replace("WALK[1].flip_x", "WALK[1].flip_y"),
+            want,
+            false
+        )
+        .map(|x| x.how)
+        .as_deref(),
+        Some("differs")
+    );
+    assert_eq!(
+        diff(
+            &want.replace("HERO.flip_x.flip_y", "OTHER.flip_x.flip_y"),
+            want,
+            false
+        )
+        .map(|x| x.how)
+        .as_deref(),
+        Some("differs")
+    );
+}
+
+#[test]
+fn sheet_task_grades_with_copied_png() {
+    let _turn = crate::help::grading();
+    let d = Temp::new();
+    let compiler = match std::env::var("MIDNIGHT_BIN") {
+        Ok(bin) if !bin.is_empty() => bin,
+        _ => {
+            let bin = env!("CARGO_BIN_EXE_midnight");
+            let cc = std::env::var("MIDNIGHT_CC")
+                .ok()
+                .filter(|v| !v.is_empty())
+                .or_else(|| crate::tools::which("clang"))
+                .or_else(|| crate::tools::which("cc"))
+                .expect("a C compiler on PATH or MIDNIGHT_CC");
+            let mut body = format!("export MIDNIGHT_CC='{cc}'\n");
+            for var in ["MIDNIGHT_GPU_FLAGS", "MIDNIGHT_WINDOW_FLAGS"] {
+                if let Ok(val) = std::env::var(var)
+                    && !val.is_empty()
+                {
+                    body.push_str(&format!("export {var}='{val}'\n"));
+                }
+            }
+            body.push_str(&format!("exec '{bin}' \"$@\"\n"));
+            let wrapper = d.path("midnight-wrap");
+            script(&wrapper, &body);
+            wrapper
+        }
+    };
+
+    let png_src = format!("{}/tests/png/s04n3p01.png", crate::help::repo());
+    let png_other = format!("{}/tests/png/s02n3p01.png", crate::help::repo());
+    let expected_draws = "draws: 1 tick, 64x64, 1 draw
+  Window.background = Color(0, 0, 0, 255)
+  Draw.image(10.0, 20.0, WALK[3].flip_x, 2.0, Color(255, 255, 255, 255))
+";
+    d.write("task/TASK.md", "Draw frame 3 of art/walk.png flipped.\n");
+    d.write("task/meta", "areas: draw window\ndraws: in order\n");
+    d.write("task/expected.out", "4\n");
+    d.write("task/expected.draws", expected_draws);
+    d.write("task/check.drive", "tick\ndraws\n");
+    let given_png = d.path("task/given/art/walk.png");
+    crate::proc::mkdir_p(&crate::text::dirname(&given_png)).expect("mkdir");
+    crate::proc::copy(&png_src, &given_png).expect("copy given png");
+
+    let task = Task::new(&d.path("task")).expect("a task");
+    let hash_before = task.sha256().expect("a hash");
+
+    let solution = "\
+WALK = Sheet(\"art/walk.png\", 2, 2)
+
+system show
+  Draw.image(10, 20, WALK[3].flip_x, 2, Color(255, 255, 255))
+end
+
+Window.background = Color(0, 0, 0)
+Window.open(\"Sheet\", 64, 64)
+puts WALK.frames
+World.tick
+";
+    d.write("work/solution.12am", solution);
+    let work_png = d.path("work/art/walk.png");
+    crate::proc::mkdir_p(&crate::text::dirname(&work_png)).expect("mkdir");
+    crate::proc::copy(&given_png, &work_png).expect("copy work png");
+
+    let keep = d.path("keep");
+    let g = grade::grade(&task, &d.path("work"), &compiler, Some(&keep)).expect("a grade");
+    assert_eq!(g.get("verdict").as_str(), Some("pass"), "{g:?}");
+    assert_eq!(
+        g.get("checks"),
+        &Value::Obj(obj! { "build" => true, "output" => true, "draws" => true })
+    );
+    assert_eq!(
+        crate::proc::read(&format!("{keep}/graded.draws")).expect("kept"),
+        expected_draws
+    );
+
+    // Wrong frame fails only `draws`, proving the sheet built and ran.
+    d.write(
+        "wrong/solution.12am",
+        &solution.replace("WALK[3].flip_x", "WALK[0].flip_x"),
+    );
+    let wrong_png = d.path("wrong/art/walk.png");
+    crate::proc::mkdir_p(&crate::text::dirname(&wrong_png)).expect("mkdir");
+    crate::proc::copy(&given_png, &wrong_png).expect("copy wrong png");
+    let g = grade::grade(&task, &d.path("wrong"), &compiler, None).expect("a grade");
+    assert_eq!(g.get("verdict").as_str(), Some("fail"), "{g:?}");
+    assert_eq!(
+        g.get("checks"),
+        &Value::Obj(obj! { "build" => true, "output" => true, "draws" => false })
+    );
+
+    // Changing the given PNG changes the task's hash.
+    crate::proc::copy(&png_other, &given_png).expect("replace given png");
+    assert_ne!(hash_before, task.sha256().expect("a hash"));
+}

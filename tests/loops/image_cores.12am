@@ -1,0 +1,23 @@
+# expect: every loop runs on several cores; indexing a sheet, mirroring
+# an image and calling `Draw.image` do not keep a loop on one core.
+
+WALK = Sheet("art/walk.png", 2, 2)
+WHITE = Color(255, 255, 255)
+
+component Moth
+  x: Float
+  y: Float
+  frame: Int
+  pic: Image = Image()
+end
+
+system animate
+  each Moth do |m|
+    pic = WALK[m.frame % WALK.frames]
+    pic = pic.flip_x if m.frame % 2 == 1
+    m.pic = pic
+    Draw.image(m.x, m.y, pic, 2, WHITE)
+  end
+end
+
+Window.open("ImageCores", 64, 48)

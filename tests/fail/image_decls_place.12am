@@ -1,0 +1,21 @@
+# expect: `Image(path)`, `Image(w, h, colors, rows)` and `Sheet(…)` must be declared at the top level, never in a system, a function, an argument, a field default or a list
+# at: line 7, field default; line 11, assigned to `player` in a system; line 12, assigned to `run` in a system; line 13, argument to `Draw.image`; line 14, element of a list; line 18, `Image(path)` in a function; line 19, written `Image` in a function; line 20, `Sheet` in a function
+
+Window.open("Place", 64, 48)
+
+component Sprite
+  picture: Image = Image("art/ok.png")
+end
+
+system show
+  player = Image("art/ok.png")
+  run = Sheet("art/sheet.png", 4, 2)
+  Draw.image(0, 0, Image("art/ok.png"), 1, Color(255, 255, 255))
+  xs = [Image("art/ok.png")]
+end
+
+def load_all()
+  puts Image("art/ok.png")
+  puts Image(1, 1, [Color(255, 255, 255)], ["0"])
+  puts Sheet("art/sheet.png", 4, 2)
+end

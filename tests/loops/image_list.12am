@@ -1,0 +1,20 @@
+# expect: the loop stays on one core for rule 1, a list, because it reads
+# from a list of images.
+
+WALK = Sheet("art/walk.png", 2, 2)
+RUN = [WALK[0], WALK[1], WALK[2], WALK[3]]
+WHITE = Color(255, 255, 255)
+
+component Moth
+  x: Float
+  y: Float
+  step: Int
+end
+
+system show
+  each Moth do |m|
+    Draw.image(m.x, m.y, RUN[m.step % 4], 2, WHITE)
+  end
+end
+
+Window.open("ImageList", 64, 48)

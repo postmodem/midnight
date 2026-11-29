@@ -1,0 +1,8 @@
+draws: 1 tick, 96x64, 6 draws
+  Window.background = Color(0, 0, 0, 255)
+  Draw.rect(0.0, 0.0, 96.0, 64.0, Color(24, 28, 40, 255))
+  Draw.image(4.0, 4.0, SWATCH, 4.0, Color(255, 255, 255, 255))
+  Draw.image(36.0, 4.0, INLINE_PIC, 4.0, Color(255, 255, 255, 255))
+  Draw.image(60.0, 4.0, BLUE_GEM, 4.0, Color(255, 255, 255, 255))
+  Draw.image(60.0, 28.0, GOLD_GEM, 4.0, Color(255, 255, 255, 255))
+  Draw.image(4.0, 28.0, SWATCH.flip_x, 4.0, Color(255, 255, 255, 192))

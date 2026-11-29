@@ -1,0 +1,6 @@
+# expect: declaring more than 33,554,432 texels in one program reports the texel total at the declaration that crosses the limit
+# at: line 6, the third 4096 by 4096 image taking the total to 50,331,648 texels
+
+A = Image("art/big4096.png")
+B = Image("art/big4096.png")
+C = Image("art/big4096.png")

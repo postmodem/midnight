@@ -1,0 +1,24 @@
+# A program that declares no image at all, yet draws `Image()`, a
+# component field holding `Image()`, and a resource field holding `Image()`.
+
+component Holder
+  pic: Image = Image()
+end
+
+resource Blank
+  pic: Image = Image()
+end
+
+system show
+  Draw.rect(4, 4, 40, 24, Color(40, 120, 200))
+  Draw.image(8, 8, Image(), 2, Color(255, 255, 255))
+  Draw.image(12, 8, Blank.pic, 3, Color(255, 255, 255))
+  each Holder do |h|
+    Draw.image(16, 8, h.pic.flip_x, 4, Color(255, 255, 255))
+  end
+end
+
+spawn Holder()
+Window.open("EmptyOnly", 48, 32)
+World.tick
+puts "empty: #{Blank.pic} #{Blank.pic.width}x#{Blank.pic.height}"

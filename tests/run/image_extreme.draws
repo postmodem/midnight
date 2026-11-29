@@ -1,0 +1,12 @@
+draws: 1 tick, 4096x4, 4 draws
+  Window.background = Color(0, 0, 0, 255)
+  Draw.image(4090.35, 0.0, WIDE, 0.00005, Color(255, 255, 255, 255))
+  Draw.image(4090.47, 1.0, WIDE, 0.00001, Color(255, 255, 255, 255))
+  Draw.image(-1000000.0, 2.0, WIDE, 128.0, Color(255, 255, 255, 255))
+  Draw.image(-1000000.0, 3.0, WIDE.flip_x, 128.0, Color(255, 255, 255, 255))
+draws: 2 ticks, 8192x4, 4 draws
+  Window.background = Color(0, 0, 0, 255)
+  Draw.image(8190.35, 0.0, WIDE, 0.00005, Color(255, 255, 255, 255))
+  Draw.image(8190.47, 1.0, WIDE, 0.00001, Color(255, 255, 255, 255))
+  Draw.image(8191.45, 2.0, WIDE, 0.00001, Color(255, 255, 255, 255))
+  Draw.image(-1000000.0, 3.0, WIDE, 128.0, Color(255, 255, 255, 255))

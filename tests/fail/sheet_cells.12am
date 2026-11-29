@@ -1,0 +1,14 @@
+# expect: `Sheet` checks argument form, path literal, cell sizes as positive whole numbers, and divisibility of width before height
+# at: line 6, width not divisible by 6; line 7, height not divisible by 5 (width divides); lines 8 to 10, non-positive or non-integer cell sizes; lines 11 and 12, wrong argument counts; line 13, named argument; line 14, non-literal path
+
+NAME = "art/sheet.png"
+
+BAD_W = Sheet("art/sheet.png", 6, 4)
+BAD_H = Sheet("art/sheet.png", 4, 5)
+ZERO_W = Sheet("art/sheet.png", 0, 4)
+NEG_H = Sheet("art/sheet.png", 4, -2)
+FLOAT_W = Sheet("art/sheet.png", 1.5, 4)
+FEW = Sheet("art/sheet.png")
+MANY = Sheet("art/sheet.png", 4, 4, 1)
+NAMED = Sheet(path: "art/sheet.png", 4, 4)
+NON_LIT = Sheet(NAME, 4, 4)

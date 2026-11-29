@@ -1,0 +1,47 @@
+# expect: written picture errors: wrong row count, ragged rows (each reported), disallowed character, uppercase hex `A`..`F`, digit past colors (named constant and inline list, 1 color and several), non-literal colors or Color element, escaped row string, and side above 8192
+# at: line 6, wrong row count; lines 13 and 14, two ragged rows; line 18, `x`, `A` and `F`; line 22, `7` past named `GREENS`; line 26, `2` past inline list; line 30, `1` past 1-color inline list; lines 33 and 37, non-literal colors and non-literal Color element; line 42, escaped string row; line 45, side above 8192
+
+GREENS = [Color(20, 90, 40), Color(40, 170, 60), Color(250, 250, 250)]
+
+WRONG_ROWS = Image(2, 3, GREENS, [
+  "00",
+  "00"
+])
+
+RAGGED = Image(4, 3, GREENS, [
+  "0120",
+  "012",
+  "01201"
+])
+
+BAD_CHARS = Image(3, 1, GREENS, [
+  "xAF"
+])
+
+PAST_NAMED = Image(2, 1, GREENS, [
+  "07"
+])
+
+PAST_INLINE = Image(2, 1, [Color(1, 2, 3), Color(4, 5, 6)], [
+  "02"
+])
+
+PAST_ONE = Image(2, 1, [Color(1, 2, 3)], [
+  "01"
+])
+
+BAD_PALETTE = Image(1, 1, 123, [
+  "0"
+])
+
+BAD_COLOR = Image(1, 1, [Color(1 + 1, 2, 3)], [
+  "0"
+])
+
+BAD_ROW = Image(2, 1, GREENS, [
+  "0\n"
+])
+
+TOO_BIG = Image(8193, 1, GREENS, [
+  "0"
+])

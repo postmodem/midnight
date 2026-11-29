@@ -1,0 +1,71 @@
+error: `Draw.image` takes an `Image` to draw
+  --> tests/fail/draw_image_types.12am:12:20
+   |
+12 |   Draw.image(8, 8, "art/ok.png", 2, WHITE)
+   |                    ^^^^^^^^^^^^ declare the image at the top level, as `HERO = Image("art/ok.png")`, and draw `HERO`
+
+error: `Draw.image` takes an `Image` to draw
+  --> tests/fail/draw_image_types.12am:13:20
+   |
+13 |   Draw.image(8, 8, path, 2, WHITE)
+   |                    ^^^^ declare the image at the top level, as `HERO = Image("…")`, and draw `HERO`
+
+error: `Draw.image` takes an `Image` to draw
+  --> tests/fail/draw_image_types.12am:14:20
+   |
+14 |   Draw.image(8, 8, 0, 2, WHITE)
+   |                    ^ a frame of a sheet is written `SHEET[n]`
+
+error: `WALK` is a sheet of 24 frames
+  --> tests/fail/draw_image_types.12am:15:20
+   |
+15 |   Draw.image(8, 8, WALK, 2, WHITE)
+   |                    ^^^^ draw one: `WALK[i]`
+
+error: `ONE` is a sheet of 1 frame
+  --> tests/fail/draw_image_types.12am:16:20
+   |
+16 |   Draw.image(8, 8, ONE, 2, WHITE)
+   |                    ^^^ draw one: `ONE[i]`
+
+error: a scale is greater than zero
+  --> tests/fail/draw_image_types.12am:17:26
+   |
+17 |   Draw.image(8, 8, HERO, -2, WHITE)
+   |                          ^^ mirror with `image.flip_x` or `image.flip_y`
+
+error: a scale is greater than zero
+  --> tests/fail/draw_image_types.12am:18:26
+   |
+18 |   Draw.image(8, 8, HERO, -0.5, WHITE)
+   |                          ^^^^ mirror with `image.flip_x` or `image.flip_y`
+
+error: expected `Float`, found `Bool`
+  --> tests/fail/draw_image_types.12am:19:14
+   |
+19 |   Draw.image(true, false, true, "big", 123)
+   |              ^^^^ `Draw.image(x, y, image, scale, color)`
+
+error: expected `Float`, found `Bool`
+  --> tests/fail/draw_image_types.12am:19:20
+   |
+19 |   Draw.image(true, false, true, "big", 123)
+   |                    ^^^^^ `Draw.image(x, y, image, scale, color)`
+
+error: expected `Image`, found `Bool`
+  --> tests/fail/draw_image_types.12am:19:27
+   |
+19 |   Draw.image(true, false, true, "big", 123)
+   |                           ^^^^ `Draw.image(x, y, image, scale, color)`
+
+error: expected `Float`, found `String`
+  --> tests/fail/draw_image_types.12am:19:33
+   |
+19 |   Draw.image(true, false, true, "big", 123)
+   |                                 ^^^^^ `Draw.image(x, y, image, scale, color)`
+
+error: expected `Color`, found `Int`
+  --> tests/fail/draw_image_types.12am:19:40
+   |
+19 |   Draw.image(true, false, true, "big", 123)
+   |                                        ^^^ `Draw.image(x, y, image, scale, color)`

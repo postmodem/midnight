@@ -1,0 +1,83 @@
+error: a path in source is relative
+ --> tests/fail/image_paths.12am:4:11
+  |
+4 | A = Image("/art/ok.png")
+  |           ^^^^^^^^^^^^^ name the file from this file's directory
+
+error: a path separates its parts with `/`
+ --> tests/fail/image_paths.12am:5:11
+  |
+5 | B = Image("art\\ok.png")
+  |           ^^^^^^^^^^^^^ write `/` on every system
+
+error: a path has an empty part
+ --> tests/fail/image_paths.12am:6:11
+  |
+6 | C = Image("")
+  |           ^^ parts are names with one "/" between them
+
+error: a path has an empty part
+ --> tests/fail/image_paths.12am:7:11
+  |
+7 | D = Image("art//ok.png")
+  |           ^^^^^^^^^^^^^ parts are names with one "/" between them
+
+error: a path has an empty part
+ --> tests/fail/image_paths.12am:8:11
+  |
+8 | E = Image("art/")
+  |           ^^^^^^ parts are names with one "/" between them
+
+error: a path can't have `.`
+ --> tests/fail/image_paths.12am:9:11
+  |
+9 | F = Image("./art/ok.png")
+  |           ^^^^^^^^^^^^^^ a file names files in its own directory or below it
+
+error: a path can't have `..`
+  --> tests/fail/image_paths.12am:10:11
+   |
+10 | G = Image("../ok.png")
+   |           ^^^^^^^^^^^ a file names files in its own directory or below it
+
+error: a path can't have `é`
+  --> tests/fail/image_paths.12am:11:11
+   |
+11 | H = Image("art/café.png")
+   |           ^^^^^^^^^^^^^^ use letters, digits, "_", "-", "." and spaces, and rename the file to match
+
+error: a part of a path can't begin or end with a space
+  --> tests/fail/image_paths.12am:12:11
+   |
+12 | I = Image(" art/ok.png")
+   |           ^^^^^^^^^^^^^ use letters, digits, "_", "-", "." and spaces, and rename the file to match
+
+error: a part of a path can't begin or end with a space
+  --> tests/fail/image_paths.12am:13:11
+   |
+13 | J = Image("art /ok.png")
+   |           ^^^^^^^^^^^^^ use letters, digits, "_", "-", "." and spaces, and rename the file to match
+
+error: a part of a path can't end with `.`
+  --> tests/fail/image_paths.12am:14:11
+   |
+14 | K = Image("art/ok.")
+   |           ^^^^^^^^^ use letters, digits, "_", "-", "." and spaces, and rename the file to match
+
+error: can't find `tests/fail/art/missing.png`
+  --> tests/fail/image_paths.12am:15:11
+   |
+15 | L = Image("art/missing.png")
+   |           ^^^^^^^^^^^^^^^^^ declared here as "art/missing.png"
+
+error: can't find `tests/fail/art/hero.png`
+  --> tests/fail/image_paths.12am:16:11
+   |
+16 | M = Image("art/hero.png")
+   |           ^^^^^^^^^^^^^^ the file is named `HERO.png`
+
+error: `tests/fail/art/dir` is a directory
+  --> tests/fail/image_paths.12am:17:11
+   |
+17 | N = Image("art/dir")
+   |           ^^^^^^^^^

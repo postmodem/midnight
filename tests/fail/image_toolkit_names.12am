@@ -1,0 +1,21 @@
+# expect: functions, constructors, spawned components and `Image.*` methods named after other toolkits tell you how Midnight declares and draws images
+# at: lines 6 to 10, `draw_image`, `draw_sprite`, `draw_texture`, `blit` and `spr`; lines 11 to 15, `Sprite`, `Texture`, `Bitmap`, `Surface` constructed and `Sprite` spawned; lines 16 to 18, `load_image`, `load_texture` and `load_sprite`; lines 19 to 21, `Image.load`, `Image.open` and `Image.new`
+
+HERO = Image("art/ok.png")
+Window.open("Toolkit", 64, 48)
+draw_image(0, 0, HERO)
+draw_sprite(0, 0, HERO)
+draw_texture(0, 0, HERO)
+blit(HERO, 0, 0)
+spr(HERO, 0, 0)
+a = Sprite(HERO)
+b = Texture("art/ok.png")
+c = Bitmap("art/ok.png")
+d = Surface(4, 4)
+spawn Sprite
+e = load_image("art/ok.png")
+f = load_texture("art/ok.png")
+g = load_sprite("art/ok.png")
+h = Image.load("art/ok.png")
+i = Image.open("art/ok.png")
+j = Image.new(4, 4)

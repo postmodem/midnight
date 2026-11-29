@@ -1,0 +1,5 @@
+error: nothing opens a window for `Draw.image` to draw in
+ --> tests/fail/draw_image_no_window.12am:7:3
+  |
+7 |   Draw.image(8, 8, HERO, 2, Color(255, 255, 255))
+  |   ^^^^^^^^^^ open one with `Window.open(title, width, height)`

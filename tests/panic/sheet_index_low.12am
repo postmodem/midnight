@@ -1,0 +1,7 @@
+# A sheet indexed below `-frames` at runtime.
+# Expected: index -9 out of range for WALK, which has 8 frames
+
+WALK = Sheet("art/walk.png", 2, 2)
+
+i = -9
+puts WALK[i]

@@ -1,0 +1,23 @@
+# expect: member names other toolkits use on images and sheets tell you what to write instead
+# at: lines 7 to 11, `.flip_h`, `.flip_v`, `.flipped`, `.mirror` and `.flip(true)` on an image; lines 12 to 15, `.frame(0)`, `.cell(0)`, `.get(0)` and `.sub(0, 0, 4, 4)` on a sheet; lines 16 to 18, `.next`, `.prev` and `.previous` on an image; lines 19 to 21, `.next`, `.prev` and `.previous` on a sheet; lines 22 and 23, `.w` and `.h` on an image
+
+HERO = Image("art/ok.png")
+WALK = Sheet("art/sheet.png", 4, 2)
+
+puts HERO.flip_h
+puts HERO.flip_v
+puts HERO.flipped
+puts HERO.mirror
+puts HERO.flip(true)
+puts WALK.frame(0)
+puts WALK.cell(0)
+puts WALK.get(0)
+puts WALK.sub(0, 0, 4, 4)
+puts HERO.next
+puts HERO.prev
+puts HERO.previous
+puts WALK.next
+puts WALK.prev
+puts WALK.previous
+puts HERO.w
+puts HERO.h

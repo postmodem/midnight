@@ -1,0 +1,77 @@
+error: an image is declared as a constant
+ --> tests/fail/image_decls.12am:6:10
+  |
+6 | player = Image("art/ok.png")
+  |          ^^^^^^^^^^^^^^^^^^^ write `PLAYER = Image("art/ok.png")`: a constant's name begins with a capital
+
+error: a sheet is declared as a constant
+ --> tests/fail/image_decls.12am:7:7
+  |
+7 | run = Sheet("art/sheet.png", 4, 2)
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ write `RUN = Sheet("art/sheet.png", 4, 2)`: a constant's name begins with a capital
+
+error: a declaration is the whole value of its constant
+ --> tests/fail/image_decls.12am:8:8
+  |
+8 | HERO = Image("art/ok.png").flip_x
+  |        ^^^^^^^^^^^^^^^^^^^ declare `HERO = Image("art/ok.png")` and write `HERO.flip_x` where it is drawn
+
+error: the path of an image is written out
+ --> tests/fail/image_decls.12am:9:20
+  |
+9 | FROM_CONST = Image(PATH)
+  |                    ^^^^ the compiler reads the file when the program is built
+
+error: the path of an image is written out
+  --> tests/fail/image_decls.12am:10:16
+   |
+10 | INTERP = Image("art/#{PATH}")
+   |                ^^^^^^^^^^^^^ the compiler reads the file when the program is built
+
+error: `Image` takes a path, or a width, a height, colors and rows
+  --> tests/fail/image_decls.12am:11:11
+   |
+11 | NUM_ARG = Image(42)
+   |           ^^^^^^^^^ `Image(path)` or `Image(width, height, colors, rows)`
+
+error: `Image` takes a path, or a width, a height, colors and rows
+  --> tests/fail/image_decls.12am:12:12
+   |
+12 | TWO_ARGS = Image("art/ok.png", 2)
+   |            ^^^^^^^^^^^^^^^^^^^^^^ `Image(path)` or `Image(width, height, colors, rows)`
+
+error: `Image` takes a path, or a width, a height, colors and rows
+  --> tests/fail/image_decls.12am:13:14
+   |
+13 | THREE_ARGS = Image("art/ok.png", 2, 3)
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^ `Image(path)` or `Image(width, height, colors, rows)`
+
+error: `Image` takes a path, or a width, a height, colors and rows
+  --> tests/fail/image_decls.12am:14:13
+   |
+14 | FIVE_ARGS = Image("art/ok.png", 1, 2, 3, 4)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Image(path)` or `Image(width, height, colors, rows)`
+
+error: the arguments of `Image` go by position
+  --> tests/fail/image_decls.12am:15:15
+   |
+15 | NAMED = Image(path: "art/ok.png")
+   |               ^^^^ `Image(path)`
+
+error: `Image` takes its size as whole numbers
+  --> tests/fail/image_decls.12am:16:18
+   |
+16 | BAD_SIZE = Image(0, -1, [Color(255, 255, 255)], ["0"])
+   |                  ^ write the number, or a constant made from numbers
+
+error: `Image` takes its size as whole numbers
+  --> tests/fail/image_decls.12am:16:21
+   |
+16 | BAD_SIZE = Image(0, -1, [Color(255, 255, 255)], ["0"])
+   |                     ^^ write the number, or a constant made from numbers
+
+error: `Image` takes its size as whole numbers
+  --> tests/fail/image_decls.12am:17:20
+   |
+17 | FLOAT_SIZE = Image(1.5, 1, [Color(255, 255, 255)], ["0"])
+   |                    ^^^ write the number, or a constant made from numbers

@@ -1,0 +1,12 @@
+square const: 4x4 code: 4x4
+whole const: 8x4 code: 8x4
+walk const: 8 (4x2) code: 8 (4x2)
+wide const: 4 (2x2) code: 4 (2x2)
+jump: WALK[2] 2x2 flip: WALK[2].flip_x 2x2
+first: WALK[0] 2 last: WALK[7].flip_y 2
+empty: 0x0 code: 0x0
+run: 3 WALK[0] WALK[1] WALK[2]
+same file diff decls: false false
+pick 3
+pick -1
+eval dims: 2x2

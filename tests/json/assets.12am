@@ -1,0 +1,12 @@
+# json: assets
+# `midnight assets --format json` for a file image, a sheet and a written
+# picture.
+
+SQUARE = Image("art/square.png")
+WALK = Sheet("art/walk.png", 2, 2)
+DOT = Image(2, 2, [Color(255, 0, 0), Color(0, 255, 0)], [
+  "0.",
+  ".1"
+])
+
+puts SQUARE

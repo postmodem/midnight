@@ -1,0 +1,65 @@
+error: a sheet has `frames`, `columns` and `rows`
+ --> tests/fail/sheet_members.12am:7:11
+  |
+7 | puts WALK.width
+  |           ^^^^^ the size of a frame is `WALK[0].width`
+
+error: a sheet has `frames`, `columns` and `rows`
+ --> tests/fail/sheet_members.12am:8:11
+  |
+8 | puts WALK.height
+  |           ^^^^^^ the size of a frame is `WALK[0].height`
+
+error: a sheet has `frames`, `columns` and `rows`
+ --> tests/fail/sheet_members.12am:9:11
+  |
+9 | puts WALK.length
+  |           ^^^^^^ the number of frames is `WALK.frames`
+
+error: a sheet has `frames`, `columns` and `rows`
+  --> tests/fail/sheet_members.12am:10:11
+   |
+10 | puts WALK.size
+   |           ^^^^ the number of frames is `WALK.frames`
+
+error: a sheet has `frames`, `columns` and `rows`
+  --> tests/fail/sheet_members.12am:11:11
+   |
+11 | puts WALK.count
+   |           ^^^^^ the number of frames is `WALK.frames`
+
+error: `HERO` is one image, not a sheet
+  --> tests/fail/sheet_members.12am:12:6
+   |
+12 | puts HERO[2]
+   |      ^^^^^^^ declare it with `Sheet(path, cell_width, cell_height)`
+
+error: `HERO` is one image, not a sheet
+  --> tests/fail/sheet_members.12am:13:6
+   |
+13 | puts HERO.frames
+   |      ^^^^^^^^^^^ declare it with `Sheet(path, cell_width, cell_height)`
+
+error: `HERO` is one image, not a sheet
+  --> tests/fail/sheet_members.12am:14:6
+   |
+14 | puts HERO.columns
+   |      ^^^^^^^^^^^^ declare it with `Sheet(path, cell_width, cell_height)`
+
+error: `HERO` is one image, not a sheet
+  --> tests/fail/sheet_members.12am:15:6
+   |
+15 | puts HERO.rows
+   |      ^^^^^^^^^ declare it with `Sheet(path, cell_width, cell_height)`
+
+error: `HERO` is one image, not a sheet
+  --> tests/fail/sheet_members.12am:16:6
+   |
+16 | puts HERO.first
+   |      ^^^^^^^^^^ declare it with `Sheet(path, cell_width, cell_height)`
+
+error: `HERO` is one image, not a sheet
+  --> tests/fail/sheet_members.12am:17:6
+   |
+17 | puts HERO.last
+   |      ^^^^^^^^^ declare it with `Sheet(path, cell_width, cell_height)`

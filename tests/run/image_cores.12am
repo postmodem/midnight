@@ -1,0 +1,48 @@
+# A split `each` across three tables that indexes a sheet and draws images:
+# draws join in visiting order regardless of `MIDNIGHT_THREADS`.
+
+WALK = Sheet("art/walk.png", 2, 2)
+WHITE = Color(255, 255, 255)
+
+component Dot
+  id: Int
+end
+
+component Probe
+  id: Int
+end
+
+tag Red
+tag Blue
+
+system show
+  Draw.rect(0, 0, 128, 64, Color(16, 24, 36))
+  each Dot do |dot|
+    each Probe do |probe|
+      if probe.id == dot.id % 200 && dot.id % 59 == 3
+        pic = WALK[dot.id % WALK.frames]
+        pic = pic.flip_x if dot.id % 2 == 1
+        Draw.image((dot.id / 59) * 11 + 4, (dot.id % 3) * 16 + 8, pic, 4, WHITE)
+      end
+    end
+  end
+  Draw.rect(0, 58, 128, 6, Color(60, 120, 180))
+end
+
+600.times do |i|
+  if i % 3 == 0
+    spawn Dot(i), Red
+  elsif i % 3 == 1
+    spawn Dot(i), Blue
+  else
+    spawn Dot(i)
+  end
+end
+200.times do |i|
+  spawn Probe(i)
+end
+
+Window.open("ImageCores", 128, 64)
+World.tick
+World.tick
+puts "ticks: #{Time.tick}"

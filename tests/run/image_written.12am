@@ -1,0 +1,73 @@
+# Written pictures: all sixteen colors (`0`..`9`, `a`..`f`), clear `.`
+# texels, a translucent color, colors given as a list literal and by
+# constant name (including named `Color` constants), and the same rows
+# with two different color lists.
+
+RED = Color(220, 40, 40)
+GHOST = Color(180, 80, 220, 128)
+WHITE = Color(255, 255, 255)
+
+PAL16 = [
+  RED,
+  Color(40, 200, 60),
+  Color(50, 90, 230),
+  Color(240, 210, 40),
+  Color(250, 130, 30),
+  Color(40, 200, 210),
+  Color(200, 60, 180),
+  Color(255, 255, 255),
+  Color(120, 30, 30),
+  Color(30, 110, 50),
+  Color(30, 50, 130),
+  Color(140, 120, 30),
+  Color(150, 80, 20),
+  Color(20, 110, 120),
+  GHOST,
+  Color(80, 80, 80)
+]
+
+SWATCH = Image(6, 4, PAL16, [
+  "01234.",
+  "56789.",
+  "abcdef",
+  ".e.0f."
+])
+
+INLINE_PIC = Image(4, 3, [RED, Color(40, 220, 120), GHOST], [
+  "012.",
+  "2010",
+  ".210"
+])
+
+BLUES = [Color(20, 40, 120), Color(60, 140, 250), Color(200, 230, 255)]
+GOLDS = [Color(140, 90, 10), Color(240, 190, 30), Color(255, 245, 180)]
+
+BLUE_GEM = Image(4, 4, BLUES, [
+  ".00.",
+  "0120",
+  "0110",
+  ".00."
+])
+
+GOLD_GEM = Image(4, 4, GOLDS, [
+  ".00.",
+  "0120",
+  "0110",
+  ".00."
+])
+
+system show
+  Draw.rect(0, 0, 96, 64, Color(24, 28, 40))
+  Draw.image(4, 4, SWATCH, 4, WHITE)
+  Draw.image(36, 4, INLINE_PIC, 4, WHITE)
+  Draw.image(60, 4, BLUE_GEM, 4, WHITE)
+  Draw.image(60, 28, GOLD_GEM, 4, WHITE)
+  Draw.image(4, 28, SWATCH.flip_x, 4, Color(255, 255, 255, 192))
+end
+
+puts "swatch: #{SWATCH} #{SWATCH.width}x#{SWATCH.height}"
+puts "inline: #{INLINE_PIC} #{INLINE_PIC.width}x#{INLINE_PIC.height}"
+puts "gems eq: #{BLUE_GEM == GOLD_GEM}"
+Window.open("Written", 96, 64)
+World.tick
+puts "drawn"

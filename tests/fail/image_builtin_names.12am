@@ -1,0 +1,16 @@
+# expect: `Image` and `Sheet` are built-in names and can't be declared
+# at: line 4, `struct Image`; line 8, `component Sheet`; line 12, `enum Image`; line 16, constant `Sheet`
+
+struct Image
+  w: Int
+end
+
+component Sheet
+  n: Int
+end
+
+enum Image
+  One
+end
+
+Sheet = 1

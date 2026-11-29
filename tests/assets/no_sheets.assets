@@ -1,0 +1,3 @@
+tests/assets/no_sheets.12am:3  SQUARE  image  4x4  "art/square.png"    crc 817b70ff
+tests/assets/no_sheets.12am:4  DOT     image  2x2  written             crc 2f231758
+2 declarations, 20 texels of 33554432

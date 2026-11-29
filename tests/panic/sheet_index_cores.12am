@@ -1,0 +1,39 @@
+# Two rows of a split loop index a sheet out of range: the earlier row
+# does extra work and fails on a later line with index 8, while a later
+# row in another table fails immediately on an earlier line with index -9.
+# Whichever thread fails first, the earliest row's error wins.
+# Expected: index 8 out of range for WALK, which has 8 frames
+
+WALK = Sheet("art/walk.png", 2, 2)
+
+component Actor
+  early_idx: Int
+  late_idx: Int
+  work: Int
+  pic: Image = Image()
+end
+
+tag Later
+
+system animate
+  each Actor do |a|
+    a.pic = WALK[a.early_idx]
+    acc = 0
+    a.work.times do |i|
+      acc += i
+    end
+    a.pic = WALK[a.late_idx] if acc >= 0
+  end
+end
+
+4.times do |i|
+  spawn Actor(i, i, 10)
+end
+spawn Actor(0, 8, 50000)
+40.times do |i|
+  spawn Actor(i % 8, i % 8, 1), Later
+end
+spawn Actor(-9, 0, 0), Later
+puts "before"
+World.tick
+puts "not reached"

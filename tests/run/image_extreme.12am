@@ -1,0 +1,27 @@
+# Extreme scales and coordinates for an 8,192-texel-wide image: tiny
+# scales (0.00005 and 0.00001) a fraction of a point left of a pixel's
+# center near the right edge of an 8,192-wide window, where the initial
+# estimate is far from the covering texel and binary search resolves it;
+# and scale 128 from `x = -1000000`, whose bounds round to sixteenths.
+
+WIDE = Image("art/wide8192.png")
+WHITE = Color(255, 255, 255)
+
+system show
+  if Time.tick == 0
+    Draw.image(4090.35, 0, WIDE, 0.00005, WHITE)
+    Draw.image(4090.47, 1, WIDE, 0.00001, WHITE)
+    Draw.image(-1000000, 2, WIDE, 128, WHITE)
+    Draw.image(-1000000, 3, WIDE.flip_x, 128, WHITE)
+  else
+    Draw.image(8190.35, 0, WIDE, 0.00005, WHITE)
+    Draw.image(8190.47, 1, WIDE, 0.00001, WHITE)
+    Draw.image(8191.45, 2, WIDE, 0.00001, WHITE)
+    Draw.image(-1000000, 3, WIDE, 128, WHITE)
+  end
+end
+
+Window.open("Extreme", 4096, 4)
+World.tick
+World.tick
+puts "ticks: #{Time.tick}"

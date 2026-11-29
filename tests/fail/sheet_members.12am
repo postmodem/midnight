@@ -1,0 +1,17 @@
+# expect: sheet members that belong to a frame or use another name, and sheet operations used on a single image
+# at: lines 7 and 8, `WALK.width` and `WALK.height`; lines 9 to 11, `WALK.length`, `WALK.size` and `WALK.count`; line 12, `HERO[2]`; lines 13 to 17, `HERO.frames`, `HERO.columns`, `HERO.rows`, `HERO.first` and `HERO.last`
+
+HERO = Image("art/ok.png")
+WALK = Sheet("art/sheet.png", 4, 2)
+
+puts WALK.width
+puts WALK.height
+puts WALK.length
+puts WALK.size
+puts WALK.count
+puts HERO[2]
+puts HERO.frames
+puts HERO.columns
+puts HERO.rows
+puts HERO.first
+puts HERO.last

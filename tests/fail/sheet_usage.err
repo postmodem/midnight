@@ -1,0 +1,71 @@
+error: index 24 is out of range for `WALK`, which has 24 frames
+ --> tests/fail/sheet_usage.12am:9:12
+  |
+9 | PAST_END = WALK[24]
+  |            ^^^^^^^^ the last frame is `WALK[23]`, or `WALK.last`
+
+error: index -25 is out of range for `WALK`, which has 24 frames
+  --> tests/fail/sheet_usage.12am:10:16
+   |
+10 | BEFORE_START = WALK[-25]
+   |                ^^^^^^^^^ the first frame is `WALK[-24]`, or `WALK.first`
+
+error: index 1 is out of range for `ONE`, which has 1 frame
+  --> tests/fail/sheet_usage.12am:11:12
+   |
+11 | ONE_PAST = ONE[1]
+   |            ^^^^^^ its one frame is `ONE[0]`
+
+error: index -2 is out of range for `ONE`, which has 1 frame
+  --> tests/fail/sheet_usage.12am:12:14
+   |
+12 | ONE_BEFORE = ONE[-2]
+   |              ^^^^^^^ its one frame is `ONE[0]`
+
+error: not a constant expression
+  --> tests/fail/sheet_usage.12am:14:13
+   |
+14 | BAD_CONST = RUN[0]
+   |             ^^^^^^ name the frame itself: `WALK[4]`
+
+error: `Sheet` is not a type
+  --> tests/fail/sheet_usage.12am:17:10
+   |
+17 |   sheet: Sheet
+   |          ^^^^^ hold a frame, `WALK[i]`, which is an `Image`, or the frame's number
+
+error: `Sheet` is not a type
+  --> tests/fail/sheet_usage.12am:20:19
+   |
+20 | def take_sheet(s: Sheet)
+   |                   ^^^^^ hold a frame, `WALK[i]`, which is an `Image`, or the frame's number
+
+error: `Sheet` is not a type
+  --> tests/fail/sheet_usage.12am:24:8
+   |
+24 |   xs: [Sheet] = []
+   |        ^^^^^ hold a frame, `WALK[i]`, which is an `Image`, or the frame's number
+
+error: `WALK` is a sheet, not a value
+  --> tests/fail/sheet_usage.12am:25:3
+   |
+25 |   WALK
+   |   ^^^^ hold a frame, `WALK[i]`, which is an `Image`, or the frame's number
+
+error: `WALK` is a sheet, not a value
+  --> tests/fail/sheet_usage.12am:26:7
+   |
+26 |   w = WALK
+   |       ^^^^ hold a frame, `WALK[i]`, which is an `Image`, or the frame's number
+
+error: `WALK` is a sheet, not a value
+  --> tests/fail/sheet_usage.12am:27:14
+   |
+27 |   take_image(WALK)
+   |              ^^^^ hold a frame, `WALK[i]`, which is an `Image`, or the frame's number
+
+error: `case` can't compare `Image` values
+  --> tests/fail/sheet_usage.12am:28:8
+   |
+28 |   case img
+   |        ^^^ the value of a `case` is an `Int`, a `String`, a `Bool` or an enum

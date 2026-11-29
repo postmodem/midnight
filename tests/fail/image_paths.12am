@@ -1,0 +1,17 @@
+# expect: every path rule for `Image`: leading `/`, `\`, empty parts, `.` and `..`, disallowed character, leading and trailing space, trailing `.`, missing file, ASCII case mismatch picking first in byte order (`HERO.png` before `Hero.png`), and a directory
+# at: line 4, leading `/`; line 5, `\`; lines 6 to 8, empty parts (`""`, `//`, trailing `/`); lines 9 and 10, `.` and `..`; line 11, `é`; lines 12 and 13, leading and trailing space; line 14, trailing `.`; line 15, missing file; line 16, case mismatch naming `HERO.png`; line 17, directory
+
+A = Image("/art/ok.png")
+B = Image("art\\ok.png")
+C = Image("")
+D = Image("art//ok.png")
+E = Image("art/")
+F = Image("./art/ok.png")
+G = Image("../ok.png")
+H = Image("art/café.png")
+I = Image(" art/ok.png")
+J = Image("art /ok.png")
+K = Image("art/ok.")
+L = Image("art/missing.png")
+M = Image("art/hero.png")
+N = Image("art/dir")

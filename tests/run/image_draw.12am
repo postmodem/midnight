@@ -1,0 +1,82 @@
+# Drawing images and frames of a sheet: an image, first and last frames by
+# index, negative index, `first` and `last`, each mirror and both, `Int`
+# and `Float` coordinates and scales, a tinting color and a fading color,
+# the empty image, scale 0, a runtime negative scale, NaN in x, y and
+# scale, a draw before `Window.open` whose arguments print, and left-to-
+# right evaluation of all five arguments.
+
+SQUARE = Image("art/square.png")
+WALK = Sheet("art/walk.png", 2, 2)
+WHITE = Color(255, 255, 255)
+
+def nan -> Float
+  0.0 / 0.0
+end
+
+def neg_scale -> Float
+  -2.0
+end
+
+def log_x -> Float
+  puts "arg x"
+  60.0
+end
+
+def log_y -> Int
+  puts "arg y"
+  52
+end
+
+def log_img -> Image
+  puts "arg img"
+  WALK[3]
+end
+
+def log_scale -> Float
+  puts "arg scale"
+  3.0
+end
+
+def log_color -> Color
+  puts "arg color"
+  Color(240, 220, 200)
+end
+
+def before_img -> Image
+  puts "before open"
+  SQUARE
+end
+
+system show
+  Draw.rect(0, 0, 128, 96, Color(30, 40, 60))
+  Draw.image(4, 4, SQUARE, 3, WHITE)
+  Draw.image(20.5, 4.25, SQUARE.flip_x, 3.0, WHITE)
+  Draw.image(36, 4, SQUARE.flip_y, 3, WHITE)
+  Draw.image(52, 4, SQUARE.flip_x.flip_y, 3, WHITE)
+  Draw.image(68, 4, SQUARE.flip_y.flip_x, 3, Color(128, 255, 64))
+  Draw.image(84, 4, SQUARE, 3, Color(255, 255, 255, 128))
+  Draw.image(100, 4, SQUARE, 2.5, Color(200, 100, 50, 96))
+
+  Draw.image(4, 24, WALK[0], 4, WHITE)
+  Draw.image(16, 24, WALK[7], 4, WHITE)
+  Draw.image(28, 24, WALK[-1], 4, WHITE)
+  Draw.image(40, 24, WALK[-8], 4, WHITE)
+  Draw.image(52, 24, WALK.first, 4, WHITE)
+  Draw.image(64, 24, WALK.last, 4, WHITE)
+  Draw.image(76, 24, WALK[5].flip_x, 4, WHITE)
+  Draw.image(88, 24, WALK[5].flip_y, 4, WHITE)
+  Draw.image(100, 24, WALK[5].flip_x.flip_y, 4, WHITE)
+
+  Draw.image(4, 52, Image(), 4, WHITE)
+  Draw.image(16, 52, SQUARE, 0, WHITE)
+  Draw.image(28, 52, SQUARE, neg_scale, WHITE)
+  Draw.image(nan, 52, SQUARE, 2, WHITE)
+  Draw.image(40, nan, SQUARE, 2, WHITE)
+  Draw.image(40, 52, SQUARE, nan, WHITE)
+  Draw.image(log_x, log_y, log_img, log_scale, log_color)
+end
+
+Draw.image(0, 0, before_img, 1, WHITE)
+Window.open("ImageDraw", 128, 96)
+World.tick
+puts "drawn"

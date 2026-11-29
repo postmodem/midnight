@@ -1,0 +1,15 @@
+# A program that declares images and a sheet, inspects their members,
+# compares and prints them, and never opens a window or draws anything.
+
+SQUARE = Image("art/square.png")
+WALK = Sheet("art/walk.png", 2, 2)
+DOT = Image(2, 2, [Color(255, 0, 0)], [
+  "0.",
+  ".0"
+])
+
+puts "square: #{SQUARE} #{SQUARE.width}x#{SQUARE.height}"
+puts "walk: #{WALK.frames} #{WALK.columns}x#{WALK.rows} #{WALK.first} #{WALK.last}"
+puts "dot: #{DOT} #{DOT.width}x#{DOT.height}"
+puts "eq: #{WALK[7] == WALK.last} #{SQUARE != DOT} #{DOT.flip_x.flip_x == DOT}"
+puts "empty: #{Image()} #{Image().width}x#{Image().height}"

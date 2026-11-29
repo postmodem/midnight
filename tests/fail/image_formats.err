@@ -1,0 +1,53 @@
+error: `tests/fail/art/photo.jpg` is a JPEG file
+ --> tests/fail/image_formats.12am:4:11
+  |
+4 | A = Image("art/photo.jpg")
+  |           ^^^^^^^^^^^^^^^ images are PNG files
+
+error: `tests/fail/art/anim.gif` is a GIF file
+ --> tests/fail/image_formats.12am:5:11
+  |
+5 | B = Image("art/anim.gif")
+  |           ^^^^^^^^^^^^^^ images are PNG files
+
+error: `tests/fail/art/pic.bmp` is a BMP file
+ --> tests/fail/image_formats.12am:6:11
+  |
+6 | C = Image("art/pic.bmp")
+  |           ^^^^^^^^^^^^^ images are PNG files
+
+error: `tests/fail/art/pic.webp` is a WebP file
+ --> tests/fail/image_formats.12am:7:11
+  |
+7 | D = Image("art/pic.webp")
+  |           ^^^^^^^^^^^^^^ images are PNG files
+
+error: `tests/fail/art/pic.qoi` is a QOI file
+ --> tests/fail/image_formats.12am:8:11
+  |
+8 | E = Image("art/pic.qoi")
+  |           ^^^^^^^^^^^^^ images are PNG files
+
+error: `tests/fail/art/bad.png` is not a PNG file
+ --> tests/fail/image_formats.12am:9:11
+  |
+9 | F = Image("art/bad.png")
+  |           ^^^^^^^^^^^^^ images are PNG files
+
+error: `tests/fail/art/empty.png` is not a PNG file
+  --> tests/fail/image_formats.12am:10:11
+   |
+10 | G = Image("art/empty.png")
+   |           ^^^^^^^^^^^^^^^ images are PNG files
+
+error: `tests/fail/art/damaged.png` is damaged: chunk `IDAT` fails its CRC check
+  --> tests/fail/image_formats.12am:11:11
+   |
+11 | H = Image("art/damaged.png")
+   |           ^^^^^^^^^^^^^^^^^ save it again as a PNG
+
+error: `tests/fail/art/too_wide.png` is 9000 by 600 texels
+  --> tests/fail/image_formats.12am:12:11
+   |
+12 | I = Image("art/too_wide.png")
+   |           ^^^^^^^^^^^^^^^^^^ an image has at most 8192 texels a side

@@ -1,0 +1,32 @@
+midnight: drive: ready: 0 ticks, 0 bytes out
+midnight: drive: query Moth: 0 ticks, 2 rows
+midnight: drive:   Entity(0v1) Moth(x: 4.0, frame: 0, pic: Image())
+midnight: drive:   Entity(1v1) Moth(x: 20.0, frame: 5, pic: Image())
+midnight: drive: ready: 0 ticks, 0 bytes out
+midnight: drive: tick
+midnight: drive: ready: 1 tick, 0 bytes out
+midnight: drive: draws: 1 tick, 64x32, 2 draws
+midnight: drive:   Window.background = Color(0, 0, 0, 255)
+midnight: drive:   Draw.image(4.0, 8.0, WALK[0], 3.0, Color(255, 255, 255, 255))
+midnight: drive:   Draw.image(20.0, 8.0, WALK[5], 3.0, Color(255, 255, 255, 255))
+midnight: drive: ready: 1 tick, 0 bytes out
+midnight: drive: query Moth: 1 tick, 2 rows
+midnight: drive:   Entity(0v1) Moth(x: 4.0, frame: 0, pic: WALK[0])
+midnight: drive:   Entity(1v1) Moth(x: 20.0, frame: 5, pic: WALK[5])
+midnight: drive: ready: 1 tick, 0 bytes out
+midnight: drive: tick
+midnight: drive: ready: 2 ticks, 0 bytes out
+midnight: drive: draws: 2 ticks, 64x32, 2 draws
+midnight: drive:   Window.background = Color(0, 0, 0, 255)
+midnight: drive:   Draw.image(4.0, 8.0, WALK[1].flip_x, 3.0, Color(255, 255, 255, 255))
+midnight: drive:   Draw.image(20.0, 8.0, WALK[6].flip_x, 3.0, Color(255, 255, 255, 255))
+midnight: drive: ready: 2 ticks, 0 bytes out
+midnight: drive: query Moth: 2 ticks, 2 rows
+midnight: drive:   Entity(0v1) Moth(x: 4.0, frame: 0, pic: WALK[1].flip_x)
+midnight: drive:   Entity(1v1) Moth(x: 20.0, frame: 5, pic: WALK[6].flip_x)
+midnight: drive: ready: 2 ticks, 0 bytes out
+midnight: drive: close
+midnight: drive: ready: 2 ticks, 0 bytes out
+midnight: drive: tick
+midnight: drive: ready: 3 ticks, 11 bytes out, the program has ended
+status 0

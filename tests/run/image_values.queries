@@ -1,0 +1,10 @@
+query Sprite: 0 ticks, 3 rows
+  Entity(0v1) Sprite(pic: SQUARE, frames: [WALK[0], WALK[2].flip_y])
+  Entity(1v1) Sprite(pic: Image(), frames: [])
+  Entity(2v1) Sprite(pic: WALK[4].flip_x.flip_y, frames: [SQUARE_B])
+resource Art: 0 ticks, Art(hero: SQUARE, empty: Image(), seq: [WALK[0], WALK[7].flip_x])
+query Sprite: 1 tick, 3 rows
+  Entity(0v1) Sprite(pic: SQUARE.flip_x, frames: [WALK[0], WALK[2].flip_y])
+  Entity(1v1) Sprite(pic: Image(), frames: [])
+  Entity(2v1) Sprite(pic: WALK[4].flip_y, frames: [SQUARE_B])
+resource Art: 1 tick, Art(hero: WALK[6].flip_y, empty: Image(), seq: [WALK[0], WALK[7].flip_x])

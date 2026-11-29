@@ -1,0 +1,33 @@
+error: a GPU system can't measure an image it does not know
+  --> tests/fail/image_gpu_width.12am:11:3
+   |
+11 |   pic.width + pic.height
+   |   ^^^^^^^^^ keep the size in the component
+note: GPU system `update` calls `measure` here
+  --> tests/fail/image_gpu_width.12am:17:26
+   |
+17 |     s.h = s.pic.height + measure(s.pic)
+   |                          --------------
+
+error: a GPU system can't measure an image it does not know
+  --> tests/fail/image_gpu_width.12am:11:15
+   |
+11 |   pic.width + pic.height
+   |               ^^^^^^^^^^ keep the size in the component
+note: GPU system `update` calls `measure` here
+  --> tests/fail/image_gpu_width.12am:17:26
+   |
+17 |     s.h = s.pic.height + measure(s.pic)
+   |                          --------------
+
+error: a GPU system can't measure an image it does not know
+  --> tests/fail/image_gpu_width.12am:16:11
+   |
+16 |     s.w = s.pic.width
+   |           ^^^^^^^^^^^ keep the size in the component
+
+error: a GPU system can't measure an image it does not know
+  --> tests/fail/image_gpu_width.12am:17:11
+   |
+17 |     s.h = s.pic.height + measure(s.pic)
+   |           ^^^^^^^^^^^^ keep the size in the component

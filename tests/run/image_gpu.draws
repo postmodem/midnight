@@ -1,0 +1,10 @@
+draws: 2 ticks, 96x48, 8 draws
+  Window.background = Color(0, 0, 0, 255)
+  Draw.image(6.0, 4.0, WALK[0], 3.0, Color(255, 255, 255, 255))
+  Draw.image(6.0, 20.0, WALK[1].flip_x, 4.0, Color(240, 220, 200, 255))
+  Draw.image(26.0, 4.0, WALK[3].flip_x, 3.0, Color(255, 255, 255, 255))
+  Draw.image(26.0, 20.0, WALK[4], 4.0, Color(240, 220, 200, 255))
+  Draw.image(46.0, 4.0, WALK[6].flip_y, 3.0, Color(255, 255, 255, 255))
+  Draw.image(46.0, 20.0, WALK[7].flip_x, 4.0, Color(240, 220, 200, 255))
+  Draw.image(66.0, 4.0, WALK[7].flip_x, 3.0, Color(255, 255, 255, 255))
+  Draw.image(66.0, 20.0, WALK[0], 4.0, Color(240, 220, 200, 255))

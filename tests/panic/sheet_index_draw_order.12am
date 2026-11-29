@@ -1,0 +1,33 @@
+# A failed sheet index inside `Draw.image` stops evaluation in source
+# order: arguments before the image print, and arguments after it do not.
+# Expected: index 9 out of range for WALK, which has 8 frames
+
+WALK = Sheet("art/walk.png", 2, 2)
+
+def a -> Float
+  puts "a"
+  1.0
+end
+
+def b -> Float
+  puts "b"
+  2.0
+end
+
+def c -> Int
+  puts "c"
+  9
+end
+
+def d -> Float
+  puts "d"
+  2.0
+end
+
+def e -> Color
+  puts "e"
+  Color(255, 255, 255)
+end
+
+Window.open("OrderPanic", 32, 32)
+Draw.image(a, b, WALK[c], d, e)

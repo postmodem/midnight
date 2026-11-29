@@ -1,0 +1,53 @@
+error: `tests/fail/art/sheet.png` is 16 by 12 texels, which is not a whole number of cells 6 wide
+ --> tests/fail/sheet_cells.12am:6:15
+  |
+6 | BAD_W = Sheet("art/sheet.png", 6, 4)
+  |               ^^^^^^^^^^^^^^^ a sheet's width is a multiple of its cell's width
+
+error: `tests/fail/art/sheet.png` is 16 by 12 texels, which is not a whole number of cells 5 high
+ --> tests/fail/sheet_cells.12am:7:15
+  |
+7 | BAD_H = Sheet("art/sheet.png", 4, 5)
+  |               ^^^^^^^^^^^^^^^ a sheet's height is a multiple of its cell's height
+
+error: `Sheet` takes its cell's size as whole numbers
+ --> tests/fail/sheet_cells.12am:8:33
+  |
+8 | ZERO_W = Sheet("art/sheet.png", 0, 4)
+  |                                 ^ write the number, or a constant made from numbers
+
+error: `Sheet` takes its cell's size as whole numbers
+ --> tests/fail/sheet_cells.12am:9:35
+  |
+9 | NEG_H = Sheet("art/sheet.png", 4, -2)
+  |                                   ^^ write the number, or a constant made from numbers
+
+error: `Sheet` takes its cell's size as whole numbers
+  --> tests/fail/sheet_cells.12am:10:34
+   |
+10 | FLOAT_W = Sheet("art/sheet.png", 1.5, 4)
+   |                                  ^^^ write the number, or a constant made from numbers
+
+error: `Sheet` takes a path and the width and height of a cell
+  --> tests/fail/sheet_cells.12am:11:7
+   |
+11 | FEW = Sheet("art/sheet.png")
+   |       ^^^^^^^^^^^^^^^^^^^^^^ `Sheet(path, cell_width, cell_height)`
+
+error: `Sheet` takes a path and the width and height of a cell
+  --> tests/fail/sheet_cells.12am:12:8
+   |
+12 | MANY = Sheet("art/sheet.png", 4, 4, 1)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Sheet(path, cell_width, cell_height)`
+
+error: the arguments of `Sheet` go by position
+  --> tests/fail/sheet_cells.12am:13:15
+   |
+13 | NAMED = Sheet(path: "art/sheet.png", 4, 4)
+   |               ^^^^ `Sheet(path, cell_width, cell_height)`
+
+error: the path of an image is written out
+  --> tests/fail/sheet_cells.12am:14:17
+   |
+14 | NON_LIT = Sheet(NAME, 4, 4)
+   |                 ^^^^ the compiler reads the file when the program is built

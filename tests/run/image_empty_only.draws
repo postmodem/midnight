@@ -1,0 +1,6 @@
+draws: 1 tick, 48x32, 4 draws
+  Window.background = Color(0, 0, 0, 255)
+  Draw.rect(4.0, 4.0, 40.0, 24.0, Color(40, 120, 200, 255))
+  Draw.image(8.0, 8.0, Image(), 2.0, Color(255, 255, 255, 255))
+  Draw.image(12.0, 8.0, Image(), 3.0, Color(255, 255, 255, 255))
+  Draw.image(16.0, 8.0, Image(), 4.0, Color(255, 255, 255, 255))

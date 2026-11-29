@@ -1,0 +1,7 @@
+before open
+arg x
+arg y
+arg img
+arg scale
+arg color
+drawn

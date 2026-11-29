@@ -1,0 +1,9 @@
+# A sheet indexed out of range in a constant's value whose index is a
+# constant expression not folded by the compile-time integer evaluator:
+# stops at start on the constant's line.
+# Expected: index 8 out of range for WALK, which has 8 frames
+
+WALK = Sheet("art/walk.png", 2, 2)
+BAD = WALK[true ? 8 : 0]
+
+puts BAD
