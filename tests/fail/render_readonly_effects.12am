@@ -1,0 +1,42 @@
+# expect: render systems cannot use structural ECS ops, `emit`/`on`, `rand`/`srand`, output, wall-clock or lifecycle calls
+# at: lines 15, 19 through 24, 27, 28, 30 through 39
+
+component Pos
+  x: Float = 0.0
+end
+
+tag Mark
+
+event Ping
+  n: Int
+end
+
+def helper_rand -> Float
+  rand
+end
+
+render system show
+  e = spawn Pos(1.0)
+  e.add(Mark)
+  e.remove(Mark)
+  e.despawn
+  emit Ping(1)
+  on Ping do |p|
+    a = p.n
+  end
+  r1 = rand
+  r2 = rand(10)
+  r3 = helper_rand
+  srand(1)
+  puts 1
+  print 2
+  t = clock
+  sleep(0.01)
+  World.stop
+  World.tick
+  World.run
+  Window.open("X", 10, 10)
+  exit(0)
+end
+
+Window.open("T", 64, 64)

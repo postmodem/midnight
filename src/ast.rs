@@ -120,8 +120,10 @@ pub struct Param {
 pub struct SystemDecl {
     /// The `strict` keyword, when the declaration begins with one.
     pub strict: Option<Span>,
-    /// Declared `gpu system`.
+    /// Declared `gpu system` or `gpu render system`.
     pub gpu: bool,
+    /// Declared `render system`, `gpu render system` or `strict gpu render system`.
+    pub render: bool,
     pub name: Ident,
     pub body: Block,
     pub span: Span,

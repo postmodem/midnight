@@ -1,0 +1,8 @@
+# expect: `Time.alpha` is not a constant expression in constant initializers or field defaults
+# at: lines 4 and 7
+
+A = Time.alpha
+
+struct S
+  a: Float = Time.alpha
+end

@@ -1,0 +1,797 @@
+//! Render-phase rules and read-only isolation, checked on the typed program.
+//!
+//! - `Draw.*` statements and `Time.alpha` reads are valid only inside
+//!   `render system`, `gpu render system` and `strict gpu render system`
+//!   declarations, and inside `def`s reachable only from render systems.
+//! - Render systems and every `def` they call are strictly read-only over
+//!   simulation state: no writes to components, resources or `Time.dt`, no
+//!   structural ECS operations, no `emit` or `on`, no `rand` or `srand`, no
+//!   `puts` or `print`, and no wall-clock or lifecycle calls.
+//! - Any `def` (even uncalled) that directly or transitively combines a
+//!   render-only construct with a render-forbidden effect is rejected.
+
+use std::collections::VecDeque;
+
+use crate::diag::Diagnostic;
+use crate::source::Span;
+use crate::tir::{
+    Block, Builtin, ComponentId, CompoundOp, Expr, ExprKind, FuncId, Local, LocalKind, Place,
+    PlaceKind, Program, ResourceId, Shape, Stmt, StmtKind, TimeField, Type,
+};
+
+use super::util;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RenderOnlyKind {
+    Draw(Shape),
+    TimeAlpha,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ForbiddenKind {
+    ComponentWrite(ComponentId),
+    ResourceWrite(ResourceId),
+    TimeDtWrite,
+    Spawn,
+    Add,
+    Remove,
+    Despawn,
+    Emit,
+    On,
+    Rand,
+    Srand,
+    Puts,
+    Print,
+    Clock,
+    Sleep,
+    Exit,
+    WorldStop,
+    WorldTick,
+    WorldRun,
+    WindowOpen,
+}
+
+impl ForbiddenKind {
+    fn diagnostic(self, program: &Program) -> (String, String) {
+        match self {
+            ForbiddenKind::ComponentWrite(id) => (
+                format!(
+                    "a `render system` cannot modify component `{}`",
+                    program.components[id.0].name
+                ),
+                "render systems are read-only; move state changes into a `system`".to_string(),
+            ),
+            ForbiddenKind::ResourceWrite(id) => {
+                let name = &program.resources[id.0].name;
+                let label = if program.window.is_some_and(|w| w.resource == id) {
+                    "set `Window.background` at top level or in a `system`"
+                } else {
+                    "render systems are read-only; move state changes into a `system`"
+                };
+                (
+                    format!("a `render system` cannot modify resource `{name}`"),
+                    label.to_string(),
+                )
+            }
+            ForbiddenKind::TimeDtWrite => (
+                "a `render system` cannot modify `Time.dt`".to_string(),
+                "render systems are read-only; set `Time.dt` at top level or in a `system`"
+                    .to_string(),
+            ),
+            ForbiddenKind::Spawn => (
+                "`spawn` cannot be used in a `render system`".to_string(),
+                "render systems are read-only; move structural changes into a `system`".to_string(),
+            ),
+            ForbiddenKind::Add => (
+                "`add` cannot be used in a `render system`".to_string(),
+                "render systems are read-only; move structural changes into a `system`".to_string(),
+            ),
+            ForbiddenKind::Remove => (
+                "`remove` cannot be used in a `render system`".to_string(),
+                "render systems are read-only; move structural changes into a `system`".to_string(),
+            ),
+            ForbiddenKind::Despawn => (
+                "`despawn` cannot be used in a `render system`".to_string(),
+                "render systems are read-only; move structural changes into a `system`".to_string(),
+            ),
+            ForbiddenKind::Emit => (
+                "`emit` cannot be used in a `render system`".to_string(),
+                "render systems are read-only; emit events in a `system`".to_string(),
+            ),
+            ForbiddenKind::On => (
+                "`on` cannot be used in a `render system`".to_string(),
+                "handle events in a `system` and store state in components or resources"
+                    .to_string(),
+            ),
+            ForbiddenKind::Rand => (
+                "`rand` cannot be used in a `render system`".to_string(),
+                "compute random values in a `system` so rendering stays repeatable".to_string(),
+            ),
+            ForbiddenKind::Srand => (
+                "`srand` cannot be used in a `render system`".to_string(),
+                "seed random numbers at top level or in a `system`".to_string(),
+            ),
+            ForbiddenKind::Puts => (
+                "`puts` cannot be used in a `render system`".to_string(),
+                "render systems cannot write output; print from a `system`".to_string(),
+            ),
+            ForbiddenKind::Print => (
+                "`print` cannot be used in a `render system`".to_string(),
+                "render systems cannot write output; print from a `system`".to_string(),
+            ),
+            ForbiddenKind::Clock => (
+                "`clock` cannot be used in a `render system`".to_string(),
+                "read `Time` for simulation time instead".to_string(),
+            ),
+            ForbiddenKind::Sleep => (
+                "`sleep` cannot be used in a `render system`".to_string(),
+                "render systems cannot pause the program".to_string(),
+            ),
+            ForbiddenKind::Exit => (
+                "`exit` cannot be used in a `render system`".to_string(),
+                "end the program at top level or in a `system`".to_string(),
+            ),
+            ForbiddenKind::WorldStop => (
+                "`World.stop` cannot be used in a `render system`".to_string(),
+                "control the world at top level or in a `system`".to_string(),
+            ),
+            ForbiddenKind::WorldTick => (
+                "`World.tick` cannot be used in a `render system`".to_string(),
+                "control the world at top level or in a `system`".to_string(),
+            ),
+            ForbiddenKind::WorldRun => (
+                "`World.run` cannot be used in a `render system`".to_string(),
+                "control the world at top level or in a `system`".to_string(),
+            ),
+            ForbiddenKind::WindowOpen => (
+                "`Window.open` cannot be used in a `render system`".to_string(),
+                "open the window from top-level code".to_string(),
+            ),
+        }
+    }
+
+    fn note_phrase(self, program: &Program) -> String {
+        match self {
+            ForbiddenKind::ComponentWrite(id) => {
+                format!("modifies component `{}`", program.components[id.0].name)
+            }
+            ForbiddenKind::ResourceWrite(id) => {
+                format!("modifies resource `{}`", program.resources[id.0].name)
+            }
+            ForbiddenKind::TimeDtWrite => "modifies `Time.dt`".to_string(),
+            ForbiddenKind::Spawn => "uses `spawn`".to_string(),
+            ForbiddenKind::Add => "uses `add`".to_string(),
+            ForbiddenKind::Remove => "uses `remove`".to_string(),
+            ForbiddenKind::Despawn => "uses `despawn`".to_string(),
+            ForbiddenKind::Emit => "uses `emit`".to_string(),
+            ForbiddenKind::On => "uses `on`".to_string(),
+            ForbiddenKind::Rand => "uses `rand`".to_string(),
+            ForbiddenKind::Srand => "uses `srand`".to_string(),
+            ForbiddenKind::Puts => "uses `puts`".to_string(),
+            ForbiddenKind::Print => "uses `print`".to_string(),
+            ForbiddenKind::Clock => "uses `clock`".to_string(),
+            ForbiddenKind::Sleep => "uses `sleep`".to_string(),
+            ForbiddenKind::Exit => "uses `exit`".to_string(),
+            ForbiddenKind::WorldStop => "uses `World.stop`".to_string(),
+            ForbiddenKind::WorldTick => "uses `World.tick`".to_string(),
+            ForbiddenKind::WorldRun => "uses `World.run`".to_string(),
+            ForbiddenKind::WindowOpen => "uses `Window.open`".to_string(),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Event {
+    RenderOnly(RenderOnlyKind, Span),
+    Forbidden(ForbiddenKind, Span),
+    Call(FuncId, Span),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct RenderOnlyHit {
+    kind: RenderOnlyKind,
+    origin: FuncId,
+    span: Span,
+    /// Functions called from the summarized function down to `origin`
+    /// (empty when `origin` is the summarized function itself).
+    path: Vec<FuncId>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ForbiddenHit {
+    kind: ForbiddenKind,
+    origin: FuncId,
+    span: Span,
+}
+
+#[derive(Clone)]
+struct RenderReach<'p> {
+    system: &'p str,
+    call: Span,
+    path: Vec<FuncId>,
+}
+
+fn func_name(program: &Program, id: FuncId) -> String {
+    let func = &program.funcs[id.0];
+    match func.owner {
+        Some(owner) => format!("{}.{}", program.records[owner.0].name, func.name),
+        None => func.name.clone(),
+    }
+}
+
+/// Checks render-phase reachability and render-system read-only purity across
+/// the typed program.
+pub(super) fn check(program: &Program) -> Vec<Diagnostic> {
+    let direct: Vec<Vec<Event>> = program
+        .funcs
+        .iter()
+        .map(|f| scan_block(program, &f.body.locals, &f.body.block))
+        .collect();
+
+    let func_render_only = compute_render_only(&direct);
+    let func_forbidden = compute_forbidden(&direct);
+
+    let mut errors = Vec::new();
+    let mut render_reached = vec![false; program.funcs.len()];
+
+    // 1. Simulation systems and top-level code: forbid Draw.* and Time.alpha
+    //    directly and transitively through called functions.
+    for system in &program.systems {
+        if !system.render {
+            let events = scan_block(program, &system.body.locals, &system.body.block);
+            check_sim_events(program, &events, &func_render_only, &mut errors);
+        }
+    }
+    let main_events = scan_block(program, &program.main.locals, &program.main.block);
+    check_sim_events(program, &main_events, &func_render_only, &mut errors);
+
+    // 2. Render systems and every function they reach: forbid simulation mutations
+    //    and effects.
+    let mut queue: VecDeque<(FuncId, RenderReach<'_>)> = VecDeque::new();
+    for system in &program.systems {
+        if !system.render {
+            continue;
+        }
+        let events = scan_block(program, &system.body.locals, &system.body.block);
+        for event in events {
+            match event {
+                Event::Forbidden(kind, span) => {
+                    let (msg, label) = kind.diagnostic(program);
+                    errors.push(Diagnostic::new(msg, span).label(label));
+                }
+                Event::Call(callee, call_span) => {
+                    if !render_reached[callee.0] {
+                        render_reached[callee.0] = true;
+                        queue.push_back((
+                            callee,
+                            RenderReach {
+                                system: &system.name,
+                                call: call_span,
+                                path: vec![callee],
+                            },
+                        ));
+                    }
+                }
+                Event::RenderOnly(..) => {}
+            }
+        }
+    }
+    while let Some((func_id, reach)) = queue.pop_front() {
+        for &event in &direct[func_id.0] {
+            match event {
+                Event::Forbidden(kind, span) => {
+                    let (msg, label) = kind.diagnostic(program);
+                    let mut diag = Diagnostic::new(msg, span).label(label);
+                    let (last, through) = reach.path.split_last().expect("a path has a function");
+                    let name = func_name(program, *last);
+                    let note = if through.is_empty() {
+                        format!("render system `{}` calls `{name}` here", reach.system)
+                    } else {
+                        let names: Vec<String> =
+                            through.iter().map(|f| func_name(program, *f)).collect();
+                        format!(
+                            "render system `{}` reaches `{name}` from here, through {}",
+                            reach.system,
+                            util::name_list(&names)
+                        )
+                    };
+                    diag = diag.note(note, reach.call);
+                    errors.push(diag);
+                }
+                Event::Call(callee, _) => {
+                    if !render_reached[callee.0] {
+                        render_reached[callee.0] = true;
+                        let mut next = reach.clone();
+                        next.path.push(callee);
+                        queue.push_back((callee, next));
+                    }
+                }
+                Event::RenderOnly(..) => {}
+            }
+        }
+    }
+
+    // 3. Functions (even uncalled) that combine a render-only construct with a
+    //    render-forbidden effect can never be called from either phase.
+    for (i, func) in program.funcs.iter().enumerate() {
+        if render_reached[i] {
+            continue;
+        }
+        let (Some(ro), Some(forb)) = (&func_render_only[i], &func_forbidden[i]) else {
+            continue;
+        };
+        let id = FuncId(i);
+        // Skip wrappers whose render-only and forbidden effects both come from
+        // the same already-contradictory callee.
+        if ro.origin != id && forb.origin != id && ro.origin == forb.origin {
+            continue;
+        }
+        let name = func_name(program, id);
+        let ro_what = match ro.kind {
+            RenderOnlyKind::Draw(_) => "draws",
+            RenderOnlyKind::TimeAlpha => "reads `Time.alpha`",
+        };
+        let ro_note = format!("`{}` {ro_what} here", func_name(program, ro.origin));
+        let forb_note = format!(
+            "`{}` {} here",
+            func_name(program, forb.origin),
+            forb.kind.note_phrase(program)
+        );
+        errors.push(
+            Diagnostic::new(
+                format!("`{name}` both {ro_what} and cannot run in a `render system`"),
+                func.span,
+            )
+            .label("a function that draws or reads `Time.alpha` must be read-only")
+            .note(ro_note, ro.span)
+            .note(forb_note, forb.span),
+        );
+    }
+
+    errors
+}
+
+fn check_sim_events(
+    program: &Program,
+    events: &[Event],
+    func_render_only: &[Option<RenderOnlyHit>],
+    errors: &mut Vec<Diagnostic>,
+) {
+    for &event in events {
+        match event {
+            Event::RenderOnly(RenderOnlyKind::Draw(shape), span) => {
+                errors.push(
+                    Diagnostic::new(
+                        format!(
+                            "`Draw.{}` can only be used in a `render system`",
+                            shape.name()
+                        ),
+                        span,
+                    )
+                    .label("move drawing into a `render system` or `gpu render system`"),
+                );
+            }
+            Event::RenderOnly(RenderOnlyKind::TimeAlpha, span) => {
+                errors.push(
+                    Diagnostic::new("`Time.alpha` can only be read in a `render system`", span)
+                        .label("interpolation `Time.alpha` is only available during rendering"),
+                );
+            }
+            Event::Call(callee, span) => {
+                let Some(hit) = &func_render_only[callee.0] else {
+                    continue;
+                };
+                let callee_name = func_name(program, callee);
+                let origin_name = func_name(program, hit.origin);
+                let (what, note_what) = match hit.kind {
+                    RenderOnlyKind::Draw(_) => ("draws", "draws here"),
+                    RenderOnlyKind::TimeAlpha => ("reads `Time.alpha`", "reads `Time.alpha` here"),
+                };
+                let note = if hit.path.is_empty() {
+                    format!("`{origin_name}` {note_what}")
+                } else if hit.path.len() == 1 {
+                    format!("`{callee_name}` calls `{origin_name}`, which {note_what}")
+                } else {
+                    let through: Vec<String> = hit.path[..hit.path.len() - 1]
+                        .iter()
+                        .map(|f| func_name(program, *f))
+                        .collect();
+                    format!(
+                        "`{callee_name}` reaches `{origin_name}` through {}, which {note_what}",
+                        util::name_list(&through)
+                    )
+                };
+                errors.push(
+                    Diagnostic::new(
+                        format!(
+                            "`{callee_name}` {what} and can only be called from a `render system`"
+                        ),
+                        span,
+                    )
+                    .label("called from simulation code here")
+                    .note(note, hit.span),
+                );
+            }
+            Event::Forbidden(..) => {}
+        }
+    }
+}
+
+fn compute_render_only(direct: &[Vec<Event>]) -> Vec<Option<RenderOnlyHit>> {
+    let mut found: Vec<Option<RenderOnlyHit>> = vec![None; direct.len()];
+    let mut settled = 0;
+    while settled <= direct.len() {
+        let mut changed = false;
+        let mut grew = false;
+        for (i, events) in direct.iter().enumerate() {
+            let me = FuncId(i);
+            let mut first: Option<RenderOnlyHit> = None;
+            for &event in events {
+                match event {
+                    Event::RenderOnly(kind, span) => {
+                        first = Some(RenderOnlyHit {
+                            kind,
+                            origin: me,
+                            span,
+                            path: Vec::new(),
+                        });
+                        break;
+                    }
+                    Event::Call(callee, _) => {
+                        if let Some(hit) = &found[callee.0]
+                            && hit.origin != me
+                            && !hit.path.contains(&me)
+                        {
+                            let mut path = Vec::with_capacity(hit.path.len() + 1);
+                            path.push(callee);
+                            path.extend_from_slice(&hit.path);
+                            first = Some(RenderOnlyHit {
+                                kind: hit.kind,
+                                origin: hit.origin,
+                                span: hit.span,
+                                path,
+                            });
+                            break;
+                        }
+                    }
+                    Event::Forbidden(..) => {}
+                }
+            }
+            if first != found[i] {
+                changed = true;
+                grew |= found[i].is_none() && first.is_some();
+                found[i] = first;
+            }
+        }
+        if !changed {
+            break;
+        }
+        if !grew {
+            settled += 1;
+        }
+    }
+    found
+}
+
+fn compute_forbidden(direct: &[Vec<Event>]) -> Vec<Option<ForbiddenHit>> {
+    let mut found: Vec<Option<ForbiddenHit>> = vec![None; direct.len()];
+    let mut settled = 0;
+    while settled <= direct.len() {
+        let mut changed = false;
+        let mut grew = false;
+        for (i, events) in direct.iter().enumerate() {
+            let me = FuncId(i);
+            let mut first: Option<ForbiddenHit> = None;
+            for &event in events {
+                match event {
+                    Event::Forbidden(kind, span) => {
+                        first = Some(ForbiddenHit {
+                            kind,
+                            origin: me,
+                            span,
+                        });
+                        break;
+                    }
+                    Event::Call(callee, _) => {
+                        if let Some(hit) = found[callee.0] {
+                            first = Some(hit);
+                            break;
+                        }
+                    }
+                    Event::RenderOnly(..) => {}
+                }
+            }
+            if first != found[i] {
+                changed = true;
+                grew |= found[i].is_none() && first.is_some();
+                found[i] = first;
+            }
+        }
+        if !changed {
+            break;
+        }
+        if !grew {
+            settled += 1;
+        }
+    }
+    found
+}
+
+struct Scanner<'a> {
+    program: &'a Program,
+    locals: &'a [Local],
+    events: Vec<Event>,
+}
+
+fn scan_block(program: &Program, locals: &[Local], block: &Block) -> Vec<Event> {
+    let mut scanner = Scanner {
+        program,
+        locals,
+        events: Vec::new(),
+    };
+    scanner.block(block);
+    scanner.events
+}
+
+impl Scanner<'_> {
+    fn block(&mut self, block: &Block) {
+        for stmt in &block.stmts {
+            self.stmt(stmt);
+        }
+        if let Some(value) = &block.value {
+            self.expr(value);
+        }
+    }
+
+    fn write_place(&mut self, place: &Place, span: Span) {
+        match place.root().kind {
+            PlaceKind::Local(id) if self.locals[id.0].kind == LocalKind::View => {
+                if let Type::Record(record) = self.locals[id.0].ty
+                    && let crate::tir::RecordKind::Component(comp) =
+                        self.program.records[record.0].kind
+                {
+                    self.events
+                        .push(Event::Forbidden(ForbiddenKind::ComponentWrite(comp), span));
+                }
+            }
+            PlaceKind::Component { component, .. } => {
+                self.events.push(Event::Forbidden(
+                    ForbiddenKind::ComponentWrite(component),
+                    span,
+                ));
+            }
+            PlaceKind::ResourceField(resource, _) => {
+                self.events.push(Event::Forbidden(
+                    ForbiddenKind::ResourceWrite(resource),
+                    span,
+                ));
+            }
+            PlaceKind::Time(_) => {
+                self.events
+                    .push(Event::Forbidden(ForbiddenKind::TimeDtWrite, span));
+            }
+            _ => {}
+        }
+        self.place_operands(place);
+    }
+
+    fn place_operands(&mut self, place: &Place) {
+        match &place.kind {
+            PlaceKind::Local(_)
+            | PlaceKind::Const(_)
+            | PlaceKind::ResourceField(..)
+            | PlaceKind::Time(_) => {}
+            PlaceKind::Component { entity, .. } => self.expr(entity),
+            PlaceKind::Field { base, .. } => self.place_operands(base),
+            PlaceKind::Index { base, index } => {
+                self.place_operands(base);
+                self.expr(index);
+            }
+        }
+    }
+
+    fn read_place(&mut self, place: &Place) {
+        if let PlaceKind::Time(TimeField::Alpha) = place.root().kind {
+            self.events
+                .push(Event::RenderOnly(RenderOnlyKind::TimeAlpha, place.span));
+        }
+        self.place_operands(place);
+    }
+
+    fn stmt(&mut self, stmt: &Stmt) {
+        let span = stmt.span;
+        match &stmt.kind {
+            StmtKind::Expr(e) | StmtKind::Let { init: e, .. } => self.expr(e),
+            StmtKind::Assign { place, value } => {
+                self.write_place(place, span);
+                self.expr(value);
+            }
+            StmtKind::CompoundAssign { place, op, value } => {
+                self.write_place(place, span);
+                self.expr(value);
+                if let CompoundOp::Method(func) = op {
+                    self.events.push(Event::Call(*func, span));
+                }
+            }
+            StmtKind::Return(value) => {
+                if let Some(value) = value {
+                    self.expr(value);
+                }
+            }
+            StmtKind::Break | StmtKind::Next => {}
+            StmtKind::While { cond, body } => {
+                self.expr(cond);
+                self.block(body);
+            }
+            StmtKind::Count { from, to, body, .. } => {
+                self.expr(from);
+                self.expr(to);
+                self.block(body);
+            }
+            StmtKind::ListEach { list, body, .. } => {
+                self.expr(list);
+                self.block(body);
+            }
+            StmtKind::Every { body, .. } => self.block(body),
+            StmtKind::On { body, .. } => {
+                self.events.push(Event::Forbidden(ForbiddenKind::On, span));
+                self.block(body);
+            }
+            StmtKind::Puts(args) => {
+                self.events
+                    .push(Event::Forbidden(ForbiddenKind::Puts, span));
+                for arg in args {
+                    self.expr(arg);
+                }
+            }
+            StmtKind::Print(args) => {
+                self.events
+                    .push(Event::Forbidden(ForbiddenKind::Print, span));
+                for arg in args {
+                    self.expr(arg);
+                }
+            }
+            StmtKind::Emit { value, .. } => {
+                self.events
+                    .push(Event::Forbidden(ForbiddenKind::Emit, span));
+                self.expr(value);
+            }
+            StmtKind::WindowOpen {
+                title,
+                width,
+                height,
+            } => {
+                self.events
+                    .push(Event::Forbidden(ForbiddenKind::WindowOpen, span));
+                self.expr(title);
+                self.expr(width);
+                self.expr(height);
+            }
+            StmtKind::Draw { shape, args, head } => {
+                self.events
+                    .push(Event::RenderOnly(RenderOnlyKind::Draw(*shape), *head));
+                for arg in args {
+                    self.expr(arg);
+                }
+            }
+        }
+    }
+
+    fn expr(&mut self, expr: &Expr) {
+        let span = expr.span;
+        match &expr.kind {
+            ExprKind::Int(_)
+            | ExprKind::Float(_)
+            | ExprKind::Bool(_)
+            | ExprKind::Str(_)
+            | ExprKind::EnumVariant(_)
+            | ExprKind::EntityNone
+            | ExprKind::ImageEmpty
+            | ExprKind::ImageDecl(_)
+            | ExprKind::SheetFrame { .. }
+            | ExprKind::WorldCount(_) => {}
+            ExprKind::SheetIndex { index, .. } => self.expr(index),
+            ExprKind::Read(place) => self.read_place(place),
+            ExprKind::Field { base, .. } => self.expr(base),
+            ExprKind::Index { base, index } => {
+                self.expr(base);
+                self.expr(index);
+            }
+            ExprKind::ListLit(items) | ExprKind::Construct(items) | ExprKind::Concat(items) => {
+                for item in items {
+                    self.expr(item);
+                }
+            }
+            ExprKind::Unary { expr: inner, .. }
+            | ExprKind::IntToFloat(inner)
+            | ExprKind::Has { entity: inner, .. }
+            | ExprKind::Alive(inner)
+            | ExprKind::Input { arg: inner, .. } => self.expr(inner),
+            ExprKind::Binary { lhs, rhs, .. }
+            | ExprKind::And { lhs, rhs }
+            | ExprKind::Or { lhs, rhs } => {
+                self.expr(lhs);
+                self.expr(rhs);
+            }
+            ExprKind::Call { func, args } => {
+                for arg in args {
+                    self.expr(arg);
+                }
+                self.events.push(Event::Call(*func, span));
+            }
+            ExprKind::Builtin { op, args } => {
+                let forbidden = match op {
+                    Builtin::Rand | Builtin::RandInt => Some(ForbiddenKind::Rand),
+                    Builtin::Srand | Builtin::SrandClock => Some(ForbiddenKind::Srand),
+                    Builtin::Clock => Some(ForbiddenKind::Clock),
+                    Builtin::Sleep => Some(ForbiddenKind::Sleep),
+                    Builtin::Exit => Some(ForbiddenKind::Exit),
+                    _ => None,
+                };
+                if let Some(kind) = forbidden {
+                    self.events.push(Event::Forbidden(kind, span));
+                }
+                for arg in args {
+                    self.expr(arg);
+                }
+            }
+            ExprKind::If { cond, then, else_ } => {
+                self.expr(cond);
+                self.block(then);
+                self.block(else_);
+            }
+            ExprKind::Block(block) => self.block(block),
+            ExprKind::Spawn(components) => {
+                self.events
+                    .push(Event::Forbidden(ForbiddenKind::Spawn, span));
+                for init in components {
+                    if let Some(value) = &init.value {
+                        self.expr(value);
+                    }
+                }
+            }
+            ExprKind::Add { entity, components } => {
+                self.events.push(Event::Forbidden(ForbiddenKind::Add, span));
+                self.expr(entity);
+                for init in components {
+                    if let Some(value) = &init.value {
+                        self.expr(value);
+                    }
+                }
+            }
+            ExprKind::Remove { entity, .. } => {
+                self.events
+                    .push(Event::Forbidden(ForbiddenKind::Remove, span));
+                self.expr(entity);
+            }
+            ExprKind::Despawn(entity) => {
+                self.events
+                    .push(Event::Forbidden(ForbiddenKind::Despawn, span));
+                self.expr(entity);
+            }
+            ExprKind::ListPush { list, value } => {
+                self.write_place(list, span);
+                self.expr(value);
+            }
+            ExprKind::ListPop { list } | ExprKind::ListClear { list } => {
+                self.write_place(list, span);
+            }
+            ExprKind::ListDeleteAt { list, index } => {
+                self.write_place(list, span);
+                self.expr(index);
+            }
+            ExprKind::WorldTick => {
+                self.events
+                    .push(Event::Forbidden(ForbiddenKind::WorldTick, span));
+            }
+            ExprKind::WorldRun => {
+                self.events
+                    .push(Event::Forbidden(ForbiddenKind::WorldRun, span));
+            }
+            ExprKind::WorldStop => {
+                self.events
+                    .push(Event::Forbidden(ForbiddenKind::WorldStop, span));
+            }
+        }
+    }
+}

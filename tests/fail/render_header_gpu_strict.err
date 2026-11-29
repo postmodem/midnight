@@ -1,0 +1,5 @@
+error: `strict` comes before `gpu`
+ --> tests/fail/render_header_gpu_strict.12am:4:1
+  |
+4 | gpu strict system step
+  | ^^^^^^^^^^ write `strict gpu system name`

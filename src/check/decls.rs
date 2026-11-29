@@ -64,11 +64,19 @@ impl<'a> Checker<'a> {
                     if let Some(strict) = decl.strict
                         && !decl.gpu
                     {
-                        self.err_label(
-                            "`strict` applies to a `gpu system`",
-                            strict,
-                            "write `strict gpu system name`",
-                        );
+                        if decl.render {
+                            self.err_label(
+                                "`strict` applies to a `gpu render system`",
+                                strict,
+                                "write `strict gpu render system name`",
+                            );
+                        } else {
+                            self.err_label(
+                                "`strict` applies to a `gpu system`",
+                                strict,
+                                "write `strict gpu system name`",
+                            );
+                        }
                     }
                     self.plain_name("system", &decl.name.name, decl.name.span);
                     if self.claim_fn(&decl.name, FnSym::System) {

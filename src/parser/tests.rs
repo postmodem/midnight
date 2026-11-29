@@ -299,13 +299,14 @@ fn item(item: &Item) -> String {
         Item::Tag(tag) => format!("tag {}", tag.name.name),
         Item::Def(f) => func(f),
         Item::System(system) => format!(
-            "{}{}system {} {}",
+            "{}{}{}system {} {}",
             if system.strict.is_some() {
                 "strict "
             } else {
                 ""
             },
             if system.gpu { "gpu " } else { "" },
+            if system.render { "render " } else { "" },
             system.name.name,
             block(&system.body)
         ),
@@ -2121,5 +2122,69 @@ fn declaration_errors() {
         "unexpected `foo`",
         "foo",
         "expected a file name in quotes",
+    );
+}
+
+#[test]
+fn render_system_headers_and_errors() {
+    assert_dumps(&[
+        ("render system show\nend", "render system show {}"),
+        ("gpu render system show\nend", "gpu render system show {}"),
+        (
+            "strict gpu render system show\nend",
+            "strict gpu render system show {}",
+        ),
+        (
+            "strict render system show\nend",
+            "strict render system show {}",
+        ),
+    ]);
+    assert_error(
+        "render gpu system show\nend",
+        "`gpu` comes before `render`",
+        "render gpu",
+        "write `gpu render system name`",
+    );
+    assert_error(
+        "render strict gpu system show\nend",
+        "`strict gpu` comes before `render`",
+        "render strict gpu",
+        "write `strict gpu render system name`",
+    );
+    assert_error(
+        "render strict system show\nend",
+        "`strict` applies to a `gpu render system`",
+        "strict",
+        "write `strict gpu render system name`",
+    );
+    assert_error(
+        "gpu strict system show\nend",
+        "`strict` comes before `gpu`",
+        "gpu strict",
+        "write `strict gpu system name`",
+    );
+    assert_error(
+        "gpu strict render system show\nend",
+        "`strict` comes before `gpu`",
+        "gpu strict",
+        "write `strict gpu render system name`",
+    );
+    assert_error(
+        "render def foo\nend",
+        "`render` can only appear before `system`",
+        "render",
+        "write `render system name`",
+    );
+    assert_error(
+        "render = 1",
+        "`render` is a keyword and can't be used as a name",
+        "render",
+        "`render` goes before `system`: `render system name`",
+    );
+    assert_error(
+        "def render\nend",
+        "`render` is a keyword and can't be used as a name",
+        "render",
+        "`render` goes before `system`: `render system name`",
     );
 }

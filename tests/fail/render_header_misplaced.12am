@@ -1,0 +1,5 @@
+# expect: `render` as a misplaced modifier before `def` is rejected
+# at: line 4
+
+render def show
+end

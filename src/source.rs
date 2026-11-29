@@ -270,12 +270,13 @@ const WINDOW_NAMES: [&str; 12] = [
 /// only it is.
 pub fn with_builtins(sources: &mut SourceMap, items: Vec<ast::Item>) -> ast::Program {
     let mut names = HashSet::new();
+    let mut has_render = false;
     for file in &sources.files {
         if let Ok(tokens) = crate::lexer::lex(FileId(0), &file.text) {
-            collect_names(&tokens, &mut names);
+            collect_names(&tokens, &mut names, &mut has_render);
         }
     }
-    let window = WINDOW_NAMES.iter().any(|name| names.contains(*name));
+    let window = has_render || WINDOW_NAMES.iter().any(|name| names.contains(*name));
     let keys = names.contains("Key") || names.contains("MouseButton");
     let mut parts = Vec::new();
     if window || names.contains("Color") {
@@ -307,7 +308,11 @@ pub fn with_builtins(sources: &mut SourceMap, items: Vec<ast::Item>) -> ast::Pro
 /// Every capitalized name among the tokens, interpolations included, but
 /// for the variants of an enum: those declared in an `enum` and those
 /// written after `::`.
-fn collect_names(tokens: &[crate::lexer::Token], names: &mut HashSet<String>) {
+fn collect_names(
+    tokens: &[crate::lexer::Token],
+    names: &mut HashSet<String>,
+    has_render: &mut bool,
+) {
     use crate::lexer::{Kw, StrPiece, TokenKind};
     // 0 outside an enum, 1 before its name, 2 among its variants.
     let mut in_enum = 0;
@@ -315,6 +320,7 @@ fn collect_names(tokens: &[crate::lexer::Token], names: &mut HashSet<String>) {
     for token in tokens {
         let path = std::mem::replace(&mut after_path, token.kind == TokenKind::ColonColon);
         match &token.kind {
+            TokenKind::Kw(Kw::Render) => *has_render = true,
             TokenKind::Kw(Kw::Enum) => in_enum = 1,
             TokenKind::Kw(Kw::End) if in_enum == 2 => in_enum = 0,
             TokenKind::Const(name) => {
@@ -328,7 +334,7 @@ fn collect_names(tokens: &[crate::lexer::Token], names: &mut HashSet<String>) {
             TokenKind::Str(pieces) => {
                 for piece in pieces {
                     if let StrPiece::Interp(inner) = piece {
-                        collect_names(inner, names);
+                        collect_names(inner, names, has_render);
                     }
                 }
             }
@@ -483,6 +489,10 @@ mod tests {
         assert_eq!(
             builtin_names("enum Shape\n  Draw\nend\nputs Shape::Draw\n"),
             Vec::<String>::new()
+        );
+        assert_eq!(
+            builtin_names("render system show\nend\n"),
+            ["Key", "MouseButton", "Window", "Mouse"]
         );
     }
 }

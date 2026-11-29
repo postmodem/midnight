@@ -239,8 +239,12 @@ pub struct ImageDecl {
 pub struct Capabilities {
     /// The program declares at least one GPU system.
     pub gpu: bool,
+    /// The program declares at least one render system.
+    pub render_systems: bool,
+    /// Any render system (or function it reaches) reads `Time.alpha`.
+    pub render_uses_alpha: bool,
     /// The program has a loop that can be split across threads: a GPU
-    /// system or an independent `each`.
+    /// system or an independent `every`.
     pub threads: bool,
     /// The program has a window.
     pub window: bool,
@@ -260,8 +264,47 @@ impl Capabilities {
     /// Computes the program's capabilities in one walk over its bodies.
     pub fn of(program: &Program) -> Capabilities {
         let gpu = program.systems.iter().any(|system| system.gpu);
+        let render_systems = program.systems.iter().any(|system| system.render);
+        let mut render_uses_alpha = false;
+        for system in &program.systems {
+            if !system.render {
+                continue;
+            }
+            visit::block(&system.body.block, &mut |node| match node {
+                visit::Node::Place(
+                    Place {
+                        kind: PlaceKind::Time(TimeField::Alpha),
+                        ..
+                    },
+                    _,
+                ) => render_uses_alpha = true,
+                visit::Node::Expr(Expr {
+                    kind: ExprKind::Call { func, .. },
+                    ..
+                })
+                | visit::Node::Stmt(Stmt {
+                    kind:
+                        StmtKind::CompoundAssign {
+                            op: CompoundOp::Method(func),
+                            ..
+                        },
+                    ..
+                }) if program.summaries.get(func.0).is_some_and(|summary| {
+                    summary
+                        .effects
+                        .iter()
+                        .any(|e| e.kind == EffectKind::AlphaRead)
+                }) =>
+                {
+                    render_uses_alpha = true;
+                }
+                _ => {}
+            });
+        }
         let mut caps = Capabilities {
             gpu,
+            render_systems,
+            render_uses_alpha,
             threads: gpu,
             window: program.window.is_some(),
             draws: false,
@@ -504,12 +547,17 @@ pub struct Func {
 #[derive(Clone, Debug)]
 pub struct System {
     pub name: String,
-    /// Declared `gpu system`. The statements of the body are then all
-    /// `Each`, and the checker has applied the rules for GPU systems.
+    /// Declared `gpu system` or `gpu render system`. The statements of the
+    /// body are then all `Every`, and the checker has applied the rules for
+    /// GPU systems.
     pub gpu: bool,
-    /// Declared `strict gpu system`: its `Float` arithmetic gives the same
-    /// bits on every device and on the CPU. Never set without `gpu`.
+    /// Declared `strict gpu system` or `strict gpu render system`: its `Float`
+    /// arithmetic gives the same bits on every device and on the CPU. Never
+    /// set without `gpu`.
     pub strict: bool,
+    /// Declared `render system`, `gpu render system` or `strict gpu render
+    /// system`. Runs during the render phase and is strictly read-only.
+    pub render: bool,
     pub body: Body,
     pub span: Span,
 }
@@ -1010,6 +1058,8 @@ pub enum EffectKind {
     FieldSum(ResourceId, usize),
     /// An assignment to `Time.dt`.
     DtWrite,
+    /// A read of `Time.alpha`.
+    AlphaRead,
     Despawn,
     Add,
     Remove,
@@ -1086,6 +1136,8 @@ pub enum TimeField {
     Dt,
     /// `Float`
     Elapsed,
+    /// `Float` (render systems only)
+    Alpha,
 }
 
 #[derive(Clone, Debug)]
@@ -1350,6 +1402,10 @@ pub enum Builtin {
     Exp,
     /// (Float) -> Float
     Log,
+    /// (Float a, Float b, Float t) -> Float
+    Lerp,
+    /// (Float from, Float to, Float t) -> Float
+    LerpAngle,
 
     /// (String) -> Int, in code points
     StrLength,

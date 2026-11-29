@@ -1,0 +1,7 @@
+# expect: `strict render system` without `gpu` is rejected and hints `strict gpu render system`
+# at: line 4
+
+strict render system show
+end
+
+Window.open("T", 64, 64)

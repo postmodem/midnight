@@ -1006,3 +1006,167 @@ end
         .ordinary_trig
     );
 }
+
+#[test]
+fn render_system_isolation_and_alpha_rules() {
+    // Valid render system with Time.alpha, Math.lerp, Math.lerp_angle, local list mutation.
+    let prog = ok("\
+component Ball
+  x: Float32
+  prev_x: Float32
+  angle: Float32
+  prev_angle: Float32
+end
+def interp_x(a: Float, b: Float) -> Float
+  Math.lerp(a, b, Time.alpha)
+end
+render system show
+  xs: [Int] = []
+  xs.push(1)
+  every Ball do |b|
+    rx = interp_x(b.prev_x, b.x)
+    ra = Math.lerp_angle(b.prev_angle, b.angle, Time.alpha)
+    Draw.rect(rx, 0, 4, 4, Color(255, 255, 255), angle: ra)
+  end
+end
+Window.open(\"T\", 64, 64)
+");
+    assert!(prog.capabilities.render_systems);
+    assert!(prog.capabilities.render_uses_alpha);
+    assert!(!prog.capabilities.ordinary_trig);
+
+    // Render system that does not read Time.alpha sets render_uses_alpha = false.
+    let prog_no_alpha = ok("\
+render system show
+  Draw.rect(0, 0, 4, 4, Color(255, 255, 255))
+end
+Window.open(\"T\", 64, 64)
+");
+    assert!(prog_no_alpha.capabilities.render_systems);
+    assert!(!prog_no_alpha.capabilities.render_uses_alpha);
+
+    // `strict render system` diagnostic.
+    assert_error(
+        "strict render system show\nend\nWindow.open(\"T\", 64, 64)\n",
+        "`strict` applies to a `gpu render system`",
+        "strict",
+        "write `strict gpu render system name`",
+    );
+
+    // Empty render system without `Window.open`.
+    assert_error(
+        "render system show\nend\n",
+        "nothing opens a window for `render system show` to draw in",
+        "show",
+        "open one with `Window.open(title, width, height)`",
+    );
+
+    // Assigning to `Time.alpha`.
+    assert_error(
+        "render system show\n  Time.alpha = 0.5\nend\nWindow.open(\"T\", 64, 64)\n",
+        "can't assign to `Time.alpha`",
+        "Time.alpha",
+        "only the runtime sets the interpolation fraction",
+    );
+
+    // `Draw.*` in simulation GPU system reports ONLY the phase error (no GPU draw error).
+    assert_error(
+        "\
+component P
+  x: Float32
+end
+gpu system step
+  every P do |p|
+    Draw.text(p.x, 0, \"hi\", 8, Color(255, 255, 255))
+  end
+end
+Window.open(\"T\", 64, 64)
+",
+        "`Draw.text` can only be used in a `render system`",
+        "Draw.text",
+        "move drawing into a `render system` or `gpu render system`",
+    );
+
+    // Component write and `rand` in a `gpu render system` report only render-system errors.
+    let errs = errors(
+        "\
+component P
+  x: Float32
+end
+gpu render system show
+  every P do |p|
+    p.x = rand
+  end
+end
+Window.open(\"T\", 64, 64)
+",
+    );
+    assert_eq!(errs.len(), 2, "{errs:?}");
+    assert_eq!(errs[0].0, "a `render system` cannot modify component `P`");
+    assert_eq!(errs[1].0, "`rand` cannot be used in a `render system`");
+
+    // Mutually recursive uncalled defs combining draw and mutation are caught without looping.
+    let errs = errors(
+        "\
+resource R
+  x: Int = 0
+end
+def a(n: Int)
+  Draw.rect(0, 0, 1, 1, Color(255, 255, 255))
+  b(n - 1) if n > 0
+end
+def b(n: Int)
+  R.x = n
+  a(n - 1) if n > 0
+end
+Window.open(\"T\", 64, 64)
+",
+    );
+    assert_eq!(errs.len(), 2, "{errs:?}");
+    assert!(errs[0].0.contains("both draws and cannot run"));
+    assert!(errs[1].0.contains("both draws and cannot run"));
+
+    // Alias hints for lerp / mix / lerp_angle / Math.mix / Math.angle_lerp / Math.slerp_angle.
+    assert_errors(
+        "\
+x = lerp(0.0, 1.0, 0.5)
+y = mix(0.0, 1.0, 0.5)
+z = lerp_angle(0.0, 1.0, 0.5)
+a = Math.mix(0.0, 1.0, 0.5)
+b = Math.angle_lerp(0.0, 1.0, 0.5)
+c = Math.slerp_angle(0.0, 1.0, 0.5)
+",
+        &[
+            (
+                "unknown function `lerp`",
+                "lerp",
+                "write `Math.lerp(a, b, t)`",
+            ),
+            (
+                "unknown function `mix`",
+                "mix",
+                "write `Math.lerp(a, b, t)`",
+            ),
+            (
+                "unknown function `lerp_angle`",
+                "lerp_angle",
+                "write `Math.lerp_angle(from, to, t)`",
+            ),
+            (
+                "unknown function `Math.mix`",
+                "mix",
+                "write `Math.lerp(a, b, t)`",
+            ),
+            (
+                "unknown function `Math.angle_lerp`",
+                "angle_lerp",
+                "write `Math.lerp_angle(from, to, t)`",
+            ),
+            (
+                "unknown function `Math.slerp_angle`",
+                "slerp_angle",
+                "write `Math.lerp_angle(from, to, t)`",
+            ),
+        ],
+    );
+}

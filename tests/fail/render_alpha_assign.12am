@@ -1,0 +1,8 @@
+# expect: assigning to `Time.alpha` is rejected with a clear hint
+# at: line 5
+
+render system show
+  Time.alpha = 0.5
+end
+
+Window.open("T", 64, 64)

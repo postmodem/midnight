@@ -1,0 +1,5 @@
+error: `render` is a keyword and can't be used as a name
+ --> tests/fail/render_as_keyword.12am:4:1
+  |
+4 | render = 1
+  | ^^^^^^ `render` goes before `system`: `render system name`

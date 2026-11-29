@@ -1,0 +1,25 @@
+# expect: a `gpu render system` enforces both render-system read-only rules and GPU rules without duplicate simulation hints
+# at: lines 9, 13, 15, 16, 17, 19
+
+component P
+  x: Float32
+end
+
+def draw_box(x: Float)
+  Draw.rect(x, 0, 2, 2, Color(255, 255, 255))
+end
+
+gpu render system show
+  a = 1
+  every P do |p|
+    p.x = 1.0
+    r = rand
+    Draw.text(p.x, 0, "hi", 8, Color(255, 255, 255))
+    2.times do
+      Draw.rect(p.x, 0, 1, 1, Color(255, 255, 255))
+    end
+    draw_box(p.x)
+  end
+end
+
+Window.open("T", 64, 64)

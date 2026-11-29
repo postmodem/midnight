@@ -1,0 +1,5 @@
+# expect: `render strict system` is rejected and hints `strict gpu render system`
+# at: line 4
+
+render strict system show
+end

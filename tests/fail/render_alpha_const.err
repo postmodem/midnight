@@ -1,0 +1,11 @@
+error: not a constant expression
+ --> tests/fail/render_alpha_const.12am:4:5
+  |
+4 | A = Time.alpha
+  |     ^^^^^^^^^^ a constant's value can use literals, constants, enum variants, operators, constructors, list literals and `Math` functions
+
+error: not a constant expression
+ --> tests/fail/render_alpha_const.12am:7:14
+  |
+7 |   a: Float = Time.alpha
+  |              ^^^^^^^^^^ a field default can use literals, constants, enum variants, operators, constructors, list literals and `Math` functions

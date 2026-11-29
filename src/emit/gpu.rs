@@ -379,6 +379,7 @@ mod tests {
             name: "draw_sprites".to_string(),
             gpu: true,
             strict: false,
+            render: false,
             body: Body {
                 locals: vec![Local {
                     name: "s".to_string(),
@@ -609,6 +610,7 @@ mod tests {
             name: "step".to_string(),
             gpu: true,
             strict: false,
+            render: false,
             body: Body {
                 locals: vec![Local {
                     name: "a".to_string(),
@@ -722,6 +724,7 @@ mod tests {
             name: "step".to_string(),
             gpu: true,
             strict: false,
+            render: false,
             body: Body {
                 locals: vec![Local {
                     name: "a".to_string(),
@@ -939,6 +942,7 @@ mod tests {
             name: "flip_and_cmp".to_string(),
             gpu: true,
             strict: false,
+            render: false,
             body: Body {
                 locals: vec![Local {
                     name: "s".to_string(),
@@ -1045,6 +1049,7 @@ mod tests {
             name: "draw_rects".to_string(),
             gpu: true,
             strict: false,
+            render: false,
             body: Body {
                 locals: vec![Local {
                     name: "p".to_string(),

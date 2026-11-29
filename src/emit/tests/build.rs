@@ -198,6 +198,7 @@ pub fn system(p: &mut Program, name: &str, body: Body) {
         name: name.to_string(),
         gpu: false,
         strict: false,
+        render: false,
         body,
         span: S,
     });

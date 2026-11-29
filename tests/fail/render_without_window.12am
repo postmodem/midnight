@@ -1,0 +1,5 @@
+# expect: a `render system` with no `Draw.*` and no `Window.open` tells the user to open a window
+# at: line 4
+
+render system show
+end

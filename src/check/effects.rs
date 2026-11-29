@@ -345,6 +345,9 @@ impl<'p> Scan<'_, 'p> {
             PlaceKind::Component { component, .. } => {
                 self.effect(EffectKind::RowRead(component), start.span);
             }
+            PlaceKind::Time(crate::tir::TimeField::Alpha) => {
+                self.effect(EffectKind::AlphaRead, start.span);
+            }
             PlaceKind::Const(_) | PlaceKind::Time(_) => {}
             PlaceKind::Field { .. } | PlaceKind::Index { .. } => unreachable!("a root"),
         }
@@ -654,6 +657,7 @@ fn builtin_weight(op: Builtin) -> u64 {
         | Builtin::ImageTurnCw
         | Builtin::ImageTurnCcw
         | Builtin::ImageTurn180 => 1,
+        Builtin::Lerp => 4,
         _ => 8,
     }
 }
@@ -1050,7 +1054,8 @@ impl Judge<'_> {
                 | EffectKind::Add
                 | EffectKind::Remove
                 | EffectKind::Emit(_)
-                | EffectKind::Draw => None,
+                | EffectKind::Draw
+                | EffectKind::AlphaRead => None,
                 EffectKind::Does(deed) => Some(ReasonKind::Does(deed)),
             },
             Event::LocalRead(local) => {

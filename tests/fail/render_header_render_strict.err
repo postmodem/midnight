@@ -1,0 +1,5 @@
+error: `strict` applies to a `gpu render system`
+ --> tests/fail/render_header_render_strict.12am:4:8
+  |
+4 | render strict system show
+  |        ^^^^^^ write `strict gpu render system name`

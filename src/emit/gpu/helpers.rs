@@ -24,6 +24,8 @@ pub const POW: &str = "g32_pow";
 pub const POW_CHECKED: &str = "g32_pow_checked";
 pub const FMOD: &str = "g32_fmod";
 pub const FPOW: &str = "g32_fpow";
+pub const LERP: &str = "g32_lerp";
+pub const LERP_ANGLE: &str = "g32_lerp_angle";
 pub const TO_I: &str = "g32_to_i";
 pub const FLOOR: &str = "g32_floor";
 pub const CEIL: &str = "g32_ceil";
@@ -109,8 +111,10 @@ pub fn in_mode(name: &str, strict: bool) -> String {
 }
 
 /// The plain helpers that have a strict form.
-const STRICT_FORMS: [&str; 9] = [
+const STRICT_FORMS: [&str; 11] = [
     FMOD,
+    LERP,
+    LERP_ANGLE,
     TO_I,
     FLOOR,
     CEIL,
@@ -399,6 +403,111 @@ fn define_in(name: &str, f: F) -> Func {
                 ret(var("r")),
             ],
         ),
+        // `Math.lerp(a, b, t)`: endpoint-exact, monotonic, no FMA (P0811R3).
+        LERP => {
+            let t = || var("t");
+            let x = || var("x");
+            func(
+                name,
+                &[("a", Ty::F32), ("b", Ty::F32), ("t", Ty::F32)],
+                Ty::F32,
+                vec![
+                    if_(
+                        binary(Or, binary(Or, is_nan(a()), is_nan(b())), is_nan(t())),
+                        vec![ret(Expr::F32Bits(NAN_BITS))],
+                    ),
+                    if_(
+                        binary(
+                            Or,
+                            binary(And, f.cmp(Le, a(), float(0.0)), f.cmp(Ge, b(), float(0.0))),
+                            binary(And, f.cmp(Ge, a(), float(0.0)), f.cmp(Le, b(), float(0.0))),
+                        ),
+                        vec![ret(f.arith(
+                            Add,
+                            f.arith(Mul, t(), b()),
+                            f.arith(Mul, f.arith(Sub, float(1.0), t()), a()),
+                        ))],
+                    ),
+                    if_(f.cmp(Eq, t(), float(1.0)), vec![ret(b())]),
+                    let_(
+                        "x",
+                        Ty::F32,
+                        f.arith(Add, a(), f.arith(Mul, t(), f.arith(Sub, b(), a()))),
+                    ),
+                    Stmt::If(
+                        binary(Eq, f.cmp(Gt, t(), float(1.0)), f.cmp(Gt, b(), a())),
+                        vec![if_(f.cmp(Gt, b(), x()), vec![ret(b())]), ret(x())],
+                        vec![if_(f.cmp(Lt, b(), x()), vec![ret(b())]), ret(x())],
+                    ),
+                ],
+            )
+        }
+        // `Math.lerp_angle(from, to, t)`: shortest-arc linear interpolation.
+        LERP_ANGLE => {
+            let from = || var("from");
+            let to = || var("to");
+            let t = || var("t");
+            let not_finite = |e: Expr| {
+                binary(
+                    Ge,
+                    binary(BitAnd, bits(Ty::U32, e), Expr::Hex(ABS_MASK)),
+                    Expr::Hex(INFINITY_BITS),
+                )
+            };
+            let is_finite = |e: Expr| {
+                binary(
+                    Lt,
+                    binary(BitAnd, bits(Ty::U32, e), Expr::Hex(ABS_MASK)),
+                    Expr::Hex(INFINITY_BITS),
+                )
+            };
+            let pi = || Expr::F32Bits(0x4049_0fdb);
+            let neg_pi = || Expr::F32Bits(0xc049_0fdb);
+            let tau = || Expr::F32Bits(0x40c9_0fdb);
+            func(
+                name,
+                &[("from", Ty::F32), ("to", Ty::F32), ("t", Ty::F32)],
+                Ty::F32,
+                vec![
+                    if_(
+                        binary(
+                            Or,
+                            binary(Or, not_finite(from()), not_finite(to())),
+                            is_nan(t()),
+                        ),
+                        vec![ret(Expr::F32Bits(NAN_BITS))],
+                    ),
+                    if_(f.cmp(Eq, t(), float(0.0)), vec![ret(from())]),
+                    if_(f.cmp(Eq, t(), float(1.0)), vec![ret(to())]),
+                    if_(
+                        binary(And, f.cmp(Eq, from(), to()), is_finite(t())),
+                        vec![ret(from())],
+                    ),
+                    let_("delta", Ty::F32, f.arith(Sub, to(), from())),
+                    let_("diff", Ty::F32, var("delta")),
+                    if_(
+                        binary(
+                            Or,
+                            f.cmp(Le, var("delta"), neg_pi()),
+                            f.cmp(Gt, var("delta"), pi()),
+                        ),
+                        vec![
+                            let_(
+                                "d",
+                                Ty::F32,
+                                call(&f.helper(FMOD), vec![var("delta"), tau()]),
+                            ),
+                            Stmt::If(
+                                f.cmp(Gt, var("d"), pi()),
+                                vec![assign(var("diff"), f.arith(Sub, var("d"), tau()))],
+                                vec![assign(var("diff"), var("d"))],
+                            ),
+                        ],
+                    ),
+                    ret(f.arith(Add, from(), f.arith(Mul, var("diff"), t()))),
+                ],
+            )
+        }
         // Float `**`. The targets' own power function is only asked about
         // a positive base; a negative base has a power when the exponent
         // is a whole number.

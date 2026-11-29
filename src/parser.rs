@@ -64,9 +64,10 @@ struct Parser<'a> {
 const DO_BLOCK_TAKERS: &str =
     "only `times`, `upto`, `downto`, `each` and `each_with_index` take one";
 
-/// The label of the errors for a misplaced `gpu` and `strict`.
+/// The label of the errors for a misplaced `gpu`, `strict` and `render`.
 const GPU_PLACE: &str = "`gpu` goes before `system`: `gpu system name`";
 const STRICT_PLACE: &str = "`strict` goes before `gpu system`: `strict gpu system name`";
+const RENDER_PLACE: &str = "`render` goes before `system`: `render system name`";
 
 fn is_assign_op(kind: &T) -> bool {
     matches!(
@@ -262,6 +263,7 @@ impl<'a> Parser<'a> {
         let label = match token.kind {
             T::Kw(Kw::Gpu) => GPU_PLACE,
             T::Kw(Kw::Strict) => STRICT_PLACE,
+            T::Kw(Kw::Render) => RENDER_PLACE,
             _ => "choose a different name",
         };
         Diagnostic::new(message, token.span).label(label)
@@ -630,18 +632,70 @@ impl<'a> Parser<'a> {
             (T::Kw(Kw::Enum), _) => self.enumeration().map(Item::Enum),
             (T::Kw(Kw::Tag), _) => self.tag().map(Item::Tag),
             (T::Kw(Kw::Def), _) => self.def().map(Item::Def),
-            (T::Kw(Kw::System), _) => self.system(None, false).map(Item::System),
+            (T::Kw(Kw::System), _) => self.system(None, false, false).map(Item::System),
+            (T::Kw(Kw::Render), T::Kw(Kw::System)) => {
+                self.advance();
+                self.system(None, false, true).map(Item::System)
+            }
+            (T::Kw(Kw::Render), T::Kw(Kw::Gpu)) => {
+                let span = token.span.to(self.peek_at(1).span);
+                Err(Diagnostic::new("`gpu` comes before `render`", span)
+                    .label("write `gpu render system name`"))
+            }
+            (T::Kw(Kw::Render), T::Kw(Kw::Strict)) => match self.peek_at(2).kind {
+                T::Kw(Kw::Gpu) => {
+                    let span = token.span.to(self.peek_at(2).span);
+                    Err(Diagnostic::new("`strict gpu` comes before `render`", span)
+                        .label("write `strict gpu render system name`"))
+                }
+                T::Kw(Kw::System) => {
+                    let span = self.peek_at(1).span;
+                    Err(
+                        Diagnostic::new("`strict` applies to a `gpu render system`", span)
+                            .label("write `strict gpu render system name`"),
+                    )
+                }
+                _ => Err(
+                    Diagnostic::new("`render` can only appear before `system`", token.span)
+                        .label("write `render system name`"),
+                ),
+            },
+            (T::Kw(Kw::Render), _) => Err(Diagnostic::new(
+                "`render` can only appear before `system`",
+                token.span,
+            )
+            .label("write `render system name`")),
             (T::Kw(Kw::Gpu), T::Kw(Kw::System)) => {
                 self.advance();
-                self.system(None, true).map(Item::System)
+                self.system(None, true, false).map(Item::System)
             }
-            (T::Kw(Kw::Strict), T::Kw(Kw::Gpu | Kw::System)) => {
-                let strict = self.advance().span;
-                let gpu = self.eat(T::Kw(Kw::Gpu));
+            (T::Kw(Kw::Gpu), T::Kw(Kw::Render)) => {
+                self.advance();
+                self.advance();
                 if !self.at(T::Kw(Kw::System)) {
                     return Err(self.unexpected("expected `system`"));
                 }
-                self.system(Some(strict), gpu).map(Item::System)
+                self.system(None, true, true).map(Item::System)
+            }
+            (T::Kw(Kw::Gpu), T::Kw(Kw::Strict))
+                if matches!(self.peek_at(2).kind, T::Kw(Kw::System | Kw::Render)) =>
+            {
+                let span = token.span.to(self.peek_at(1).span);
+                let label = if self.peek_at(2).kind == T::Kw(Kw::Render) {
+                    "write `strict gpu render system name`"
+                } else {
+                    "write `strict gpu system name`"
+                };
+                Err(Diagnostic::new("`strict` comes before `gpu`", span).label(label))
+            }
+            (T::Kw(Kw::Strict), T::Kw(Kw::Gpu | Kw::Render | Kw::System)) => {
+                let strict = self.advance().span;
+                let gpu = self.eat(T::Kw(Kw::Gpu));
+                let render = self.eat(T::Kw(Kw::Render));
+                if !self.at(T::Kw(Kw::System)) {
+                    return Err(self.unexpected("expected `system`"));
+                }
+                self.system(Some(strict), gpu, render).map(Item::System)
             }
             (T::Const(name), T::Assign) => {
                 let name = Ident {
@@ -869,7 +923,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn system(&mut self, strict: Option<Span>, gpu: bool) -> Parse<SystemDecl> {
+    fn system(&mut self, strict: Option<Span>, gpu: bool, render: bool) -> Parse<SystemDecl> {
         let keyword = self.opened("system");
         let name = self.ident("a system name")?;
         let span = keyword.to(name.span);
@@ -885,6 +939,7 @@ impl<'a> Parser<'a> {
         Ok(SystemDecl {
             strict,
             gpu,
+            render,
             name,
             body,
             span,
@@ -1625,6 +1680,7 @@ impl<'a> Parser<'a> {
             T::Kw(Kw::Case) => return self.case_expr(),
             T::Kw(Kw::Gpu) => return Err(self.unexpected(GPU_PLACE)),
             T::Kw(Kw::Strict) => return Err(self.unexpected(STRICT_PLACE)),
+            T::Kw(Kw::Render) => return Err(self.unexpected(RENDER_PLACE)),
             T::Kw(
                 Kw::Puts
                 | Kw::Print

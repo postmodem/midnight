@@ -781,10 +781,12 @@ Draw.image(0, 0, ONE, 2, WHITE)
     let program = s.ok("\
 WHITE = Color(255, 255, 255)
 HERO = Image(\"hero.png\")
+render system show
+  neg = -2
+  Draw.image(0, 0, HERO, 0, WHITE)
+  Draw.image(0, 0, HERO, neg, WHITE)
+end
 Window.open(\"T\", 64, 64)
-neg = -2
-Draw.image(0, 0, HERO, 0, WHITE)
-Draw.image(0, 0, HERO, neg, WHITE)
 ");
     assert!(program.capabilities.images);
     assert!(program.capabilities.draws);
@@ -849,7 +851,7 @@ Image.load(\"a.png\")
 
     // `Draw.image` without `Window.open`.
     assert_error(
-        "Draw.image(0, 0, Image(), 1, Color(255, 255, 255))\n",
+        "render system show\n  Draw.image(0, 0, Image(), 1, Color(255, 255, 255))\nend\n",
         "nothing opens a window for `Draw.image` to draw in",
         "Draw.image",
         "open one with `Window.open(title, width, height)`",
@@ -871,15 +873,19 @@ component Moth
   y: Float32
   pic: Image = Image()
 end
-gpu system show
+gpu system animate
   every Moth do |m|
-    w = WALK[Time.tick % WALK.frames].width
     f = WALK[Time.tick % WALK.frames].flip_x
     m.pic = f
+  end
+end
+gpu render system show
+  every Moth do |m|
+    w = WALK[Time.tick % WALK.frames].width
     Draw.image(m.x + w, m.y, m.pic, 2, WHITE)
   end
 end
-system parallel_show
+render system parallel_show
   every Moth do |m|
     f = WALK[Time.tick % WALK.frames].flip_y
     Draw.image(m.x, m.y, f, 2, WHITE)
@@ -888,9 +894,10 @@ end
 Window.open(\"M\", 64, 64)
 ");
     assert!(program.capabilities.gpu);
+    assert!(program.capabilities.render_systems);
     assert!(program.capabilities.images);
     // `parallel_show` runs on Cores (not OneCore).
-    let StmtKind::Every { run, .. } = &program.systems[1].body.block.stmts[0].kind else {
+    let StmtKind::Every { run, .. } = &program.systems[2].body.block.stmts[0].kind else {
         panic!("expected each");
     };
     assert!(matches!(run, Run::Cores(_)));
@@ -986,7 +993,7 @@ system s_flip
     f = WALK.first.flip_x
   end
 end
-system s_draw
+render system s_draw
   every Moth do |m|
     Draw.image(0, 0, WALK.first, 1, WHITE)
   end

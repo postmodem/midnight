@@ -1222,3 +1222,79 @@ end
 ";
     assert_eq!(plan_of(text), "");
 }
+
+#[test]
+fn render_systems_plan_after_sim_and_keep_gpu_data() {
+    // Render system declared BEFORE simulation system still plans AFTER sim.
+    let gpu_to_gpu = "
+component P
+  x: Float32
+end
+
+gpu render system show
+  every P do |p|
+    Draw.rect(p.x, 0, 2, 2, Color(255, 255, 255))
+  end
+end
+
+gpu system sim
+  every P do |p|
+    p.x += 1.0
+  end
+end
+
+Window.open(\"T\", 64, 64)
+spawn P(1.0)
+World.run
+";
+    assert_eq!(plan_of(gpu_to_gpu), "");
+
+    let gpu_to_cpu = "
+component P
+  x: Float32
+end
+
+render system show
+  every P do |p|
+    Draw.rect(p.x, 0, 2, 2, Color(255, 255, 255))
+  end
+end
+
+gpu system sim
+  every P do |p|
+    p.x += 1.0
+  end
+end
+
+Window.open(\"T\", 64, 64)
+spawn P(1.0)
+World.run
+";
+    assert_eq!(plan_of(gpu_to_cpu), "download  P  sim -> render show\n");
+
+    let cpu_to_gpu = "
+component P
+  x: Float32
+end
+
+strict gpu render system show
+  every P do |p|
+    Draw.rect(p.x, 0, 2, 2, Color(255, 255, 255))
+  end
+end
+
+system sim
+  every P do |p|
+    p.x += 1.0
+  end
+end
+
+Window.open(\"T\", 64, 64)
+spawn P(1.0)
+World.run
+";
+    assert_eq!(
+        plan_of(cpu_to_gpu),
+        "upload    P  sim -> strict render show\n"
+    );
+}

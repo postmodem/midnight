@@ -1,0 +1,5 @@
+# expect: `strict gpu` must come before `render` in a strict GPU render system header
+# at: line 4
+
+render strict gpu system show
+end

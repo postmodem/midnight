@@ -415,10 +415,10 @@ pub fn first_difference(got: &[u8], want: &[u8]) -> String {
     )
 }
 
-/// The name a line declares a system of, as in `strict gpu system NAME`.
+/// The name a line declares a system of, as in `strict gpu render system NAME`.
 pub fn declaration(line: &str) -> Option<String> {
     let mut rest = line.trim_start_matches(text::is_space);
-    for word in ["strict", "gpu"] {
+    for word in ["strict", "gpu", "render"] {
         if let Some(r) = rest.strip_prefix(word)
             && r.starts_with(text::is_space)
         {
@@ -522,6 +522,9 @@ fn is_system_row(w: &str, name: &str) -> bool {
         r = x;
     }
     if let Some(x) = r.strip_prefix("gpu ") {
+        r = x;
+    }
+    if let Some(x) = r.strip_prefix("render ") {
         r = x;
     }
     r.strip_prefix("system ") == Some(name)
@@ -927,5 +930,22 @@ mod tests {
         copy_assets(&sol, &dest, &fail_stub).unwrap();
 
         proc::rm_rf(&base);
+    }
+
+    #[test]
+    fn render_system_declarations_and_loop_rows() {
+        assert_eq!(declaration("render system show"), Some("show".to_string()));
+        assert_eq!(
+            declaration("gpu render system draw_all"),
+            Some("draw_all".to_string())
+        );
+        assert_eq!(
+            declaration("strict gpu render system exact_draw"),
+            Some("exact_draw".to_string())
+        );
+        assert!(is_system_row("render system show", "show"));
+        assert!(is_system_row("gpu render system show", "show"));
+        assert!(is_system_row("strict gpu render system show", "show"));
+        assert!(!is_system_row("render system other", "show"));
     }
 }

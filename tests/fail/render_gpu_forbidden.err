@@ -1,0 +1,40 @@
+error: a draw can't stand in a function called from a GPU system
+ --> tests/fail/render_gpu_forbidden.12am:9:3
+  |
+9 |   Draw.rect(x, 0, 2, 2, Color(255, 255, 255))
+  |   ^^^^^^^^^ draw from the block itself: each run makes a draw once at most
+note: GPU system `show` calls `draw_box` here
+  --> tests/fail/render_gpu_forbidden.12am:21:5
+   |
+21 |     draw_box(p.x)
+   |     -------------
+
+error: statement outside `every` in a GPU system
+  --> tests/fail/render_gpu_forbidden.12am:13:3
+   |
+13 |   a = 1
+   |   ^^^^^ the body of a GPU system is `every` blocks and nothing else; move this into one, or into a `render system`
+
+error: a `render system` cannot modify component `P`
+  --> tests/fail/render_gpu_forbidden.12am:15:5
+   |
+15 |     p.x = 1.0
+   |     ^^^^^^^^^ render systems are read-only; move state changes into a `system`
+
+error: `rand` cannot be used in a `render system`
+  --> tests/fail/render_gpu_forbidden.12am:16:9
+   |
+16 |     r = rand
+   |         ^^^^ compute random values in a `system` so rendering stays repeatable
+
+error: `Draw.text` can't stand in a GPU system
+  --> tests/fail/render_gpu_forbidden.12am:17:5
+   |
+17 |     Draw.text(p.x, 0, "hi", 8, Color(255, 255, 255))
+   |     ^^^^^^^^^ draw text in a `render system`: a GPU system has no strings
+
+error: a draw can't stand in a loop inside a GPU block
+  --> tests/fail/render_gpu_forbidden.12am:19:7
+   |
+19 |       Draw.rect(p.x, 0, 1, 1, Color(255, 255, 255))
+   |       ^^^^^^^^^ draw from the block itself: each run makes a draw once at most

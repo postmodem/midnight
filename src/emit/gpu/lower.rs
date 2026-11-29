@@ -27,8 +27,8 @@ use super::ir::{
     int_arith, let_, logic, not, unary, var,
 };
 use super::layout::{
-    HEADER, Layouts, Leaf, Source, Uniforms, WORD_DT, WORD_ELAPSED, WORD_SNAPSHOT_ROWS, WORD_TICK,
-    field_name, value_ty, zero,
+    HEADER, Layouts, Leaf, Source, Uniforms, WORD_ALPHA, WORD_DT, WORD_ELAPSED, WORD_SNAPSHOT_ROWS,
+    WORD_TICK, field_name, value_ty, zero,
 };
 
 /// An operation that can fail, where the source has it.
@@ -1153,6 +1153,7 @@ impl<'l, 'a> BodyCx<'l, 'a> {
                     TimeField::Tick => WORD_TICK,
                     TimeField::Dt => WORD_DT,
                     TimeField::Elapsed => WORD_ELAPSED,
+                    TimeField::Alpha => WORD_ALPHA,
                 };
                 Val::literal(Expr::Uniform(word, ty), ty)
             }
@@ -1695,6 +1696,14 @@ impl<'l, 'a> BodyCx<'l, 'a> {
             Builtin::Atan2 => self.helper(helpers::ATAN2, values, ty),
             Builtin::Exp => self.math(MathFn::Exp, values),
             Builtin::Log => self.math(MathFn::Log, values),
+            Builtin::Lerp => {
+                let name = self.lo.helper_name(helpers::LERP);
+                self.helper(&name, values, ty)
+            }
+            Builtin::LerpAngle => {
+                let name = self.lo.helper_name(helpers::LERP_ANGLE);
+                self.helper(&name, values, ty)
+            }
             // A draw counts: it runs here, in the order of the source.
             Builtin::Rand => {
                 let value = self.helper(helpers::RAND, values, ty);

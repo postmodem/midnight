@@ -1,0 +1,47 @@
+error: `bad_direct` both draws and cannot run in a `render system`
+ --> tests/fail/render_uncalled_mixed.12am:8:1
+  |
+8 | def bad_direct
+  | ^^^^^^^^^^^^^^ a function that draws or reads `Time.alpha` must be read-only
+note: `bad_direct` draws here
+ --> tests/fail/render_uncalled_mixed.12am:9:3
+  |
+9 |   Draw.rect(0, 0, 1, 1, Color(255, 255, 255))
+  |   ---------
+note: `bad_direct` modifies resource `Score` here
+  --> tests/fail/render_uncalled_mixed.12am:10:3
+   |
+10 |   Score.points += 1
+   |   -----------------
+
+error: `cycle_a` both reads `Time.alpha` and cannot run in a `render system`
+  --> tests/fail/render_uncalled_mixed.12am:13:1
+   |
+13 | def cycle_a(n: Int) -> Float
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a function that draws or reads `Time.alpha` must be read-only
+note: `cycle_a` reads `Time.alpha` here
+  --> tests/fail/render_uncalled_mixed.12am:14:7
+   |
+14 |   a = Time.alpha
+   |       ----------
+note: `cycle_b` modifies resource `Score` here
+  --> tests/fail/render_uncalled_mixed.12am:20:3
+   |
+20 |   Score.points = n
+   |   ----------------
+
+error: `cycle_b` both reads `Time.alpha` and cannot run in a `render system`
+  --> tests/fail/render_uncalled_mixed.12am:19:1
+   |
+19 | def cycle_b(n: Int)
+   | ^^^^^^^^^^^^^^^^^^^ a function that draws or reads `Time.alpha` must be read-only
+note: `cycle_a` reads `Time.alpha` here
+  --> tests/fail/render_uncalled_mixed.12am:14:7
+   |
+14 |   a = Time.alpha
+   |       ----------
+note: `cycle_b` modifies resource `Score` here
+  --> tests/fail/render_uncalled_mixed.12am:20:3
+   |
+20 |   Score.points = n
+   |   ----------------

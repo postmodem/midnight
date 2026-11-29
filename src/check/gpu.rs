@@ -80,7 +80,7 @@ pub(super) fn check(
     let mut pass = Pass {
         program,
         known_ints,
-        reached: vec![[false; 2]; program.funcs.len()],
+        reached: vec![[false; 4]; program.funcs.len()],
         calls,
         cycles: HashMap::new(),
         queue: VecDeque::new(),
@@ -133,8 +133,10 @@ fn inside(outer: Span, inner: Span) -> bool {
 #[derive(Clone)]
 struct Reach<'p> {
     system: &'p str,
-    /// The system is a `strict gpu system`.
+    /// The system is a `strict gpu system` or `strict gpu render system`.
     strict: bool,
+    /// The system is a `gpu render system` or `strict gpu render system`.
+    render: bool,
     /// The call in the GPU block.
     call: Span,
     /// The functions called on the way, ending with the one reached.
@@ -164,9 +166,9 @@ struct Pass<'p> {
     program: &'p Program,
     /// By constant: its value, when it is an `Int` the checker can compute.
     known_ints: &'p [Option<i64>],
-    /// The functions some GPU system has reached, as an ordinary and as a
-    /// strict GPU system. Their bodies are checked or queued.
-    reached: Vec<[bool; 2]>,
+    /// The functions some GPU system has reached, by `(strict, render)`. Their
+    /// bodies are checked or queued.
+    reached: Vec<[bool; 4]>,
     calls: Vec<Vec<FuncId>>,
     /// For a function that has been asked about: the chain of calls from
     /// it that ends by calling a function already in the chain.
@@ -195,15 +197,26 @@ impl<'p> Pass<'p> {
                 ..
             } = &stmt.kind
             else {
+                let label = if system.render {
+                    "the body of a GPU system is `every` blocks and nothing else; move this into one, or into a `render system`"
+                } else {
+                    "the body of a GPU system is `every` blocks and nothing else; move this into one, or into an ordinary system"
+                };
                 self.errors.push(
-                    Diagnostic::new("statement outside `every` in a GPU system", stmt.span).label(
-                        "the body of a GPU system is `every` blocks and nothing else; move this into one, or into an ordinary system",
-                    ),
+                    Diagnostic::new("statement outside `every` in a GPU system", stmt.span)
+                        .label(label),
                 );
                 continue;
             };
             let source = source_every(&decl.body, stmt.span);
-            let mut walk = Walk::new(self, &system.body.locals, name, system.strict, None);
+            let mut walk = Walk::new(
+                self,
+                &system.body.locals,
+                name,
+                system.strict,
+                system.render,
+                None,
+            );
             walk.gpu_block(query, params, body, source);
         }
         let program = self.program;
@@ -214,6 +227,7 @@ impl<'p> Pass<'p> {
                 &func.body.locals,
                 reach.system,
                 reach.strict,
+                reach.render,
                 Some(reach),
             );
             walk.block(&func.body.block, Pos::Direct);
@@ -361,8 +375,10 @@ struct Walk<'a, 'p> {
     pass: &'a mut Pass<'p>,
     locals: &'p [Local],
     system: &'p str,
-    /// The system is a `strict gpu system`.
+    /// The system is a `strict gpu system` or `strict gpu render system`.
     strict: bool,
+    /// The system is a `gpu render system` or `strict gpu render system`.
+    render: bool,
     /// In a function: how the system reaches it.
     reach: Option<Reach<'p>>,
     /// The body of the GPU block in the source.
@@ -388,6 +404,7 @@ impl<'a, 'p> Walk<'a, 'p> {
         locals: &'p [Local],
         system: &'p str,
         strict: bool,
+        render: bool,
         reach: Option<Reach<'p>>,
     ) -> Walk<'a, 'p> {
         Walk {
@@ -395,6 +412,7 @@ impl<'a, 'p> Walk<'a, 'p> {
             locals,
             system,
             strict,
+            render,
             reach,
             source: None,
             nested_params: Vec::new(),
@@ -666,44 +684,59 @@ impl<'a, 'p> Walk<'a, 'p> {
                 ..
             } => self.every(stmt, query, params, body, pos),
             StmtKind::On { body, .. } => {
-                self.not_allowed(
-                    "on",
-                    span,
-                    "events are received on the CPU; handle them in an ordinary system",
-                );
+                if !self.render {
+                    self.not_allowed(
+                        "on",
+                        span,
+                        "events are received on the CPU; handle them in an ordinary system",
+                    );
+                }
                 self.loop_body(body);
             }
             StmtKind::Puts(_) | StmtKind::Print(_) => {
-                let name = if matches!(stmt.kind, StmtKind::Puts(_)) {
-                    "puts"
-                } else {
-                    "print"
-                };
-                self.not_allowed(
-                    name,
-                    span,
-                    "the GPU can't write output; print from an ordinary system",
-                );
+                if !self.render {
+                    let name = if matches!(stmt.kind, StmtKind::Puts(_)) {
+                        "puts"
+                    } else {
+                        "print"
+                    };
+                    self.not_allowed(
+                        name,
+                        span,
+                        "the GPU can't write output; print from an ordinary system",
+                    );
+                }
             }
-            StmtKind::Emit { .. } => self.not_allowed(
-                "emit",
-                span,
-                "events are sent on the CPU; emit from an ordinary system",
-            ),
-            StmtKind::WindowOpen { .. } => self.not_allowed(
-                "Window.open",
-                span,
-                "the window is opened from the CPU; call it from top-level code",
-            ),
+            StmtKind::Emit { .. } => {
+                if !self.render {
+                    self.not_allowed(
+                        "emit",
+                        span,
+                        "events are sent on the CPU; emit from an ordinary system",
+                    );
+                }
+            }
+            StmtKind::WindowOpen { .. } => {
+                if !self.render {
+                    self.not_allowed(
+                        "Window.open",
+                        span,
+                        "the window is opened from the CPU; call it from top-level code",
+                    );
+                }
+            }
             StmtKind::Draw {
                 shape: Shape::Text,
                 args,
                 head,
             } => {
+                if !self.render {
+                    return;
+                }
                 self.report(
                     format!("`Draw.text` can't stand {}", self.here()),
                     *head,
-                    "draw text from an ordinary system: a GPU system has no strings",
+                    "draw text in a `render system`: a GPU system has no strings",
                 );
                 for (index, arg) in args.iter().enumerate() {
                     if index != 2 {
@@ -712,6 +745,9 @@ impl<'a, 'p> Walk<'a, 'p> {
                 }
             }
             StmtKind::Draw { args, head, .. } => {
+                if !self.render {
+                    return;
+                }
                 let place = if self.reach.is_some() {
                     Some("in a function called from a GPU system")
                 } else if self.each_depth >= 2 {
@@ -743,9 +779,11 @@ impl<'a, 'p> Walk<'a, 'p> {
             root = base;
         }
         let label = match &root.kind {
-            PlaceKind::ResourceField(..) => format!("resources are read-only there: {WRITES}"),
-            PlaceKind::Time(_) => format!("`Time` is read-only there: {WRITES}"),
-            PlaceKind::Local(id) if self.nested_params.contains(id) => format!(
+            PlaceKind::ResourceField(..) if !self.render => {
+                format!("resources are read-only there: {WRITES}")
+            }
+            PlaceKind::Time(_) if !self.render => format!("`Time` is read-only there: {WRITES}"),
+            PlaceKind::Local(id) if self.nested_params.contains(id) && !self.render => format!(
                 "`{}` is a parameter of the nested `every`, which is read-only: {WRITES}",
                 self.locals[id.0].name
             ),
@@ -814,6 +852,7 @@ impl<'a, 'p> Walk<'a, 'p> {
                 TimeField::Tick => "Time.tick".to_string(),
                 TimeField::Dt => "Time.dt".to_string(),
                 TimeField::Elapsed => "Time.elapsed".to_string(),
+                TimeField::Alpha => "Time.alpha".to_string(),
             },
             PlaceKind::Component {
                 entity, component, ..
@@ -1139,6 +1178,9 @@ impl<'a, 'p> Walk<'a, 'p> {
     }
 
     fn structural(&mut self, name: &str, span: Span) {
+        if self.render {
+            return;
+        }
         self.not_allowed(
             name,
             span,
@@ -1147,6 +1189,9 @@ impl<'a, 'p> Walk<'a, 'p> {
     }
 
     fn world(&mut self, name: &str, span: Span) {
+        if self.render {
+            return;
+        }
         self.not_allowed(
             name,
             span,
@@ -1190,6 +1235,9 @@ impl<'a, 'p> Walk<'a, 'p> {
                 );
                 return;
             }
+        }
+        if self.render {
+            return;
         }
         let (name, label) = match op {
             Builtin::Srand | Builtin::SrandClock => (
@@ -1261,7 +1309,7 @@ impl<'a, 'p> Walk<'a, 'p> {
             self.report(message, span, label);
         }
 
-        let mode = usize::from(self.strict);
+        let mode = usize::from(self.strict) + 2 * usize::from(self.render);
         if !self.pass.reached[func.0][mode] {
             self.pass.reached[func.0][mode] = true;
             let reach = match &self.reach {
@@ -1273,6 +1321,7 @@ impl<'a, 'p> Walk<'a, 'p> {
                 None => Reach {
                     system: self.system,
                     strict: self.strict,
+                    render: self.render,
                     call: span,
                     path: vec![func],
                 },

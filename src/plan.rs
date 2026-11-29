@@ -87,24 +87,43 @@ impl Structural {
 /// Where a transfer comes from or goes to: a system, or the top-level code.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Stage {
-    System { name: String, strict: bool },
+    System {
+        name: String,
+        strict: bool,
+        render: bool,
+    },
     TopLevel,
 }
 
 impl Stage {
-    /// A system that is not strict.
+    /// A system that is not strict or render.
     #[cfg(test)]
     pub fn system(name: &str) -> Stage {
         Stage::System {
             name: name.to_string(),
             strict: false,
+            render: false,
         }
     }
 
-    /// `move`, `strict move` or `top level`.
+    /// `move`, `strict move`, `render show`, `strict render show` or `top level`.
     fn text(&self) -> String {
         match self {
-            Stage::System { name, strict: true } => format!("strict {name}"),
+            Stage::System {
+                name,
+                strict: true,
+                render: true,
+            } => format!("strict render {name}"),
+            Stage::System {
+                name,
+                strict: false,
+                render: true,
+            } => format!("render {name}"),
+            Stage::System {
+                name,
+                strict: true,
+                render: false,
+            } => format!("strict {name}"),
             Stage::System { name, .. } => name.clone(),
             Stage::TopLevel => TOP_LEVEL.to_string(),
         }
@@ -113,9 +132,20 @@ impl Stage {
     fn json(&self) -> String {
         let mut object = Object::empty();
         match self {
-            Stage::System { name, strict } => object.str("system", name).bool("strict", *strict),
-            Stage::TopLevel => object.bool("top_level", true),
-        };
+            Stage::System {
+                name,
+                strict,
+                render,
+            } => {
+                object.str("system", name).bool("strict", *strict);
+                if *render {
+                    object.bool("render", true);
+                }
+            }
+            Stage::TopLevel => {
+                object.bool("top_level", true);
+            }
+        }
         object.finish()
     }
 }
@@ -152,6 +182,7 @@ pub fn plan(program: &Program) -> Vec<Transfer> {
         Some(system) => Stage::System {
             name: system.name.clone(),
             strict: system.strict,
+            render: system.render,
         },
         None => Stage::TopLevel,
     };
@@ -643,31 +674,36 @@ fn steps(program: &Program) -> (Vec<Step>, Shapes) {
     }
 
     let mut steps = Vec::new();
-    for (who, system) in program.systems.iter().enumerate() {
-        if system.gpu {
-            for block in gpu_blocks(&system.body.block) {
-                let mut uses = Vec::new();
-                for term in block {
-                    add_use(&mut uses, term.component.0, term.filter, |uses| {
-                        uses.first(term.overwrite);
-                        uses.write |= term.write;
+    for phase_render in [false, true] {
+        for (who, system) in program.systems.iter().enumerate() {
+            if system.render != phase_render {
+                continue;
+            }
+            if system.gpu {
+                for block in gpu_blocks(&system.body.block) {
+                    let mut uses = Vec::new();
+                    for term in block {
+                        add_use(&mut uses, term.component.0, term.filter, |uses| {
+                            uses.first(term.overwrite);
+                            uses.write |= term.write;
+                        });
+                    }
+                    steps.push(Step {
+                        who,
+                        gpu: true,
+                        uses,
                     });
                 }
+            } else {
+                let mut walker = Walker::new(program, &on_gpu, true);
+                walker.block(&system.body.block);
+                walker.shapes_into(&mut shapes);
                 steps.push(Step {
                     who,
-                    gpu: true,
-                    uses,
+                    gpu: false,
+                    uses: walker.uses,
                 });
             }
-        } else {
-            let mut walker = Walker::new(program, &on_gpu, true);
-            walker.block(&system.body.block);
-            walker.shapes_into(&mut shapes);
-            steps.push(Step {
-                who,
-                gpu: false,
-                uses: walker.uses,
-            });
         }
     }
     let mut walker = Walker::new(program, &on_gpu, false);

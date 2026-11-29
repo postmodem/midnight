@@ -1,0 +1,5 @@
+# expect: `strict` must come before `gpu` in a strict GPU system header
+# at: line 4
+
+gpu strict system step
+end

@@ -224,7 +224,7 @@ pub struct Entry {
 }
 
 /// The first words of every block's uniform data, which the runtime
-/// fills: rows, snapshot rows, seed, block id, tick, dt, elapsed, zero.
+/// fills: rows, snapshot rows, seed, block id, tick, dt, elapsed, alpha.
 pub const HEADER: [Ty; 8] = [
     Ty::U32,
     Ty::U32,
@@ -233,7 +233,7 @@ pub const HEADER: [Ty; 8] = [
     Ty::I32,
     Ty::F32,
     Ty::F32,
-    Ty::U32,
+    Ty::F32,
 ];
 pub const WORD_SNAPSHOT_ROWS: u32 = 1;
 pub const WORD_SEED: u32 = 2;
@@ -241,6 +241,7 @@ pub const WORD_BLOCK: u32 = 3;
 pub const WORD_TICK: u32 = 4;
 pub const WORD_DT: u32 = 5;
 pub const WORD_ELAPSED: u32 = 6;
+pub const WORD_ALPHA: u32 = 7;
 
 /// The uniform words of the program. One layout serves every block, so
 /// that a function shared by several blocks reads the same words in each:

@@ -23,6 +23,7 @@ mod gpu;
 mod images;
 mod members;
 mod overwrite;
+mod render;
 mod stmts;
 mod util;
 mod walk;
@@ -255,6 +256,7 @@ enum ReadOnly {
     IndexParam(String),
     CountParam(String),
     TimeField(&'static str),
+    TimeAlpha,
     WindowField(String),
     MouseField(String),
 }
@@ -287,6 +289,7 @@ impl ReadOnly {
             ReadOnly::TimeField(name) => {
                 format!("`Time.{name}` is read-only; only `Time.dt` can be assigned")
             }
+            ReadOnly::TimeAlpha => "only the runtime sets the interpolation fraction".to_string(),
             ReadOnly::WindowField(name) => {
                 format!("`Window.{name}` is read-only; only `Window.background` can be assigned")
             }
@@ -529,6 +532,12 @@ fn draw_hint(name: &str) -> Option<String> {
         }
         "rad_to_deg" | "degrees" => {
             return Some("angles are in radians: multiply by `180.0 / Math::PI`".to_string());
+        }
+        "lerp" | "mix" => {
+            return Some("write `Math.lerp(a, b, t)`".to_string());
+        }
+        "lerp_angle" => {
+            return Some("write `Math.lerp_angle(from, to, t)`".to_string());
         }
         _ => {}
     }
@@ -824,18 +833,6 @@ impl<'a> Checker<'a> {
     /// Turns the collected declarations into the typed program, or returns
     /// the errors in source order.
     fn finish(mut self) -> Result<tir::Program, Vec<Diagnostic>> {
-        if let Some((span, shape)) = self.first_draw
-            && !self.opens_window
-        {
-            self.err_label(
-                format!(
-                    "nothing opens a window for `Draw.{}` to draw in",
-                    shape.name()
-                ),
-                span,
-                "open one with `Window.open(title, width, height)`",
-            );
-        }
         if !self.errors.is_empty() {
             let mut errors = std::mem::take(&mut self.errors);
             errors.sort_by_key(|d| (d.span.file.0, d.span.start, d.span.end));
@@ -873,6 +870,7 @@ impl<'a> Checker<'a> {
                 name: s.decl.name.name.clone(),
                 gpu: s.decl.gpu,
                 strict: s.decl.gpu && s.decl.strict.is_some(),
+                render: s.decl.render,
                 body: s.body.expect(CHECKED),
                 span: s.decl.span,
             })
@@ -1010,13 +1008,52 @@ impl<'a> Checker<'a> {
             images,
             capabilities: tir::Capabilities::default(),
         };
-        let errors = gpu::check(&mut program, &system_decls, &known_ints);
+        let mut errors = Vec::new();
+        if !self.opens_window {
+            if let Some((span, shape)) = self.first_draw {
+                errors.push(
+                    Diagnostic::new(
+                        format!(
+                            "nothing opens a window for `Draw.{}` to draw in",
+                            shape.name()
+                        ),
+                        span,
+                    )
+                    .label("open one with `Window.open(title, width, height)`"),
+                );
+            } else if let Some((system, decl)) = program
+                .systems
+                .iter()
+                .zip(&system_decls)
+                .find(|(system, _)| system.render)
+            {
+                let header = match (system.strict, system.gpu) {
+                    (true, true) => "strict gpu render system",
+                    (false, true) => "gpu render system",
+                    _ => "render system",
+                };
+                errors.push(
+                    Diagnostic::new(
+                        format!(
+                            "nothing opens a window for `{header} {}` to draw in",
+                            system.name
+                        ),
+                        decl.name.span,
+                    )
+                    .label("open one with `Window.open(title, width, height)`"),
+                );
+            }
+        }
+        errors.extend(render::check(&program));
+        errors.extend(gpu::check(&mut program, &system_decls, &known_ints));
         if errors.is_empty() {
             overwrite::mark(&mut program);
             effects::analyze(&mut program);
             program.capabilities = tir::Capabilities::of(&program);
             Ok(program)
         } else {
+            errors.sort_by_key(|d| (d.span.file.0, d.span.start, d.span.end));
+            errors.dedup_by(|a, b| a.span == b.span && a.message == b.message);
             Err(errors)
         }
     }

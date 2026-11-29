@@ -1,0 +1,118 @@
+error: `rand` cannot be used in a `render system`
+  --> tests/fail/render_readonly_effects.12am:15:3
+   |
+15 |   rand
+   |   ^^^^ compute random values in a `system` so rendering stays repeatable
+note: render system `show` calls `helper_rand` here
+  --> tests/fail/render_readonly_effects.12am:29:8
+   |
+29 |   r3 = helper_rand
+   |        -----------
+
+error: `spawn` cannot be used in a `render system`
+  --> tests/fail/render_readonly_effects.12am:19:7
+   |
+19 |   e = spawn Pos(1.0)
+   |       ^^^^^^^^^^^^^^ render systems are read-only; move structural changes into a `system`
+
+error: `add` cannot be used in a `render system`
+  --> tests/fail/render_readonly_effects.12am:20:3
+   |
+20 |   e.add(Mark)
+   |   ^^^^^^^^^^^ render systems are read-only; move structural changes into a `system`
+
+error: `remove` cannot be used in a `render system`
+  --> tests/fail/render_readonly_effects.12am:21:3
+   |
+21 |   e.remove(Mark)
+   |   ^^^^^^^^^^^^^^ render systems are read-only; move structural changes into a `system`
+
+error: `despawn` cannot be used in a `render system`
+  --> tests/fail/render_readonly_effects.12am:22:3
+   |
+22 |   e.despawn
+   |   ^^^^^^^^^ render systems are read-only; move structural changes into a `system`
+
+error: `emit` cannot be used in a `render system`
+  --> tests/fail/render_readonly_effects.12am:23:3
+   |
+23 |   emit Ping(1)
+   |   ^^^^^^^^^^^^ render systems are read-only; emit events in a `system`
+
+error: `on` cannot be used in a `render system`
+  --> tests/fail/render_readonly_effects.12am:24:3
+   |
+24 |   on Ping do |p|
+   |   ^^^^^^^^^^^^^^ handle events in a `system` and store state in components or resources
+
+error: `rand` cannot be used in a `render system`
+  --> tests/fail/render_readonly_effects.12am:27:8
+   |
+27 |   r1 = rand
+   |        ^^^^ compute random values in a `system` so rendering stays repeatable
+
+error: `rand` cannot be used in a `render system`
+  --> tests/fail/render_readonly_effects.12am:28:8
+   |
+28 |   r2 = rand(10)
+   |        ^^^^^^^^ compute random values in a `system` so rendering stays repeatable
+
+error: `srand` cannot be used in a `render system`
+  --> tests/fail/render_readonly_effects.12am:30:3
+   |
+30 |   srand(1)
+   |   ^^^^^^^^ seed random numbers at top level or in a `system`
+
+error: `puts` cannot be used in a `render system`
+  --> tests/fail/render_readonly_effects.12am:31:3
+   |
+31 |   puts 1
+   |   ^^^^^^ render systems cannot write output; print from a `system`
+
+error: `print` cannot be used in a `render system`
+  --> tests/fail/render_readonly_effects.12am:32:3
+   |
+32 |   print 2
+   |   ^^^^^^^ render systems cannot write output; print from a `system`
+
+error: `clock` cannot be used in a `render system`
+  --> tests/fail/render_readonly_effects.12am:33:7
+   |
+33 |   t = clock
+   |       ^^^^^ read `Time` for simulation time instead
+
+error: `sleep` cannot be used in a `render system`
+  --> tests/fail/render_readonly_effects.12am:34:3
+   |
+34 |   sleep(0.01)
+   |   ^^^^^^^^^^^ render systems cannot pause the program
+
+error: `World.stop` cannot be used in a `render system`
+  --> tests/fail/render_readonly_effects.12am:35:3
+   |
+35 |   World.stop
+   |   ^^^^^^^^^^ control the world at top level or in a `system`
+
+error: `World.tick` cannot be used in a `render system`
+  --> tests/fail/render_readonly_effects.12am:36:3
+   |
+36 |   World.tick
+   |   ^^^^^^^^^^ control the world at top level or in a `system`
+
+error: `World.run` cannot be used in a `render system`
+  --> tests/fail/render_readonly_effects.12am:37:3
+   |
+37 |   World.run
+   |   ^^^^^^^^^ control the world at top level or in a `system`
+
+error: `Window.open` cannot be used in a `render system`
+  --> tests/fail/render_readonly_effects.12am:38:3
+   |
+38 |   Window.open("X", 10, 10)
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^ open the window from top-level code
+
+error: `exit` cannot be used in a `render system`
+  --> tests/fail/render_readonly_effects.12am:39:3
+   |
+39 |   exit(0)
+   |   ^^^^^^^ end the program at top level or in a `system`

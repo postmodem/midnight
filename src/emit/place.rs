@@ -418,5 +418,6 @@ fn time_lvalue(field: TimeField) -> &'static str {
         TimeField::Tick => "mn_time.tick",
         TimeField::Dt => "mn_time.dt",
         TimeField::Elapsed => "mn_time.elapsed",
+        TimeField::Alpha => "mn_time.alpha",
     }
 }

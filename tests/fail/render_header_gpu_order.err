@@ -1,0 +1,5 @@
+error: `gpu` comes before `render`
+ --> tests/fail/render_header_gpu_order.12am:4:1
+  |
+4 | render gpu system show
+  | ^^^^^^^^^^ write `gpu render system name`

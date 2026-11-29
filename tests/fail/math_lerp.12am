@@ -1,0 +1,15 @@
+# expect: `Math.lerp` and `Math.lerp_angle` reject wrong argument counts/types/keywords, and common aliases hint the Midnight names
+# at: lines 4 through 15
+
+a = Math.lerp(0.0, 1.0)
+b = Math.lerp("a", 1.0, 0.5)
+c = Math.lerp(0.0, 1.0, t: 0.5)
+d = Math.lerp_angle(0.0, 1.0)
+e = Math.lerp_angle(0.0, true, 0.5)
+f = Math.lerp_angle(0.0, 1.0, t: 0.5)
+g = lerp(0.0, 1.0, 0.5)
+h = mix(0.0, 1.0, 0.5)
+i = lerp_angle(0.0, 1.0, 0.5)
+j = Math.mix(0.0, 1.0, 0.5)
+k = Math.angle_lerp(0.0, 1.0, 0.5)
+l = Math.slerp_angle(0.0, 1.0, 0.5)

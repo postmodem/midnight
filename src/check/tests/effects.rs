@@ -873,7 +873,7 @@ fn rule_5_queued_changes_and_events_are_fine() {
 #[test]
 fn rule_5_draws_are_fine() {
     let mut program = checked(
-        "system s\n  every P do |p|\n    Draw.circle(p.x, 1, 2, Color(1, 2, 3))\n    \
+        "render system s\n  every P do |p|\n    Draw.circle(p.x, 1, 2, Color(1, 2, 3))\n    \
          Draw.rect(p.x, 0, 1, 1, Color(0, 0, 0)) if p.n > 0\n  end\nend\n\
          Window.open(\"w\", 8, 8)\n",
     );
@@ -884,7 +884,7 @@ fn rule_5_draws_are_fine() {
 fn a_draw_weighs_its_arguments_and_8() {
     let weight = |line: &str| {
         let text = format!(
-            "system s\n  every P do |p|\n    {line}\n  end\nend\nWindow.open(\"w\", 8, 8)\n"
+            "render system s\n  every P do |p|\n    {line}\n  end\nend\nWindow.open(\"w\", 8, 8)\n"
         );
         terms(&checked(&text).cores().weight)
     };

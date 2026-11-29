@@ -1,0 +1,5 @@
+error: `render` can only appear before `system`
+ --> tests/fail/render_header_misplaced.12am:4:1
+  |
+4 | render def show
+  | ^^^^^^ write `render system name`

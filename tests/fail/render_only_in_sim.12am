@@ -1,0 +1,41 @@
+# expect: `Draw.*` and `Time.alpha` are rejected in simulation systems, GPU systems and top-level code, directly and through called functions
+# at: lines 22, 23, 24, 25, 31, 32, 33, 38, 39, 40, 41
+
+component P
+  x: Float32
+end
+
+def leaf_draw
+  Draw.rect(0, 0, 2, 2, Color(255, 255, 255))
+end
+
+def wrap_draw
+  leaf_draw
+end
+
+def read_alpha -> Float
+  Time.alpha
+end
+
+system sim
+  every P do |p|
+    Draw.circle(p.x, 0, 2, Color(255, 255, 255))
+    a = Time.alpha
+    wrap_draw
+    b = read_alpha
+  end
+end
+
+gpu system gsim
+  every P do |p|
+    Draw.rect(p.x, 0, 2, 2, Color(255, 255, 255))
+    a = Time.alpha
+    p.x = read_alpha
+  end
+end
+
+Window.open("T", 64, 64)
+Draw.line(0, 0, 1, 1, 1, Color(255, 255, 255))
+top_a = Time.alpha
+wrap_draw
+top_b = read_alpha

@@ -1303,6 +1303,8 @@ impl<'a> FnCx<'a, '_> {
             Builtin::Atan2 => pure("mn_atan2"),
             Builtin::Exp => pure("exp"),
             Builtin::Log => pure("log"),
+            Builtin::Lerp => pure("mn_lerp"),
+            Builtin::LerpAngle => pure("mn_lerp_angle"),
             Builtin::StrLength => pure("mn_str_length"),
             Builtin::StrBytesize => pure("mn_str_bytesize"),
             Builtin::StrEmpty => Val::lazy(format!("{} == 0", call("mn_str_bytesize")), EQ, dep),

@@ -24,6 +24,7 @@ enum StandsIn {
         name: String,
         gpu: bool,
         strict: bool,
+        render: bool,
     },
     /// A function, `Vec2.length` for a method.
     Def(String),
@@ -56,10 +57,18 @@ impl Line {
 
     fn stands_in(&self) -> String {
         match &self.stands_in {
-            StandsIn::System { name, gpu, strict } => {
-                let kind = match (gpu, strict) {
-                    (true, true) => "strict gpu system",
-                    (true, false) => "gpu system",
+            StandsIn::System {
+                name,
+                gpu,
+                strict,
+                render,
+            } => {
+                let kind = match (gpu, strict, render) {
+                    (true, true, true) => "strict gpu render system",
+                    (true, false, true) => "gpu render system",
+                    (false, _, true) => "render system",
+                    (true, true, false) => "strict gpu system",
+                    (true, false, false) => "gpu system",
                     _ => "system",
                 };
                 format!("{kind} {name}")
@@ -85,13 +94,27 @@ impl Line {
         let names = |names: &[String]| json::array(names.iter().map(|name| json::quoted(name)));
         let mut stands_in = Object::empty();
         match &self.stands_in {
-            StandsIn::System { name, gpu, strict } => stands_in
-                .str("system", name)
-                .bool("gpu", *gpu)
-                .bool("strict", *strict),
-            StandsIn::Def(name) => stands_in.str("def", name),
-            StandsIn::TopLevel => stands_in.bool("top_level", true),
-        };
+            StandsIn::System {
+                name,
+                gpu,
+                strict,
+                render,
+            } => {
+                stands_in
+                    .str("system", name)
+                    .bool("gpu", *gpu)
+                    .bool("strict", *strict);
+                if *render {
+                    stands_in.bool("render", true);
+                }
+            }
+            StandsIn::Def(name) => {
+                stands_in.str("def", name);
+            }
+            StandsIn::TopLevel => {
+                stands_in.bool("top_level", true);
+            }
+        }
         let mut line = Object::new("loop");
         line.str("file", &self.file)
             .int("line", self.line as i64)
@@ -127,6 +150,7 @@ fn lines(program: &Program, sources: &SourceMap) -> Vec<Line> {
             name: system.name.clone(),
             gpu: system.gpu,
             strict: system.strict,
+            render: system.render,
         };
         printer.body(&system.body, &stands_in);
     }
@@ -333,12 +357,20 @@ impl<'p> Printer<'p> {
                 component,
                 system,
                 nested,
-            } => format!(
-                "reads `{}`, which the GPU system `{}` uses, {}",
-                self.component(component),
-                self.program.systems[system].name,
-                how(component, nested)
-            ),
+            } => {
+                let sys = &self.program.systems[system];
+                let kind = if sys.render {
+                    "GPU render system"
+                } else {
+                    "GPU system"
+                };
+                format!(
+                    "reads `{}`, which the {kind} `{}` uses, {}",
+                    self.component(component),
+                    sys.name,
+                    how(component, nested)
+                )
+            }
         }
     }
 }

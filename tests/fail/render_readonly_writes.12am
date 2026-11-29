@@ -1,0 +1,54 @@
+# expect: render systems cannot write components, `e[C]`, resources (including `Window.background`), or `Time.dt`, directly or through called functions or operator methods
+# at: lines 8, 28, 33 through 41, 43 through 48
+
+struct V
+  x: Float = 0.0
+
+  def +(other: V) -> V
+    Score.points = 1
+    V(x + other.x)
+  end
+end
+
+component Pos
+  x: Float = 0.0
+  xs: [Int] = []
+
+  def +(other: Pos) -> Pos
+    Pos(x + other.x, [])
+  end
+end
+
+resource Score
+  points: Int = 0
+  xs: [Int] = []
+end
+
+def mutate_res
+  Score.points += 1
+end
+
+render system show
+  every Entity, Pos do |e, p|
+    p.x = 1.0
+    p.x += 1.0
+    p.xs.push(1)
+    p.xs.clear
+    p.xs[0] = 2
+    p += Pos(1.0, [])
+    e[Pos] = Pos(1.0, [])
+    e[Pos].x = 2.0
+    e[Pos].xs.push(1)
+  end
+  Score.points = 1
+  Score.points += 1
+  Score.xs.push(1)
+  Score.xs[0] = 2
+  Window.background = Color(1, 2, 3)
+  Time.dt = 0.01
+  mutate_res
+  v = V(1.0)
+  v += V(2.0)
+end
+
+Window.open("T", 64, 64)

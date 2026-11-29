@@ -73,6 +73,8 @@ const MATH_FUNCTIONS: &[(&str, usize, Builtin)] = &[
     ("atan2", 2, Builtin::Atan2),
     ("exp", 1, Builtin::Exp),
     ("log", 1, Builtin::Log),
+    ("lerp", 3, Builtin::Lerp),
+    ("lerp_angle", 3, Builtin::LerpAngle),
 ];
 
 /// Every built-in method of a type, for suggestions.
@@ -696,8 +698,13 @@ impl Checker<'_> {
                 Type::Float,
                 Some(ReadOnly::TimeField("elapsed")),
             ),
+            "alpha" => (
+                tir::TimeField::Alpha,
+                Type::Float,
+                Some(ReadOnly::TimeAlpha),
+            ),
             other => {
-                let candidates = ["tick", "dt", "elapsed"].map(String::from);
+                let candidates = ["tick", "dt", "elapsed", "alpha"].map(String::from);
                 self.unknown(
                     format!("unknown field `{other}` for `Time`"),
                     name.span,
@@ -755,6 +762,20 @@ impl Checker<'_> {
                         format!("unknown function `Math.{function}`"),
                         name.span,
                         "angles are in radians: multiply by `180.0 / Math::PI`",
+                    );
+                }
+                "mix" => {
+                    self.err_label(
+                        format!("unknown function `Math.{function}`"),
+                        name.span,
+                        "write `Math.lerp(a, b, t)`",
+                    );
+                }
+                "angle_lerp" | "slerp_angle" => {
+                    self.err_label(
+                        format!("unknown function `Math.{function}`"),
+                        name.span,
+                        "write `Math.lerp_angle(from, to, t)`",
                     );
                 }
                 _ => {

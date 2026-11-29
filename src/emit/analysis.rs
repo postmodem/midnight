@@ -144,6 +144,7 @@ pub fn time_key(field: TimeField) -> HoistKey {
         TimeField::Tick => 0,
         TimeField::Dt => 1,
         TimeField::Elapsed => 2,
+        TimeField::Alpha => 3,
     })
 }
 

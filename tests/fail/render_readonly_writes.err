@@ -1,0 +1,111 @@
+error: a `render system` cannot modify resource `Score`
+ --> tests/fail/render_readonly_writes.12am:8:5
+  |
+8 |     Score.points = 1
+  |     ^^^^^^^^^^^^^^^^ render systems are read-only; move state changes into a `system`
+note: render system `show` calls `V.+` here
+  --> tests/fail/render_readonly_writes.12am:51:3
+   |
+51 |   v += V(2.0)
+   |   -----------
+
+error: a `render system` cannot modify resource `Score`
+  --> tests/fail/render_readonly_writes.12am:28:3
+   |
+28 |   Score.points += 1
+   |   ^^^^^^^^^^^^^^^^^ render systems are read-only; move state changes into a `system`
+note: render system `show` calls `mutate_res` here
+  --> tests/fail/render_readonly_writes.12am:49:3
+   |
+49 |   mutate_res
+   |   ----------
+
+error: a `render system` cannot modify component `Pos`
+  --> tests/fail/render_readonly_writes.12am:33:5
+   |
+33 |     p.x = 1.0
+   |     ^^^^^^^^^ render systems are read-only; move state changes into a `system`
+
+error: a `render system` cannot modify component `Pos`
+  --> tests/fail/render_readonly_writes.12am:34:5
+   |
+34 |     p.x += 1.0
+   |     ^^^^^^^^^^ render systems are read-only; move state changes into a `system`
+
+error: a `render system` cannot modify component `Pos`
+  --> tests/fail/render_readonly_writes.12am:35:5
+   |
+35 |     p.xs.push(1)
+   |     ^^^^^^^^^^^^ render systems are read-only; move state changes into a `system`
+
+error: a `render system` cannot modify component `Pos`
+  --> tests/fail/render_readonly_writes.12am:36:5
+   |
+36 |     p.xs.clear
+   |     ^^^^^^^^^^ render systems are read-only; move state changes into a `system`
+
+error: a `render system` cannot modify component `Pos`
+  --> tests/fail/render_readonly_writes.12am:37:5
+   |
+37 |     p.xs[0] = 2
+   |     ^^^^^^^^^^^ render systems are read-only; move state changes into a `system`
+
+error: a `render system` cannot modify component `Pos`
+  --> tests/fail/render_readonly_writes.12am:38:5
+   |
+38 |     p += Pos(1.0, [])
+   |     ^^^^^^^^^^^^^^^^^ render systems are read-only; move state changes into a `system`
+
+error: a `render system` cannot modify component `Pos`
+  --> tests/fail/render_readonly_writes.12am:39:5
+   |
+39 |     e[Pos] = Pos(1.0, [])
+   |     ^^^^^^^^^^^^^^^^^^^^^ render systems are read-only; move state changes into a `system`
+
+error: a `render system` cannot modify component `Pos`
+  --> tests/fail/render_readonly_writes.12am:40:5
+   |
+40 |     e[Pos].x = 2.0
+   |     ^^^^^^^^^^^^^^ render systems are read-only; move state changes into a `system`
+
+error: a `render system` cannot modify component `Pos`
+  --> tests/fail/render_readonly_writes.12am:41:5
+   |
+41 |     e[Pos].xs.push(1)
+   |     ^^^^^^^^^^^^^^^^^ render systems are read-only; move state changes into a `system`
+
+error: a `render system` cannot modify resource `Score`
+  --> tests/fail/render_readonly_writes.12am:43:3
+   |
+43 |   Score.points = 1
+   |   ^^^^^^^^^^^^^^^^ render systems are read-only; move state changes into a `system`
+
+error: a `render system` cannot modify resource `Score`
+  --> tests/fail/render_readonly_writes.12am:44:3
+   |
+44 |   Score.points += 1
+   |   ^^^^^^^^^^^^^^^^^ render systems are read-only; move state changes into a `system`
+
+error: a `render system` cannot modify resource `Score`
+  --> tests/fail/render_readonly_writes.12am:45:3
+   |
+45 |   Score.xs.push(1)
+   |   ^^^^^^^^^^^^^^^^ render systems are read-only; move state changes into a `system`
+
+error: a `render system` cannot modify resource `Score`
+  --> tests/fail/render_readonly_writes.12am:46:3
+   |
+46 |   Score.xs[0] = 2
+   |   ^^^^^^^^^^^^^^^ render systems are read-only; move state changes into a `system`
+
+error: a `render system` cannot modify resource `Window`
+  --> tests/fail/render_readonly_writes.12am:47:3
+   |
+47 |   Window.background = Color(1, 2, 3)
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ set `Window.background` at top level or in a `system`
+
+error: a `render system` cannot modify `Time.dt`
+  --> tests/fail/render_readonly_writes.12am:48:3
+   |
+48 |   Time.dt = 0.01
+   |   ^^^^^^^^^^^^^^ render systems are read-only; set `Time.dt` at top level or in a `system`

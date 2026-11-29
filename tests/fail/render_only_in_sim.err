@@ -1,0 +1,90 @@
+error: `Draw.circle` can only be used in a `render system`
+  --> tests/fail/render_only_in_sim.12am:22:5
+   |
+22 |     Draw.circle(p.x, 0, 2, Color(255, 255, 255))
+   |     ^^^^^^^^^^^ move drawing into a `render system` or `gpu render system`
+
+error: `Time.alpha` can only be read in a `render system`
+  --> tests/fail/render_only_in_sim.12am:23:9
+   |
+23 |     a = Time.alpha
+   |         ^^^^^^^^^^ interpolation `Time.alpha` is only available during rendering
+
+error: `wrap_draw` draws and can only be called from a `render system`
+  --> tests/fail/render_only_in_sim.12am:24:5
+   |
+24 |     wrap_draw
+   |     ^^^^^^^^^ called from simulation code here
+note: `wrap_draw` calls `leaf_draw`, which draws here
+ --> tests/fail/render_only_in_sim.12am:9:3
+  |
+9 |   Draw.rect(0, 0, 2, 2, Color(255, 255, 255))
+  |   ---------
+
+error: `read_alpha` reads `Time.alpha` and can only be called from a `render system`
+  --> tests/fail/render_only_in_sim.12am:25:9
+   |
+25 |     b = read_alpha
+   |         ^^^^^^^^^^ called from simulation code here
+note: `read_alpha` reads `Time.alpha` here
+  --> tests/fail/render_only_in_sim.12am:17:3
+   |
+17 |   Time.alpha
+   |   ----------
+
+error: `Draw.rect` can only be used in a `render system`
+  --> tests/fail/render_only_in_sim.12am:31:5
+   |
+31 |     Draw.rect(p.x, 0, 2, 2, Color(255, 255, 255))
+   |     ^^^^^^^^^ move drawing into a `render system` or `gpu render system`
+
+error: `Time.alpha` can only be read in a `render system`
+  --> tests/fail/render_only_in_sim.12am:32:9
+   |
+32 |     a = Time.alpha
+   |         ^^^^^^^^^^ interpolation `Time.alpha` is only available during rendering
+
+error: `read_alpha` reads `Time.alpha` and can only be called from a `render system`
+  --> tests/fail/render_only_in_sim.12am:33:11
+   |
+33 |     p.x = read_alpha
+   |           ^^^^^^^^^^ called from simulation code here
+note: `read_alpha` reads `Time.alpha` here
+  --> tests/fail/render_only_in_sim.12am:17:3
+   |
+17 |   Time.alpha
+   |   ----------
+
+error: `Draw.line` can only be used in a `render system`
+  --> tests/fail/render_only_in_sim.12am:38:1
+   |
+38 | Draw.line(0, 0, 1, 1, 1, Color(255, 255, 255))
+   | ^^^^^^^^^ move drawing into a `render system` or `gpu render system`
+
+error: `Time.alpha` can only be read in a `render system`
+  --> tests/fail/render_only_in_sim.12am:39:9
+   |
+39 | top_a = Time.alpha
+   |         ^^^^^^^^^^ interpolation `Time.alpha` is only available during rendering
+
+error: `wrap_draw` draws and can only be called from a `render system`
+  --> tests/fail/render_only_in_sim.12am:40:1
+   |
+40 | wrap_draw
+   | ^^^^^^^^^ called from simulation code here
+note: `wrap_draw` calls `leaf_draw`, which draws here
+ --> tests/fail/render_only_in_sim.12am:9:3
+  |
+9 |   Draw.rect(0, 0, 2, 2, Color(255, 255, 255))
+  |   ---------
+
+error: `read_alpha` reads `Time.alpha` and can only be called from a `render system`
+  --> tests/fail/render_only_in_sim.12am:41:9
+   |
+41 | top_b = read_alpha
+   |         ^^^^^^^^^^ called from simulation code here
+note: `read_alpha` reads `Time.alpha` here
+  --> tests/fail/render_only_in_sim.12am:17:3
+   |
+17 |   Time.alpha
+   |   ----------

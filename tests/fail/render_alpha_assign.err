@@ -1,0 +1,5 @@
+error: can't assign to `Time.alpha`
+ --> tests/fail/render_alpha_assign.12am:5:3
+  |
+5 |   Time.alpha = 0.5
+  |   ^^^^^^^^^^ only the runtime sets the interpolation fraction

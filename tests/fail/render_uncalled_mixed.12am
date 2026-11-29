@@ -1,0 +1,24 @@
+# expect: uncalled functions that combine a render-only construct with a render-forbidden effect are rejected, including through mutual recursion
+# at: lines 8, 13, 19
+
+resource Score
+  points: Int = 0
+end
+
+def bad_direct
+  Draw.rect(0, 0, 1, 1, Color(255, 255, 255))
+  Score.points += 1
+end
+
+def cycle_a(n: Int) -> Float
+  a = Time.alpha
+  cycle_b(n - 1) if n > 0
+  a
+end
+
+def cycle_b(n: Int)
+  Score.points = n
+  x = cycle_a(n - 1) if n > 0
+end
+
+Window.open("T", 64, 64)

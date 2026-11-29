@@ -1,0 +1,71 @@
+error: `Math.lerp` takes 3 arguments, but 2 were given
+ --> tests/fail/math_lerp.12am:4:5
+  |
+4 | a = Math.lerp(0.0, 1.0)
+  |     ^^^^^^^^^^^^^^^^^^^
+
+error: expected `Float`, found `String`
+ --> tests/fail/math_lerp.12am:5:15
+  |
+5 | b = Math.lerp("a", 1.0, 0.5)
+  |               ^^^
+
+error: `Math.lerp` takes no keyword arguments
+ --> tests/fail/math_lerp.12am:6:25
+  |
+6 | c = Math.lerp(0.0, 1.0, t: 0.5)
+  |                         ^ pass the value by position
+
+error: `Math.lerp_angle` takes 3 arguments, but 2 were given
+ --> tests/fail/math_lerp.12am:7:5
+  |
+7 | d = Math.lerp_angle(0.0, 1.0)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: expected `Float`, found `Bool`
+ --> tests/fail/math_lerp.12am:8:26
+  |
+8 | e = Math.lerp_angle(0.0, true, 0.5)
+  |                          ^^^^
+
+error: `Math.lerp_angle` takes no keyword arguments
+ --> tests/fail/math_lerp.12am:9:31
+  |
+9 | f = Math.lerp_angle(0.0, 1.0, t: 0.5)
+  |                               ^ pass the value by position
+
+error: unknown function `lerp`
+  --> tests/fail/math_lerp.12am:10:5
+   |
+10 | g = lerp(0.0, 1.0, 0.5)
+   |     ^^^^ write `Math.lerp(a, b, t)`
+
+error: unknown function `mix`
+  --> tests/fail/math_lerp.12am:11:5
+   |
+11 | h = mix(0.0, 1.0, 0.5)
+   |     ^^^ write `Math.lerp(a, b, t)`
+
+error: unknown function `lerp_angle`
+  --> tests/fail/math_lerp.12am:12:5
+   |
+12 | i = lerp_angle(0.0, 1.0, 0.5)
+   |     ^^^^^^^^^^ write `Math.lerp_angle(from, to, t)`
+
+error: unknown function `Math.mix`
+  --> tests/fail/math_lerp.12am:13:10
+   |
+13 | j = Math.mix(0.0, 1.0, 0.5)
+   |          ^^^ write `Math.lerp(a, b, t)`
+
+error: unknown function `Math.angle_lerp`
+  --> tests/fail/math_lerp.12am:14:10
+   |
+14 | k = Math.angle_lerp(0.0, 1.0, 0.5)
+   |          ^^^^^^^^^^ write `Math.lerp_angle(from, to, t)`
+
+error: unknown function `Math.slerp_angle`
+  --> tests/fail/math_lerp.12am:15:10
+   |
+15 | l = Math.slerp_angle(0.0, 1.0, 0.5)
+   |          ^^^^^^^^^^^ write `Math.lerp_angle(from, to, t)`
