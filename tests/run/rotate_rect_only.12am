@@ -1,0 +1,62 @@
+# Rotated rectangles alone (neither text nor images): zero, negative zero,
+# subnormal at the scale-1.5 counterexample, positive/negative/translucent/huge
+# angles, non-finite angles, an infinite box, and a GPU-emitted rotated rect.
+
+component Box
+  x: Float32 = 0.0
+  y: Float32 = 0.0
+  w: Float32 = 0.0
+  h: Float32 = 0.0
+  a: Float32 = 0.0
+end
+
+def nan -> Float
+  0.0 / 0.0
+end
+
+def inf -> Float
+  1.0 / 0.0
+end
+
+def neg_zero -> Float
+  -0.0
+end
+
+system draw_cpu
+  # Scale-1.5 zero-angle identity counterexample (upright vs 0, -0, subnormal)
+  Draw.rect(0.333333343, 8.0, 100.0, 14.0, Color(220, 60, 60))
+  Draw.rect(0.333333343, 28.0, 100.0, 14.0, Color(220, 60, 60), angle: 0.0)
+  Draw.rect(0.333333343, 48.0, 100.0, 14.0, Color(220, 60, 60), angle: neg_zero)
+  Draw.rect(0.333333343, 68.0, 100.0, 14.0, Color(220, 60, 60), angle: 1.0e-42)
+
+  # Positive, negative, quarter-turn, translucent and huge angles
+  Draw.rect(140.0, 18.0, 44.0, 16.0, Color(60, 200, 120), angle: 0.5)
+  Draw.rect(210.0, 18.0, 44.0, 16.0, Color(80, 140, 240), angle: -0.75)
+  Draw.rect(140.0, 64.0, 36.0, 12.0, Color(240, 200, 60, 140), angle: Math::PI / 4.0)
+  Draw.rect(148.0, 68.0, 36.0, 12.0, Color(240, 80, 200, 140), angle: -Math::PI / 4.0)
+  Draw.rect(220.0, 64.0, 32.0, 14.0, Color(200, 200, 220), angle: 1.0e20)
+  Draw.rect(220.0, 104.0, 32.0, 14.0, Color(160, 220, 200), angle: 7.72917892e28)
+
+  # Non-finite angles and degenerate sizes cover nothing
+  Draw.rect(10.0, 100.0, 40.0, 20.0, Color(255, 0, 0), angle: nan)
+  Draw.rect(10.0, 100.0, 40.0, 20.0, Color(255, 0, 0), angle: inf)
+  Draw.rect(10.0, 100.0, 40.0, 20.0, Color(255, 0, 0), angle: -inf)
+  Draw.rect(10.0, 100.0, 0.0, 20.0, Color(255, 0, 0), angle: 0.4)
+  Draw.rect(10.0, 100.0, 20.0, -5.0, Color(255, 0, 0), angle: 0.4)
+
+  # Infinite width box rotated (NaN-safe AABB test)
+  Draw.rect(0.0, 150.0, inf, 10.0, Color(255, 255, 0), angle: 0.5)
+end
+
+strict gpu system draw_gpu
+  each Box do |b|
+    Draw.rect(b.x, b.y, b.w, b.h, Color(120, 220, 255, 200), angle: b.a)
+  end
+end
+
+spawn(Box(x: 24.0, y: 120.0, w: 48.0, h: 14.0, a: 0.35))
+spawn(Box(x: 110.0, y: 126.0, w: 40.0, h: 18.0, a: -1.1))
+Window.background = Color(18, 22, 30)
+Window.open("RotateRectOnly", 300, 200)
+World.tick
+puts "ok"

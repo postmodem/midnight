@@ -1,0 +1,14 @@
+# Rotated rectangles combined with text (MN_TEXT without MN_IMAGES).
+
+system show
+  Draw.rect(18.0, 24.0, 52.0, 16.0, Color(220, 80, 60), angle: 0.4)
+  Draw.rect(86.0, 24.0, 52.0, 16.0, Color(70, 160, 240, 180), angle: -0.6)
+  Draw.rect(36.0, 62.0, 88.0, 14.0, Color(120, 200, 100), angle: 0.0)
+  Draw.text(12.0, 8.0, "ROTATE + TEXT", 12.0, Color(240, 240, 245))
+  Draw.text(12.0, 84.0, "ANGLE 0.4 / -0.6", 12.0, Color(220, 220, 160))
+end
+
+Window.background = Color(20, 24, 34)
+Window.open("RotateRectText", 180, 112)
+World.tick
+puts "ok"

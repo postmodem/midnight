@@ -31,14 +31,40 @@ impl Shape {
     }
 }
 
-/// A declared image or frame of a sheet and its mirrors, as `draws` writes
-/// it. `None` on a `Draw` of `Shape::Image` is the empty image `Image()`.
+/// A canonical quarter turn on an image, applied after any mirror.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Turn {
+    Cw,
+    Ccw,
+}
+
+/// A declared image or frame of a sheet and its mirrors and optional quarter
+/// turn, as `draws` writes it. `None` on a `Draw` of `Shape::Image` is the
+/// empty image `Image()`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImageRef {
     pub name: String,
     pub frame: Option<u32>,
     pub flip_x: bool,
     pub flip_y: bool,
+    pub turn: Option<Turn>,
+}
+
+impl ImageRef {
+    /// The 3-bit orientation `(fx, fy, sw)` of this image, matching the
+    /// canonical $D_4$ encoding (`o = fx | (fy << 1) | (sw << 2)`).
+    pub fn orientation(&self) -> (bool, bool, bool) {
+        let mut o = u8::from(self.flip_x) | (u8::from(self.flip_y) << 1);
+        if let Some(turn) = self.turn {
+            let fx = o & 1;
+            let fy = (o >> 1) & 1;
+            o = match turn {
+                Turn::Cw => (fy ^ 1) | (fx << 1) | 4,
+                Turn::Ccw => fy | ((fx ^ 1) << 1) | 4,
+            };
+        }
+        ((o & 1) != 0, (o & 2) != 0, (o & 4) != 0)
+    }
 }
 
 /// The texels and sheet layout of one declared image or sheet, as the
@@ -56,8 +82,10 @@ pub struct ImageAsset {
 
 /// One draw: its shape, its numbers in the order of the statement's
 /// arguments (unused ones zero; for text `x`, `y` and `size`; for an image
-/// `x`, `y` and `scale`), its color, the text of a draw of text, and the
-/// image of a draw of an image (`None` for other shapes and for `Image()`).
+/// `x`, `y` and `scale`), its color, the text of a draw of text, the
+/// image of a draw of an image (`None` for other shapes and for `Image()`),
+/// and the optional rotation angle in radians for `Draw.rect` and
+/// `Draw.image`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Draw {
     pub shape: Shape,
@@ -65,6 +93,7 @@ pub struct Draw {
     pub color: [u8; 4],
     pub text: String,
     pub image: Option<ImageRef>,
+    pub angle: Option<f32>,
 }
 
 /// A frame as `draws` lists it: the window's size in points, its
@@ -184,15 +213,24 @@ pub fn parse(answer: &str) -> Result<Frame, String> {
 }
 
 /// An image argument of `Draw.image`: `Image()` gives `Some(None)`, and a
-/// declared image or sheet frame with optional `.flip_x` and `.flip_y` (in
-/// that order) gives `Some(Some(ImageRef))`.
+/// declared image or sheet frame in canonical flips-first, then optional
+/// quarter turn order (`.flip_x`, `.flip_y` when not turned, `.turn_cw` or
+/// `.turn_ccw`) gives `Some(Some(ImageRef))`.
 fn parse_image_ref(text: &str) -> Option<Option<ImageRef>> {
     if text == "Image()" {
         return Some(None);
     }
-    let (rest, flip_y) = match text.strip_suffix(".flip_y") {
+    let (rest, turn) = if let Some(rest) = text.strip_suffix(".turn_cw") {
+        (rest, Some(Turn::Cw))
+    } else if let Some(rest) = text.strip_suffix(".turn_ccw") {
+        (rest, Some(Turn::Ccw))
+    } else {
+        (text, None)
+    };
+    let (rest, flip_y) = match rest.strip_suffix(".flip_y") {
+        Some(_) if turn.is_some() => return None,
         Some(rest) => (rest, true),
-        None => (text, false),
+        None => (rest, false),
     };
     let (rest, flip_x) = match rest.strip_suffix(".flip_x") {
         Some(rest) => (rest, true),
@@ -218,6 +256,7 @@ fn parse_image_ref(text: &str) -> Option<Option<ImageRef>> {
         frame,
         flip_x,
         flip_y,
+        turn,
     }))
 }
 
@@ -246,12 +285,22 @@ fn parse_draw(line: &str) -> Result<Draw, String> {
             rest = after;
         }
         let (color, rest) = color(rest)?;
+        let (angle, rest) = if let Some(after) = rest.strip_prefix(", angle: ") {
+            if shape != Shape::Rect && shape != Shape::Image {
+                return None;
+            }
+            let digits = after.strip_suffix(')')?;
+            (Some(digits.parse::<f32>().ok()?), ")")
+        } else {
+            (None, rest)
+        };
         (rest == ")").then_some(Draw {
             shape,
             n,
             color,
             text,
             image,
+            angle,
         })
     })();
     draw.ok_or_else(|| format!("not a draw: {line}"))
@@ -437,6 +486,301 @@ pub fn cells(draw: &Draw) -> Vec<Cell> {
     out
 }
 
+/// Exact unsigned 32-by-32 to 64-bit product `(hi, lo)` in pure `u32`
+/// arithmetic, matching `docs/trig.md`.
+fn mul32x32(a: u32, b: u32) -> (u32, u32) {
+    let a0 = a & 0xffff;
+    let a1 = a >> 16;
+    let b0 = b & 0xffff;
+    let b1 = b >> 16;
+    let p00 = a0.wrapping_mul(b0);
+    let p01 = a0.wrapping_mul(b1);
+    let p10 = a1.wrapping_mul(b0);
+    let p11 = a1.wrapping_mul(b1);
+    let mid = (p00 >> 16)
+        .wrapping_add(p01 & 0xffff)
+        .wrapping_add(p10 & 0xffff);
+    let lo = (p00 & 0xffff) | (mid << 16);
+    let hi = p11
+        .wrapping_add(p01 >> 16)
+        .wrapping_add(p10 >> 16)
+        .wrapping_add(mid >> 16);
+    (hi, lo)
+}
+
+/// Rounded high 32 bits of `a * b`.
+fn mulhi_u32(a: u32, b: u32) -> u32 {
+    let (hi, lo) = mul32x32(a, b);
+    hi.wrapping_add(lo >> 31)
+}
+
+/// Rounds a normalized significand `sig` in `[2^31, 2^32 - 1]` with sign
+/// `sign`, binary exponent `exp`, and sticky bits `sticky` to binary32,
+/// flushing subnormals after rounding.
+fn pack_f32_u32(sign: u32, mut exp: i32, sig: u32, sticky: u32) -> u32 {
+    let mut mant = sig >> 8;
+    let rem = sig & 0xff;
+    if rem > 0x80 || (rem == 0x80 && (sticky != 0 || (mant & 1) != 0)) {
+        mant = mant.wrapping_add(1);
+        if mant == 0x0100_0000 {
+            mant = 0x0080_0000;
+            exp += 1;
+        }
+    }
+    let bexp = exp + 127;
+    if bexp >= 255 {
+        return sign | 0x7f80_0000;
+    }
+    if bexp <= 0 {
+        return sign;
+    }
+    sign | ((bexp as u32) << 23) | (mant & 0x007f_ffff)
+}
+
+struct U32Red {
+    q: u32,
+    t_neg: u32,
+    t_hi: u32,
+    t_sig: u32,
+    t_exp: i32,
+}
+
+/// Payne-Hanek range reduction of normal `ax` (`0x39800000 <= ax < 0x7f800000`)
+/// modulo `pi / 2`, matching `docs/trig.md`.
+fn reduce_pio2_u32(ax: u32) -> U32Red {
+    const W0: u32 = 0xa2f9_836e;
+    const W1: u32 = 0x4e44_1529;
+    const W2: u32 = 0xfc27_57d1;
+    const W3: u32 = 0xf534_ddc0;
+    const W4: u32 = 0xdb62_9599;
+    const W5: u32 = 0x3c43_9041;
+    const W6: u32 = 0xfe51_63ab;
+
+    let e = (ax >> 23) as i32 - 127;
+    let m = (ax & 0x007f_ffff) | 0x0080_0000;
+
+    let b = if e > 25 { (e - 25) as u32 } else { 0 };
+    let wi = b >> 5;
+    let bi = b & 31;
+
+    let (w0, w1, w2, w3) = match wi {
+        0 => (W0, W1, W2, W3),
+        1 => (W1, W2, W3, W4),
+        2 => (W2, W3, W4, W5),
+        _ => (W3, W4, W5, W6),
+    };
+
+    let (c0, c1, c2) = if bi == 0 {
+        (w0, w1, w2)
+    } else {
+        let rbi = 32 - bi;
+        (
+            (w0 << bi) | (w1 >> rbi),
+            (w1 << bi) | (w2 >> rbi),
+            (w2 << bi) | (w3 >> rbi),
+        )
+    };
+
+    let (pr2_hi, pr2_lo) = mul32x32(m, c2);
+    let (pr1_hi, pr1_lo) = mul32x32(m, c1);
+    let (pr0_hi, pr0_lo) = mul32x32(m, c0);
+
+    let p0 = pr2_lo;
+    let p1 = pr1_lo.wrapping_add(pr2_hi);
+    let cy1 = u32::from(p1 < pr1_lo);
+    let t_sum = pr0_lo.wrapping_add(pr1_hi);
+    let cy2a = u32::from(t_sum < pr0_lo);
+    let p2 = t_sum.wrapping_add(cy1);
+    let cy2b = u32::from(p2 < t_sum);
+    let p3 = pr0_hi.wrapping_add(cy2a).wrapping_add(cy2b);
+
+    let v2 = (p3 << 2) | (p2 >> 30);
+    let v1 = (p2 << 2) | (p1 >> 30);
+    let v0 = (p1 << 2) | (p0 >> 30);
+
+    let (mut q, f_hi, f_lo) = if e >= 25 {
+        (v2 & 3, v1, v0)
+    } else {
+        let s = (25 - e) as u32;
+        if s < 32 {
+            let rs = 32 - s;
+            (
+                (v2 >> s) & 3,
+                (v2 << rs) | (v1 >> s),
+                (v1 << rs) | (v0 >> s),
+            )
+        } else {
+            let s2 = s - 32;
+            if s2 == 0 {
+                (0, v2, v1)
+            } else {
+                let rs2 = 32 - s2;
+                (0, v2 >> s2, (v2 << rs2) | (v1 >> s2))
+            }
+        }
+    };
+
+    let (mut t_neg, mut hi, mut lo) = (0u32, f_hi, f_lo);
+    if f_hi >= 0x8000_0000 {
+        q = q.wrapping_add(1) & 3;
+        t_neg = 1;
+        lo = 0u32.wrapping_sub(f_lo);
+        hi = 0u32.wrapping_sub(f_hi).wrapping_sub(u32::from(f_lo != 0));
+    }
+
+    let t_hi = hi.wrapping_add(lo >> 31);
+    let (t_sig, t_exp) = if hi != 0 {
+        let lz = hi.leading_zeros();
+        let sig = if lz == 0 {
+            hi
+        } else {
+            (hi << lz) | (lo >> (32 - lz))
+        };
+        (sig, -(lz as i32) - 1)
+    } else if lo != 0 {
+        let lz = lo.leading_zeros();
+        (lo << lz, -(lz as i32) - 33)
+    } else {
+        (0, -127)
+    };
+
+    U32Red {
+        q,
+        t_neg,
+        t_hi,
+        t_sig,
+        t_exp,
+    }
+}
+
+fn eval_s_minimax(u: u32) -> u32 {
+    let mut p = 0x0005_2f21u32;
+    p = 0x0099_654fu32.wrapping_sub(mulhi_u32(p, u));
+    p = 0x0a33_5dd6u32.wrapping_sub(mulhi_u32(p, u));
+    p = 0x52ae_f396u32.wrapping_sub(mulhi_u32(p, u));
+    p = 0xc90f_daa2u32.wrapping_sub(mulhi_u32(p, u));
+    p
+}
+
+fn eval_c_minimax(u: u32) -> u32 {
+    let mut p = 0x0000_d077u32;
+    p = 0x001e_1e7du32.wrapping_sub(mulhi_u32(p, u));
+    p = 0x02ab_a774u32.wrapping_sub(mulhi_u32(p, u));
+    p = 0x2078_3e0fu32.wrapping_sub(mulhi_u32(p, u));
+    p = 0x9de9_e64eu32.wrapping_sub(mulhi_u32(p, u));
+    p = 0x8000_0000u32.wrapping_sub(mulhi_u32(p, u));
+    p
+}
+
+fn pack_ts(sign: u32, t_sig: u32, t_exp: i32, s_q31: u32) -> u32 {
+    if t_sig == 0 {
+        return sign;
+    }
+    let (p_hi, p_lo) = mul32x32(t_sig, s_q31);
+    if p_hi >= 0x8000_0000 {
+        pack_f32_u32(sign, t_exp + 1, p_hi, p_lo)
+    } else {
+        pack_f32_u32(sign, t_exp, (p_hi << 1) | (p_lo >> 31), p_lo << 1)
+    }
+}
+
+fn pack_c(sign: u32, c_q31: u32) -> u32 {
+    if c_q31 >= 0x8000_0000 {
+        return sign | 0x3f80_0000;
+    }
+    pack_f32_u32(sign, -1, c_q31 << 1, 0)
+}
+
+/// Exact pure-`u32` `(sin, cos)` of a binary32 bit pattern, matching
+/// `docs/trig.md` bit-for-bit.
+fn u32_sincosf(xb: u32) -> (f32, f32) {
+    let sign = xb & 0x8000_0000;
+    let ax = xb & 0x7fff_ffff;
+    if ax >= 0x7f80_0000 {
+        return (f32::from_bits(0x7fc0_0000), f32::from_bits(0x7fc0_0000));
+    }
+    if ax < 0x3980_0000 {
+        let s = if ax < 0x0080_0000 { sign } else { xb };
+        return (f32::from_bits(s), f32::from_bits(0x3f80_0000));
+    }
+    let r = reduce_pio2_u32(ax);
+    let u = mulhi_u32(r.t_hi, r.t_hi);
+    let s_val = eval_s_minimax(u);
+    let c_val = eval_c_minimax(u);
+    let qc = r.q.wrapping_add(1) & 3;
+    let (s, c) = if (r.q & 1) == 0 {
+        (
+            pack_ts(
+                sign ^ (((r.q >> 1) ^ r.t_neg) << 31),
+                r.t_sig,
+                r.t_exp,
+                s_val,
+            ),
+            pack_c((qc >> 1) << 31, c_val),
+        )
+    } else {
+        (
+            pack_c(sign ^ ((r.q >> 1) << 31), c_val),
+            pack_ts(((qc >> 1) ^ r.t_neg) << 31, r.t_sig, r.t_exp, s_val),
+        )
+    };
+    (f32::from_bits(s), f32::from_bits(c))
+}
+
+#[derive(Clone, Copy)]
+enum Rotation {
+    Upright,
+    Invalid,
+    Turned(f32, f32),
+}
+
+fn rotation(angle: Option<f32>) -> Rotation {
+    let Some(a) = angle else {
+        return Rotation::Upright;
+    };
+    let bits = a.to_bits();
+    let exp = bits & 0x7f80_0000;
+    if exp == 0x7f80_0000 {
+        Rotation::Invalid
+    } else if exp == 0 {
+        Rotation::Upright
+    } else {
+        let (s, c) = u32_sincosf(bits);
+        Rotation::Turned(s, c)
+    }
+}
+
+/// Inverse-rotates pixel center `(px, py)` around `(cx, cy)` by `(s, c)` in
+/// unfused 32-bit steps.
+fn inverse_rotate(px: f32, py: f32, cx: f32, cy: f32, s: f32, c: f32) -> (f32, f32) {
+    let dx = px - cx;
+    let dy = py - cy;
+    let rx = (dx * c) + (dy * s);
+    let ry = (dy * c) - (dx * s);
+    (cx + rx, cy + ry)
+}
+
+/// Conservative axis-aligned bounding box of a rotated box `(x, y, bw, bh)`,
+/// falling back to `(-Infinity, +Infinity)` on `NaN` from infinite boxes.
+fn rotated_bounds(x: f32, y: f32, bw: f32, bh: f32, s: f32, c: f32) -> ((f32, f32), (f32, f32)) {
+    let rx = bw * 0.5;
+    let ry = bh * 0.5;
+    let cx = x + rx;
+    let cy = y + ry;
+    let ex = c.abs() * rx + s.abs() * ry;
+    let ey = s.abs() * rx + c.abs() * ry;
+    let span = |center: f32, extent: f32| {
+        let lo = center - extent;
+        let hi = center + extent;
+        if lo.is_nan() || hi.is_nan() {
+            (f32::NEG_INFINITY, f32::INFINITY)
+        } else {
+            (lo, hi)
+        }
+    };
+    (span(cx, ex), span(cy, ey))
+}
+
 /// Whether `draw` covers the pixel whose center is `(px, py)` in points.
 pub fn covers(draw: &Draw, px: f32, py: f32) -> bool {
     let n = draw.n;
@@ -447,7 +791,19 @@ pub fn covers(draw: &Draw, px: f32, py: f32) -> bool {
         Shape::Text => cells(draw).iter().any(|cell| cell.covers(px, py)),
         Shape::Rect => {
             let [x, y, width, height, ..] = n;
-            width > 0.0 && height > 0.0 && x <= px && px < x + width && y <= py && py < y + height
+            if !(width > 0.0 && height > 0.0) {
+                return false;
+            }
+            let (qx, qy) = match rotation(draw.angle) {
+                Rotation::Invalid => return false,
+                Rotation::Upright => (px, py),
+                Rotation::Turned(s, c) => {
+                    let cx = x + width * 0.5;
+                    let cy = y + height * 0.5;
+                    inverse_rotate(px, py, cx, cy, s, c)
+                }
+            };
+            x <= qx && qx < x + width && y <= qy && qy < y + height
         }
         Shape::Circle => {
             let [x, y, radius, ..] = n;
@@ -562,7 +918,22 @@ fn bounds(draw: &Draw) -> ((f32, f32), (f32, f32)) {
         (low - pad, high + pad)
     };
     match draw.shape {
-        Shape::Rect => ((n[0], n[0] + n[2]), (n[1], n[1] + n[3])),
+        Shape::Rect => match rotation(draw.angle) {
+            Rotation::Upright => ((n[0], n[0] + n[2]), (n[1], n[1] + n[3])),
+            Rotation::Invalid => ((f32::NAN, f32::NAN), (f32::NAN, f32::NAN)),
+            Rotation::Turned(s, c) => {
+                if n[0].is_nan()
+                    || n[1].is_nan()
+                    || n[2].is_nan()
+                    || n[3].is_nan()
+                    || !(n[2] > 0.0 && n[3] > 0.0)
+                {
+                    ((f32::NAN, f32::NAN), (f32::NAN, f32::NAN))
+                } else {
+                    rotated_bounds(n[0], n[1], n[2], n[3], s, c)
+                }
+            }
+        },
         Shape::Circle => ((n[0] - n[2], n[0] + n[2]), (n[1] - n[2], n[1] + n[2])),
         Shape::Line => (span(&[n[0], n[2]], n[4]), span(&[n[1], n[3]], n[4])),
         Shape::Triangle => (
@@ -600,6 +971,10 @@ fn render_image(
     if x.is_nan() || y.is_nan() || scale.is_nan() || scale <= 0.0 {
         return;
     }
+    let rot = rotation(draw.angle);
+    if matches!(rot, Rotation::Invalid) {
+        return;
+    }
     let Some(image) = &draw.image else {
         return;
     };
@@ -619,33 +994,59 @@ fn render_image(
     if ox.saturating_add(w) > asset.width || oy.saturating_add(h) > asset.height {
         return;
     }
+    let (fx, fy, sw) = image.orientation();
+    let (g, r_dim) = if sw { (h, w) } else { (w, h) };
     let (step_x, step_y) = step;
-    let columns = pixel_span(
-        texel_bound(x, 0, scale),
-        texel_bound(x, w, scale),
-        step_x,
-        picture.width,
-    );
-    let rows = pixel_span(
-        texel_bound(y, 0, scale),
-        texel_bound(y, h, scale),
-        step_y,
-        picture.height,
-    );
+    let ((x0, x1), (y0, y1), pivot) = match rot {
+        Rotation::Upright => (
+            (texel_bound(x, 0, scale), texel_bound(x, g, scale)),
+            (texel_bound(y, 0, scale), texel_bound(y, r_dim, scale)),
+            None,
+        ),
+        Rotation::Turned(s, c) => {
+            let bw = (g as f32) * scale;
+            let bh = (r_dim as f32) * scale;
+            let (xs, ys) = rotated_bounds(x, y, bw, bh, s, c);
+            (xs, ys, Some((x + bw * 0.5, y + bh * 0.5, s, c)))
+        }
+        Rotation::Invalid => return,
+    };
+    let columns = pixel_span(x0, x1, step_x, picture.width);
+    let rows = pixel_span(y0, y1, step_y, picture.height);
     for j in rows {
         let py = (j as f32 + 0.5) * step_y;
-        let Some(r) = texel_index(y, h, scale, py) else {
-            continue;
+        let upright_r = if pivot.is_none() {
+            match texel_index(y, r_dim, scale, py) {
+                Some(r) => Some(r),
+                None => continue,
+            }
+        } else {
+            None
         };
-        let tr = if image.flip_y { h - 1 - r } else { r };
-        let row_offset = (oy + tr) as usize * asset.width as usize;
         for i in columns.clone() {
             let px = (i as f32 + 0.5) * step_x;
-            let Some(c) = texel_index(x, w, scale, px) else {
-                continue;
+            let (c, r) = match pivot {
+                None => {
+                    let Some(c) = texel_index(x, g, scale, px) else {
+                        continue;
+                    };
+                    (c, upright_r.unwrap())
+                }
+                Some((cx, cy, s, cos)) => {
+                    let (qx, qy) = inverse_rotate(px, py, cx, cy, s, cos);
+                    let Some(c) = texel_index(x, g, scale, qx) else {
+                        continue;
+                    };
+                    let Some(r) = texel_index(y, r_dim, scale, qy) else {
+                        continue;
+                    };
+                    (c, r)
+                }
             };
-            let tc = if image.flip_x { w - 1 - c } else { c };
-            let texel_at = (row_offset + (ox + tc) as usize) * 4;
+            let gc = if fx { g - 1 - c } else { c };
+            let gr = if fy { r_dim - 1 - r } else { r };
+            let (tc, tr) = if sw { (gr, gc) } else { (gc, gr) };
+            let texel_at = ((oy + tr) as usize * asset.width as usize + (ox + tc) as usize) * 4;
             let Some(t) = asset.rgba.get(texel_at..texel_at + 4) else {
                 continue;
             };
@@ -794,6 +1195,7 @@ mod tests {
             color: WHITE,
             text: String::new(),
             image: None,
+            angle: None,
         }
     }
 
@@ -981,6 +1383,18 @@ mod tests {
             draw(Shape::Rect, &[-1e6, -1e6, 2e6, 2e6]),
             draw(Shape::Rect, &[f32::NEG_INFINITY, 3.0, f32::INFINITY, 4.0]),
             draw(Shape::Rect, &[319.75, 199.75, 0.25, 0.25]),
+            draw(Shape::Rect, &[-1e6, -1e6, 2e6, 2e6]).with_angle(0.75),
+            draw(Shape::Rect, &[0.0, 3.0, f32::INFINITY, 4.0]).with_angle(0.5),
+            draw(Shape::Rect, &[f32::NEG_INFINITY, 3.0, f32::INFINITY, 4.0]).with_angle(0.5),
+            draw(Shape::Rect, &[10.0, 20.0, 80.0, 12.0]).with_angle(0.0),
+            draw(Shape::Rect, &[10.0, 20.0, 80.0, 12.0]).with_angle(-0.0),
+            draw(Shape::Rect, &[10.0, 20.0, 80.0, 12.0]).with_angle(f32::from_bits(1)),
+            draw(Shape::Rect, &[10.0, 20.0, 80.0, 12.0]).with_angle(f32::NAN),
+            draw(Shape::Rect, &[10.0, 20.0, 80.0, 12.0]).with_angle(f32::INFINITY),
+            draw(Shape::Rect, &[10.0, 20.0, 80.0, 12.0]).with_angle(f32::NEG_INFINITY),
+            draw(Shape::Rect, &[10.0, 20.0, 80.0, 12.0]).with_angle(1e20),
+            draw(Shape::Rect, &[10.0, 20.0, 80.0, 12.0]).with_angle(f32::from_bits(0x6f79_be45)),
+            draw(Shape::Rect, &[280.0, 160.0, 60.0, 10.0]).with_angle(-0.8),
             draw(Shape::Circle, &[64.0, 64.0, 1e6]),
             draw(Shape::Circle, &[-0.5, 200.5, 1.0]),
             draw(Shape::Circle, &[10.0, 10.0, f32::INFINITY]),
@@ -996,6 +1410,10 @@ mod tests {
                 Shape::Rect,
                 &[f * 7.9 - 3.0, f * 4.7, 0.6 + f * 0.3, 1.0],
             ));
+            shapes.push(
+                draw(Shape::Rect, &[f * 7.9 - 3.0, f * 4.7, 14.0 + f * 0.5, 4.0])
+                    .with_angle((f - 20.0) * 0.19),
+            );
             shapes.push(draw(
                 Shape::Circle,
                 &[f * 8.1, 199.0 - f * 5.2, 0.3 + f * 0.1],
@@ -1436,6 +1854,23 @@ mod tests {
             frame,
             flip_x,
             flip_y,
+            turn: None,
+        }
+    }
+
+    fn turned_image_ref(
+        name: &str,
+        frame: Option<u32>,
+        flip_x: bool,
+        flip_y: bool,
+        turn: Option<Turn>,
+    ) -> ImageRef {
+        ImageRef {
+            name: name.to_string(),
+            frame,
+            flip_x,
+            flip_y,
+            turn,
         }
     }
 
@@ -2203,9 +2638,581 @@ mod tests {
         }
     }
 
+    #[test]
+    fn u32_sincosf_matches_spec_and_cancellation_vectors() {
+        // Top-5 worst binary32 cancellation vectors from docs/trig.md.
+        let vectors = [
+            (0x6f79_be45u32, 0x3f80_0000u32, 0xb0dd_eea9u32),
+            (0x50a3_e87f, 0x3f80_0000, 0xb10a_4ed8),
+            (0x6ff9_be45, 0xb15d_eea9, 0xbf80_0000),
+            (0x5123_e87f, 0xb18a_4ed8, 0xbf80_0000),
+            (0x437c_e5f1, 0x3f80_0000, 0xb18f_d1de),
+        ];
+        for (xb, want_s, want_c) in vectors {
+            let (s, c) = u32_sincosf(xb);
+            assert_eq!(s.to_bits(), want_s, "sin({xb:#010x})");
+            assert_eq!(c.to_bits(), want_c, "cos({xb:#010x})");
+            let (ns, nc) = u32_sincosf(xb ^ 0x8000_0000);
+            assert_eq!(ns.to_bits(), want_s ^ 0x8000_0000, "sin(-{xb:#010x})");
+            assert_eq!(nc.to_bits(), want_c, "cos(-{xb:#010x})");
+        }
+
+        // Signed zeros, subnormals, small normals, infinities and NaNs.
+        for (xb, want_s, want_c) in [
+            (0x0000_0000u32, 0x0000_0000u32, 0x3f80_0000u32),
+            (0x8000_0000, 0x8000_0000, 0x3f80_0000),
+            (0x0000_0001, 0x0000_0000, 0x3f80_0000),
+            (0x007f_ffff, 0x0000_0000, 0x3f80_0000),
+            (0x8000_0001, 0x8000_0000, 0x3f80_0000),
+            (0x807f_ffff, 0x8000_0000, 0x3f80_0000),
+            (0x0080_0000, 0x0080_0000, 0x3f80_0000),
+            (0x397f_ffff, 0x397f_ffff, 0x3f80_0000),
+            (0xb97f_ffff, 0xb97f_ffff, 0x3f80_0000),
+            (0x7f80_0000, 0x7fc0_0000, 0x7fc0_0000),
+            (0xff80_0000, 0x7fc0_0000, 0x7fc0_0000),
+            (0x7fc0_0000, 0x7fc0_0000, 0x7fc0_0000),
+            (0x7f80_0001, 0x7fc0_0000, 0x7fc0_0000),
+            (0xffc0_0001, 0x7fc0_0000, 0x7fc0_0000),
+        ] {
+            let (s, c) = u32_sincosf(xb);
+            assert_eq!(s.to_bits(), want_s, "sin({xb:#010x})");
+            assert_eq!(c.to_bits(), want_c, "cos({xb:#010x})");
+        }
+
+        // Huge finite angle 1e20: finite, unit circle, odd/even symmetry.
+        let huge = 1e20_f32.to_bits();
+        let (s, c) = u32_sincosf(huge);
+        assert!(s.is_finite() && c.is_finite());
+        assert!((s * s + c * c - 1.0).abs() < 1e-6, "s={s} c={c}");
+        let (ns, nc) = u32_sincosf(huge ^ 0x8000_0000);
+        assert_eq!(ns.to_bits(), s.to_bits() ^ 0x8000_0000);
+        assert_eq!(nc.to_bits(), c.to_bits());
+    }
+
+    #[test]
+    fn turns_and_angles_are_read() {
+        let frame = parse(
+            "draws: 1 tick, 320x200, 12 draws\n  Window.background = Color(0, 0, 0, 255)\n  \
+             Draw.image(1.0, 2.0, HERO.turn_cw, 1.0, Color(255, 255, 255, 255))\n  \
+             Draw.image(1.0, 2.0, HERO.turn_ccw, 1.0, Color(255, 255, 255, 255))\n  \
+             Draw.image(1.0, 2.0, HERO.flip_x.turn_cw, 1.0, Color(255, 255, 255, 255))\n  \
+             Draw.image(1.0, 2.0, HERO.flip_x.turn_ccw, 1.0, Color(255, 255, 255, 255))\n  \
+             Draw.image(1.0, 2.0, MOTH[2].flip_x.turn_cw, 2.0, Color(255, 255, 255, 255), angle: -0.25)\n  \
+             Draw.rect(10.0, 20.0, 30.0, 40.0, Color(1, 2, 3, 255))\n  \
+             Draw.rect(10.0, 20.0, 30.0, 40.0, Color(1, 2, 3, 255), angle: 0.5)\n  \
+             Draw.rect(10.0, 20.0, 30.0, 40.0, Color(1, 2, 3, 255), angle: 0.0)\n  \
+             Draw.rect(10.0, 20.0, 30.0, 40.0, Color(1, 2, 3, 255), angle: -0.0)\n  \
+             Draw.rect(10.0, 20.0, 30.0, 40.0, Color(1, 2, 3, 255), angle: NaN)\n  \
+             Draw.image(0.0, 0.0, HERO, 1.0, Color(255, 255, 255, 255), angle: Infinity)\n  \
+             Draw.image(0.0, 0.0, Image(), 1.0, Color(255, 255, 255, 255), angle: -Infinity)\n",
+        )
+        .unwrap();
+
+        assert_eq!(
+            frame.draws[0].image,
+            Some(turned_image_ref("HERO", None, false, false, Some(Turn::Cw)))
+        );
+        assert_eq!(
+            frame.draws[0].image.as_ref().unwrap().orientation(),
+            (true, false, true)
+        );
+        assert_eq!(frame.draws[0].angle, None);
+
+        assert_eq!(
+            frame.draws[1].image,
+            Some(turned_image_ref(
+                "HERO",
+                None,
+                false,
+                false,
+                Some(Turn::Ccw)
+            ))
+        );
+        assert_eq!(
+            frame.draws[1].image.as_ref().unwrap().orientation(),
+            (false, true, true)
+        );
+
+        assert_eq!(
+            frame.draws[2].image,
+            Some(turned_image_ref("HERO", None, true, false, Some(Turn::Cw)))
+        );
+        assert_eq!(
+            frame.draws[2].image.as_ref().unwrap().orientation(),
+            (true, true, true)
+        );
+
+        assert_eq!(
+            frame.draws[3].image,
+            Some(turned_image_ref("HERO", None, true, false, Some(Turn::Ccw)))
+        );
+        assert_eq!(
+            frame.draws[3].image.as_ref().unwrap().orientation(),
+            (false, false, true)
+        );
+
+        assert_eq!(
+            frame.draws[4],
+            image_draw(
+                1.0,
+                2.0,
+                Some(turned_image_ref(
+                    "MOTH",
+                    Some(2),
+                    true,
+                    false,
+                    Some(Turn::Cw)
+                )),
+                2.0,
+                WHITE,
+            )
+            .with_angle(-0.25)
+        );
+        assert_eq!(frame.draws[5].angle, None);
+        assert_eq!(frame.draws[6].angle, Some(0.5));
+        assert_eq!(frame.draws[7].angle.unwrap().to_bits(), 0.0f32.to_bits());
+        assert_eq!(frame.draws[8].angle.unwrap().to_bits(), (-0.0f32).to_bits());
+        assert!(frame.draws[9].angle.unwrap().is_nan());
+        assert_eq!(frame.draws[10].angle, Some(f32::INFINITY));
+        assert_eq!(frame.draws[11].image, None);
+        assert_eq!(frame.draws[11].angle, Some(f32::NEG_INFINITY));
+
+        for bad_img in [
+            "HERO.flip_y.turn_cw",
+            "HERO.flip_y.turn_ccw",
+            "HERO.flip_x.flip_y.turn_cw",
+            "HERO.turn_cw.flip_x",
+            "HERO.turn_cw.flip_y",
+            "HERO.turn_ccw.flip_x",
+            "HERO.turn_cw.turn_cw",
+            "HERO.turn_180",
+            "Image().turn_cw",
+            "Image().turn_ccw",
+        ] {
+            let answer = format!(
+                "draws: 1 tick, 2x2, 1 draw\n  Window.background = Color(0, 0, 0, 255)\n  \
+                 Draw.image(1.0, 1.0, {bad_img}, 1.0, Color(255, 255, 255, 255))\n"
+            );
+            assert!(parse(&answer).is_err(), "expected error for {bad_img:?}");
+        }
+
+        for bad_line in [
+            "  Draw.circle(1.0, 2.0, 3.0, Color(255, 255, 255, 255), angle: 0.5)",
+            "  Draw.line(0.0, 0.0, 1.0, 1.0, 2.0, Color(255, 255, 255, 255), angle: 0.5)",
+            "  Draw.triangle(0.0, 0.0, 1.0, 0.0, 0.0, 1.0, Color(255, 255, 255, 255), angle: 0.5)",
+            "  Draw.text(1.0, 2.0, \"hi\", 12.0, Color(255, 255, 255, 255), angle: 0.5)",
+            "  Draw.rect(0.0, 0.0, 1.0, 1.0, Color(255, 255, 255, 255), angle: )",
+            "  Draw.rect(0.0, 0.0, 1.0, 1.0, Color(255, 255, 255, 255), angle: 0.5, extra: 1.0)",
+            "  Draw.rect(0.0, 0.0, 1.0, 1.0, Color(255, 255, 255, 255), rot: 0.5)",
+        ] {
+            let answer = format!(
+                "draws: 1 tick, 2x2, 1 draw\n  Window.background = Color(0, 0, 0, 255)\n{bad_line}\n"
+            );
+            assert!(parse(&answer).is_err(), "expected error for {bad_line:?}");
+        }
+    }
+
+    #[test]
+    fn all_eight_d4_orientations_on_non_square_image() {
+        let (w, h) = (13u32, 7u32);
+        let mut images = HashMap::new();
+        images.insert("RECT".to_string(), unique_image(w, h));
+
+        // Canonical table from Spec 0014: (o, flip_x, flip_y, turn, expected corners (tl, tr, bl, br))
+        let cases = [
+            (
+                0u8,
+                false,
+                false,
+                None,
+                ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)),
+            ),
+            (
+                1,
+                true,
+                false,
+                None,
+                ((w - 1, 0), (0, 0), (w - 1, h - 1), (0, h - 1)),
+            ),
+            (
+                2,
+                false,
+                true,
+                None,
+                ((0, h - 1), (w - 1, h - 1), (0, 0), (w - 1, 0)),
+            ),
+            (
+                3,
+                true,
+                true,
+                None,
+                ((w - 1, h - 1), (0, h - 1), (w - 1, 0), (0, 0)),
+            ),
+            // o = 5: 90 degrees CW (display 7x13)
+            (
+                5,
+                false,
+                false,
+                Some(Turn::Cw),
+                ((0, h - 1), (0, 0), (w - 1, h - 1), (w - 1, 0)),
+            ),
+            // o = 6: 90 degrees CCW (display 7x13)
+            (
+                6,
+                false,
+                false,
+                Some(Turn::Ccw),
+                ((w - 1, 0), (w - 1, h - 1), (0, 0), (0, h - 1)),
+            ),
+            // o = 7: flip_x then 90 degrees CW (display 7x13)
+            (
+                7,
+                true,
+                false,
+                Some(Turn::Cw),
+                ((w - 1, h - 1), (w - 1, 0), (0, h - 1), (0, 0)),
+            ),
+            // o = 4: flip_x then 90 degrees CCW (display 7x13)
+            (
+                4,
+                true,
+                false,
+                Some(Turn::Ccw),
+                ((0, 0), (0, h - 1), (w - 1, 0), (w - 1, h - 1)),
+            ),
+        ];
+
+        let (ox, oy) = (10u32, 20u32);
+        for (want_o, flip_x, flip_y, turn, (tl, tr, bl, br)) in cases {
+            let iref = turned_image_ref("RECT", None, flip_x, flip_y, turn);
+            let (fx, fy, sw) = iref.orientation();
+            let got_o = u8::from(fx) | (u8::from(fy) << 1) | (u8::from(sw) << 2);
+            assert_eq!(got_o, want_o);
+
+            let (g, r_dim) = if sw { (h, w) } else { (w, h) };
+            let frame = Frame {
+                width: 64,
+                height: 64,
+                background: [0, 0, 0, 255],
+                draws: vec![image_draw(ox as f32, oy as f32, Some(iref), 1.0, WHITE)],
+            };
+            let picture = render_with_images(&frame, 64, 64, &images);
+
+            let pixel_at = |x: u32, y: u32| {
+                let at = (y * 64 + x) as usize * 4;
+                &picture.rgba[at..at + 4]
+            };
+            assert_eq!(pixel_at(ox, oy), &unique_texel(tl.0, tl.1), "o={want_o} tl");
+            assert_eq!(
+                pixel_at(ox + g - 1, oy),
+                &unique_texel(tr.0, tr.1),
+                "o={want_o} tr"
+            );
+            assert_eq!(
+                pixel_at(ox, oy + r_dim - 1),
+                &unique_texel(bl.0, bl.1),
+                "o={want_o} bl"
+            );
+            assert_eq!(
+                pixel_at(ox + g - 1, oy + r_dim - 1),
+                &unique_texel(br.0, br.1),
+                "o={want_o} br"
+            );
+
+            for j in 0..64u32 {
+                for i in 0..64u32 {
+                    let want = if (ox..ox + g).contains(&i) && (oy..oy + r_dim).contains(&j) {
+                        let c = i - ox;
+                        let r = j - oy;
+                        let gc = if fx { g - 1 - c } else { c };
+                        let gr = if fy { r_dim - 1 - r } else { r };
+                        let (tc, tr_s) = if sw { (gr, gc) } else { (gc, gr) };
+                        unique_texel(tc, tr_s)
+                    } else {
+                        [0, 0, 0, 255]
+                    };
+                    assert_eq!(pixel_at(i, j), &want, "o={want_o} ({i}, {j})");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn zero_angle_short_circuit_at_scale_one_point_five() {
+        // Scale-1.5 counterexample: 300x200 at 450x300 pixels, x = 0.333333343f, width = 100.0f.
+        let x = 0.333_333_34_f32;
+        let y = 20.0_f32;
+        let width = 100.0_f32;
+        let height = 40.0_f32;
+        let step_x = 300.0_f32 / 450.0_f32;
+        let px0 = 0.5_f32 * step_x;
+        let cx = x + width * 0.5_f32;
+        // Confirm the naive round-trip cx + (px0 - cx) would drift below x.
+        assert_eq!(px0, x);
+        assert!(cx + (px0 - cx) < x);
+
+        let zero_angles = [
+            0.0_f32,
+            -0.0_f32,
+            f32::from_bits(1),
+            f32::from_bits(0x007f_ffff),
+            f32::from_bits(0x8000_0001),
+        ];
+
+        // Draw.rect: every zero/subnormal angle matches upright bit-for-bit.
+        let upright_rect = Frame {
+            width: 300,
+            height: 200,
+            background: [0, 0, 0, 255],
+            draws: vec![draw(Shape::Rect, &[x, y, width, height])],
+        };
+        let want_rect = render(&upright_rect, 450, 300);
+        for a in zero_angles {
+            let rotated = Frame {
+                draws: vec![draw(Shape::Rect, &[x, y, width, height]).with_angle(a)],
+                ..upright_rect.clone()
+            };
+            let got = render(&rotated, 450, 300);
+            assert_eq!(
+                got.rgba,
+                want_rect.rgba,
+                "rect angle bits {:#010x}",
+                a.to_bits()
+            );
+            assert_eq!(
+                got.layers,
+                want_rect.layers,
+                "rect layers bits {:#010x}",
+                a.to_bits()
+            );
+        }
+
+        // Draw.image: 100x40 at scale 1.0 and 50x20 at scale 2.0 match upright bit-for-bit.
+        let mut images = HashMap::new();
+        images.insert("BIG".to_string(), unique_image(100, 40));
+        images.insert("HALF".to_string(), unique_image(50, 20));
+        for (name, scale) in [("BIG", 1.0_f32), ("HALF", 2.0_f32)] {
+            let iref = Some(image_ref(name, None, false, false));
+            let upright_img = Frame {
+                width: 300,
+                height: 200,
+                background: [0, 0, 0, 255],
+                draws: vec![image_draw(x, y, iref.clone(), scale, WHITE)],
+            };
+            let want_img = render_with_images(&upright_img, 450, 300, &images);
+            for a in zero_angles {
+                let rotated = Frame {
+                    draws: vec![image_draw(x, y, iref.clone(), scale, WHITE).with_angle(a)],
+                    ..upright_img.clone()
+                };
+                let got = render_with_images(&rotated, 450, 300, &images);
+                assert_eq!(
+                    got.rgba,
+                    want_img.rgba,
+                    "image {name} angle bits {:#010x}",
+                    a.to_bits()
+                );
+                assert_eq!(
+                    got.layers,
+                    want_img.layers,
+                    "image {name} layers bits {:#010x}",
+                    a.to_bits()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn rotated_rect_and_opaque_image_cover_same_pixels_at_binary_scales() {
+        let (w, h) = (13u32, 7u32);
+        let white_rgba = [255u8, 255, 255, 255].repeat((w * h) as usize);
+        let mut images = HashMap::new();
+        images.insert("SOLID".to_string(), single_asset(w, h, white_rgba));
+
+        let orientations = [
+            turned_image_ref("SOLID", None, false, false, None),
+            turned_image_ref("SOLID", None, false, false, Some(Turn::Cw)),
+            turned_image_ref("SOLID", None, false, false, Some(Turn::Ccw)),
+            turned_image_ref("SOLID", None, true, false, Some(Turn::Cw)),
+            turned_image_ref("SOLID", None, true, false, Some(Turn::Ccw)),
+        ];
+        let angles = [
+            0.0_f32,
+            0.25,
+            -0.5,
+            std::f32::consts::FRAC_PI_4,
+            std::f32::consts::FRAC_PI_2,
+            2.3,
+            -3.0,
+            1e20,
+            f32::from_bits(0x6f79_be45),
+        ];
+
+        for scale in [0.5_f32, 1.0, 2.0] {
+            for iref in &orientations {
+                let (_, _, sw) = iref.orientation();
+                let (g, r_dim) = if sw { (h, w) } else { (w, h) };
+                let bw = (g as f32) * scale;
+                let bh = (r_dim as f32) * scale;
+                for &angle in &angles {
+                    for pixels in [(320u32, 200u32), (480, 300)] {
+                        let (x, y) = (97.3_f32, 61.7_f32);
+                        let rect_frame = Frame {
+                            width: 320,
+                            height: 200,
+                            background: [0, 0, 0, 255],
+                            draws: vec![draw(Shape::Rect, &[x, y, bw, bh]).with_angle(angle)],
+                        };
+                        let img_frame = Frame {
+                            width: 320,
+                            height: 200,
+                            background: [0, 0, 0, 255],
+                            draws: vec![
+                                image_draw(x, y, Some(iref.clone()), scale, WHITE)
+                                    .with_angle(angle),
+                            ],
+                        };
+                        let rect_pic = render(&rect_frame, pixels.0, pixels.1);
+                        let img_pic = render_with_images(&img_frame, pixels.0, pixels.1, &images);
+                        assert_eq!(
+                            img_pic.rgba, rect_pic.rgba,
+                            "scale={scale} iref={iref:?} angle={angle} pixels={pixels:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn non_finite_angles_cover_nothing() {
+        let mut images = HashMap::new();
+        images.insert("HERO".to_string(), unique_image(8, 6));
+        let bg = [12u8, 34, 56, 255];
+
+        for angle in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let rect = draw(Shape::Rect, &[4.0, 4.0, 12.0, 10.0]).with_angle(angle);
+            assert!(
+                covered(&rect, (32, 32), (32, 32)).is_empty(),
+                "angle={angle}"
+            );
+            let rect_frame = Frame {
+                width: 32,
+                height: 32,
+                background: bg,
+                draws: vec![rect],
+            };
+            let rect_pic = render(&rect_frame, 32, 32);
+            assert!(rect_pic.rgba.chunks(4).all(|p| p == bg));
+            assert!(rect_pic.layers.iter().all(|&l| l == 0));
+
+            for turn in [None, Some(Turn::Cw)] {
+                let img = image_draw(
+                    4.0,
+                    4.0,
+                    Some(turned_image_ref("HERO", None, false, false, turn)),
+                    2.0,
+                    WHITE,
+                )
+                .with_angle(angle);
+                let img_frame = Frame {
+                    width: 32,
+                    height: 32,
+                    background: bg,
+                    draws: vec![img],
+                };
+                let img_pic = render_with_images(&img_frame, 32, 32, &images);
+                assert!(
+                    img_pic.rgba.chunks(4).all(|p| p == bg),
+                    "angle={angle} turn={turn:?}"
+                );
+                assert!(img_pic.layers.iter().all(|&l| l == 0));
+            }
+        }
+    }
+
+    #[test]
+    fn huge_and_negative_angles() {
+        let (w, h) = (13u32, 7u32);
+        let mut images = HashMap::new();
+        images.insert("BAR".to_string(), unique_image(w, h));
+        let (x, y, scale) = (20.0_f32, 20.0_f32, 2.0_f32);
+        let (bw, bh) = ((w as f32) * scale, (h as f32) * scale);
+        let (cx, cy) = (x + bw * 0.5, y + bh * 0.5);
+
+        for angle in [
+            1e20_f32,
+            -1e20_f32,
+            f32::from_bits(0x6f79_be45),
+            f32::from_bits(0x6f79_be45 ^ 0x8000_0000),
+            -std::f32::consts::FRAC_PI_2,
+            -0.7,
+        ] {
+            let rect = draw(Shape::Rect, &[x, y, bw, bh]).with_angle(angle);
+            let rect_frame = Frame {
+                width: 64,
+                height: 64,
+                background: [0, 0, 0, 255],
+                draws: vec![rect.clone()],
+            };
+            let rect_pic = render(&rect_frame, 64, 64);
+            let rect_drawn: Vec<(u32, u32)> = (0..64u32)
+                .flat_map(|j| (0..64u32).map(move |i| (i, j)))
+                .filter(|&(i, j)| {
+                    let at = (j * 64 + i) as usize * 4;
+                    rect_pic.rgba[at..at + 3] != [0, 0, 0]
+                })
+                .collect();
+            assert!(!rect_drawn.is_empty(), "rect angle={angle}");
+            assert_eq!(rect_drawn, covered(&rect, (64, 64), (64, 64)));
+
+            let img = image_draw(
+                x,
+                y,
+                Some(image_ref("BAR", None, false, false)),
+                scale,
+                WHITE,
+            )
+            .with_angle(angle);
+            let img_frame = Frame {
+                width: 64,
+                height: 64,
+                background: [0, 0, 0, 255],
+                draws: vec![img],
+            };
+            let img_pic = render_with_images(&img_frame, 64, 64, &images);
+            let (s, cos) = u32_sincosf(angle.to_bits());
+            let mut painted = 0usize;
+            for j in 0..64u32 {
+                let py = j as f32 + 0.5;
+                for i in 0..64u32 {
+                    let px = i as f32 + 0.5;
+                    let (qx, qy) = inverse_rotate(px, py, cx, cy, s, cos);
+                    let want = match (texel_index(x, w, scale, qx), texel_index(y, h, scale, qy)) {
+                        (Some(c), Some(r)) => {
+                            painted += 1;
+                            unique_texel(c, r)
+                        }
+                        _ => [0, 0, 0, 255],
+                    };
+                    let at = (j * 64 + i) as usize * 4;
+                    assert_eq!(&img_pic.rgba[at..at + 4], &want, "angle={angle} ({i}, {j})");
+                }
+            }
+            assert_eq!(painted, rect_drawn.len(), "angle={angle}");
+        }
+    }
+
     impl Draw {
         fn with(self, color: [u8; 4]) -> Draw {
             Draw { color, ..self }
+        }
+
+        fn with_angle(self, angle: f32) -> Draw {
+            Draw {
+                angle: Some(angle),
+                ..self
+            }
         }
     }
 }

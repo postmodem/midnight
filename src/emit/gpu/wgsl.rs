@@ -118,27 +118,45 @@ pub fn module(gpu: &Lowered, block: &Block) -> String {
     }
     p.out.push('\n');
 
-    let mut binding = 0;
-    let mut bind = |p: &mut Printer, declaration: &str| {
+    let mut binding = 0usize;
+    let bind = |p: &mut Printer, binding: &mut usize, declaration: &str| {
         p.line(&format!("@group(0) @binding({binding}) {declaration}"));
-        binding += 1;
+        *binding += 1;
     };
-    bind(p, "var<uniform> u: Words;");
+    bind(p, &mut binding, "var<uniform> u: Words;");
     for (index, column) in block.outer.iter().enumerate() {
         let access = if column.write { "read_write" } else { "read" };
-        bind(p, &format!("var<storage, {access}> c{index}: array<u32>;"));
+        bind(
+            p,
+            &mut binding,
+            &format!("var<storage, {access}> c{index}: array<u32>;"),
+        );
     }
     for index in 0..block.inner.len() {
-        bind(p, &format!("var<storage, read> s{index}: array<u32>;"));
+        bind(
+            p,
+            &mut binding,
+            &format!("var<storage, read> s{index}: array<u32>;"),
+        );
     }
     if block.uses.fails {
-        bind(p, "var<storage, read_write> g_error: atomic<u32>;");
+        bind(
+            p,
+            &mut binding,
+            "var<storage, read_write> g_error: atomic<u32>;",
+        );
     }
     if block.uses.opaque {
-        bind(p, "var<storage, read> mn_z: array<u32, 2>;");
+        bind(p, &mut binding, "var<storage, read> mn_z: array<u32, 2>;");
+    } else if block.strict {
+        binding += 1;
     }
     if block.draws != 0 {
-        bind(p, "var<storage, read_write> records: array<u32>;");
+        bind(
+            p,
+            &mut binding,
+            "var<storage, read_write> records: array<u32>;",
+        );
     }
     if block.uses.rand_state {
         p.line("var<private> g_key: u32;");

@@ -1,0 +1,91 @@
+# Quarter-turned and rotated images alone (MN_IMAGES without MN_TEXT): all
+# eight D4 orientations on an asymmetric 13x7 picture (upright and rotated),
+# the scale-1.5 zero-angle identity counterexample, translucent tinted rotated
+# images, non-finite and huge angles, and GPU-emitted rotated images.
+
+WHITE = Color(255, 255, 255)
+
+# Asymmetric 13x7 picture with distinct color markers in every corner and a
+# transparent notch so all 8 D4 orientations are visually unmistakable.
+FLAG = Image(13, 7, [
+  Color(240, 60, 60),
+  Color(60, 220, 80),
+  Color(60, 120, 240),
+  Color(240, 220, 60),
+  Color(220, 220, 230)
+], [
+  "0004444444111",
+  "0044444444411",
+  "4444..4444444",
+  "4444..4444444",
+  "4444444444444",
+  "2244444444433",
+  "2224444444333"
+])
+
+component Sprite
+  x: Float32 = 0.0
+  y: Float32 = 0.0
+  a: Float32 = 0.0
+  turned: Bool = false
+end
+
+def nan -> Float
+  0.0 / 0.0
+end
+
+def inf -> Float
+  1.0 / 0.0
+end
+
+def neg_zero -> Float
+  -0.0
+end
+
+system draw_cpu
+  # All 8 D4 orientations upright at scale 2
+  Draw.image(8.0, 8.0, FLAG, 2.0, WHITE)
+  Draw.image(42.0, 8.0, FLAG.flip_x, 2.0, WHITE)
+  Draw.image(76.0, 8.0, FLAG.flip_y, 2.0, WHITE)
+  Draw.image(110.0, 8.0, FLAG.turn_180, 2.0, WHITE)
+
+  Draw.image(148.0, 8.0, FLAG.turn_cw, 2.0, WHITE)
+  Draw.image(172.0, 8.0, FLAG.turn_ccw, 2.0, WHITE)
+  Draw.image(196.0, 8.0, FLAG.flip_x.turn_cw, 2.0, WHITE)
+  Draw.image(220.0, 8.0, FLAG.flip_x.turn_ccw, 2.0, WHITE)
+
+  # Scale-1.5 zero/subnormal identity check on an image
+  Draw.image(0.333333343, 44.0, FLAG, 2.0, WHITE)
+  Draw.image(0.333333343, 62.0, FLAG, 2.0, WHITE, angle: 0.0)
+  Draw.image(0.333333343, 80.0, FLAG, 2.0, WHITE, angle: neg_zero)
+  Draw.image(0.333333343, 98.0, FLAG, 2.0, WHITE, angle: 1.0e-42)
+
+  # Rotated images (upright and quarter-turned, tinted and translucent, huge angle)
+  Draw.image(44.0, 54.0, FLAG, 3.0, WHITE, angle: 0.45)
+  Draw.image(102.0, 54.0, FLAG.turn_cw, 3.0, Color(255, 220, 180, 180), angle: -0.6)
+  Draw.image(154.0, 54.0, FLAG.flip_x.turn_ccw, 2.5, WHITE, angle: 1.2)
+  Draw.image(210.0, 54.0, FLAG, 2.0, WHITE, angle: 1.0e20)
+
+  # Non-finite angles and Image() cover nothing
+  Draw.image(10.0, 130.0, FLAG, 2.0, WHITE, angle: nan)
+  Draw.image(10.0, 130.0, FLAG, 2.0, WHITE, angle: inf)
+  Draw.image(10.0, 130.0, FLAG, 2.0, WHITE, angle: -inf)
+  Draw.image(10.0, 130.0, Image(), 2.0, WHITE, angle: 0.5)
+end
+
+strict gpu system draw_gpu
+  each Sprite do |s|
+    pic = FLAG
+    if s.turned
+      pic = FLAG.turn_cw
+    end
+    Draw.image(s.x, s.y, pic, 2.5, WHITE, angle: s.a)
+  end
+end
+
+spawn(Sprite(x: 40.0, y: 132.0, a: 0.7, turned: false))
+spawn(Sprite(x: 120.0, y: 126.0, a: -0.85, turned: true))
+Window.background = Color(16, 20, 28)
+Window.open("RotateImageOnly", 260, 180)
+World.tick
+puts "ok"

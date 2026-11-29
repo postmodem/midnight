@@ -2490,6 +2490,7 @@ fn device_said(run: &mut TimedRun, device: Device) -> Result<String, String> {
     let mut rest = String::new();
     for line in run.stderr.split_inclusive('\n') {
         match line.strip_prefix("midnight: gpu: ") {
+            Some(name) if name.trim_end() == STRICT_PASSED => {}
             Some(name) if said.is_none() => said = Some(name.trim_end().to_string()),
             _ => rest.push_str(line),
         }
