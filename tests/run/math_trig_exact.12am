@@ -1,0 +1,102 @@
+# Exact 64-bit trigonometry in ordinary code: constants, special values,
+# subnormals, symmetry, quadrant boundaries, Kahan's worst-case double,
+# and an independent loop split across threads.
+
+PI = Math::PI
+S_CONST = Math.sin(1.0)
+C_CONST = Math.cos(1.0)
+T_CONST = Math.tan(1.0)
+A_CONST = Math.atan2(3.0, 4.0)
+
+component Angle
+  id: Int
+  x: Float
+  y: Float
+  out_s: Float
+  out_c: Float
+  out_t: Float
+  out_a: Float
+end
+
+tag Extra
+
+system compute
+  each Angle do |a|
+    a.out_s = Math.sin(a.x)
+    a.out_c = Math.cos(a.x)
+    a.out_t = Math.tan(a.x)
+    a.out_a = Math.atan2(a.y, a.x)
+  end
+end
+
+puts "const #{S_CONST} #{C_CONST} #{T_CONST} #{A_CONST}"
+
+# Special values: +-0.0, +-Infinity, NaN
+pzero = 0.0
+nzero = -0.0
+pinf = 1.0 / 0.0
+ninf = -1.0 / 0.0
+nan = 0.0 / 0.0
+
+puts "sin0 #{Math.sin(pzero)} #{Math.sin(nzero)} #{1.0 / Math.sin(nzero)}"
+puts "cos0 #{Math.cos(pzero)} #{Math.cos(nzero)}"
+puts "tan0 #{Math.tan(pzero)} #{Math.tan(nzero)} #{1.0 / Math.tan(nzero)}"
+puts "inf #{Math.sin(pinf).nan?} #{Math.sin(ninf).nan?} #{Math.cos(pinf).nan?} #{Math.tan(pinf).nan?}"
+puts "nan #{Math.sin(nan).nan?} #{Math.cos(nan).nan?} #{Math.tan(nan).nan?}"
+
+# Subnormals preserved and huge/tiny atan2 scaling
+sub = 1.0e-320
+puts "sub #{Math.sin(sub) == sub} #{Math.sin(-sub) == -sub} #{Math.cos(sub) == 1.0} #{Math.tan(sub) == sub}"
+puts "scale #{Math.atan2(1.0e-320, 1.0e-320) == PI / 4.0} #{Math.atan2(1.0e308, 1.0e308) == PI / 4.0}"
+
+# Full 49-entry atan2 special-value matrix
+vals = [ninf, -2.5, nzero, pzero, 2.5, pinf, nan]
+vals.each do |y|
+  row = ""
+  vals.each do |x|
+    r = Math.atan2(y, x)
+    cell = if r.nan?
+      "NaN"
+    elsif r == 0.0
+      (1.0 / r < 0.0) ? "-0" : "+0"
+    else
+      r.to_s
+    end
+    row = row == "" ? cell : "#{row} #{cell}"
+  end
+  puts "a49 #{row}"
+end
+
+# Quadrant boundaries and symmetry
+qs = [0.0, PI / 4.0, PI / 2.0, PI, 1.5 * PI, 2.0 * PI, 1.0e10]
+qs.each do |q|
+  ok = Math.sin(-q) == -Math.sin(q) &&
+       Math.cos(-q) == Math.cos(q) &&
+       Math.tan(-q) == -Math.tan(q) &&
+       Math.sin(q).abs <= 1.0 &&
+       Math.cos(q).abs <= 1.0
+  puts "q #{q} #{ok} #{Math.sin(q)} #{Math.cos(q)} #{Math.tan(q)}"
+end
+
+# Kahan's worst-case double: 6381956970095103 * 2^797
+kahan = 6381956970095103.0 * (2.0 ** 797.0)
+puts "kahan #{Math.sin(kahan)} #{Math.cos(kahan)} #{Math.tan(kahan)}"
+
+# Independent split loop across two tables
+120.times do |i|
+  x = (i - 60) * 0.125
+  y = (i % 7 - 3) * 0.5
+  if i % 2 == 0
+    spawn Angle(i, x, y, 0.0, 0.0, 0.0, 0.0)
+  else
+    spawn Angle(i, x, y, 0.0, 0.0, 0.0, 0.0), Extra
+  end
+end
+
+World.tick
+
+each Angle do |a|
+  if a.id == 0 || a.id == 37 || a.id == 60 || a.id == 119
+    puts "row #{a.id} #{a.out_s} #{a.out_c} #{a.out_t} #{a.out_a}"
+  end
+end

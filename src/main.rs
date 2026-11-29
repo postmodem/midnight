@@ -313,6 +313,7 @@ fn compile(path: &Path, check_only: bool, format: Format) -> Option<(String, dri
         window: program.capabilities.window,
         text: program.capabilities.text,
         images,
+        ordinary_trig: program.capabilities.ordinary_trig,
     };
     Some((emit::emit(&program, &sources), parts))
 }

@@ -19,6 +19,7 @@ const WINDOW_C: &str = include_str!("../runtime/midnight_window.c");
 const LOOPS_C: &str = include_str!("../runtime/midnight_loops.c");
 const POOL_H: &str = include_str!("../runtime/midnight_pool.h");
 const POOL_C: &str = include_str!("../runtime/midnight_pool.c");
+const TRIG_C: &str = include_str!("../runtime/midnight_trig.c");
 const FONT: &str = include_str!("../runtime/font.txt");
 
 /// What a program needs of the runtime besides `midnight_rt.c`.
@@ -35,6 +36,9 @@ pub struct Parts {
     pub text: bool,
     /// Concatenated RGBA8 texels when the program has `Draw.image`.
     pub images: Option<Vec<u8>>,
+    /// Ordinary C code calls `Math.sin`, `Math.cos`, `Math.tan` or
+    /// `Math.atan2`.
+    pub ordinary_trig: bool,
 }
 
 /// A message of the compiler's own, kept in parts so that it can be
@@ -337,6 +341,7 @@ fn compile_in(
         window,
         text,
         ref images,
+        ordinary_trig,
     } = *parts;
     let write_bytes = |name: &str, bytes: &[u8]| {
         std::fs::write(dir.join(name), bytes).map_err(|error| Message::CantWrite {
@@ -377,6 +382,9 @@ fn compile_in(
         write("midnight_loops.c", LOOPS_C)?;
         write("midnight_pool.h", POOL_H)?;
         write("midnight_pool.c", POOL_C)?;
+    }
+    if ordinary_trig {
+        write("midnight_trig.c", TRIG_C)?;
     }
 
     let cc = flags_variable("MIDNIGHT_CC").unwrap_or_else(|| "cc".to_string());
@@ -442,6 +450,9 @@ fn compile_in(
     if threads {
         command.arg(dir.join("midnight_loops.c"));
         command.arg(dir.join("midnight_pool.c"));
+    }
+    if ordinary_trig {
+        command.arg(dir.join("midnight_trig.c"));
     }
     command.arg("-lm");
     // Libraries come after the files that use them.

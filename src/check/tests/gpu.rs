@@ -965,3 +965,64 @@ gpu system step
 end
 ");
 }
+
+#[test]
+fn ordinary_trig_capability_tracks_ordinary_c_regions() {
+    assert!(!ok("puts 1 + 2\n").capabilities.ordinary_trig);
+    assert!(
+        !ok("\
+component P
+  x: Float32
+end
+gpu system step
+  each P do |p|
+    p.x = Math.sin(p.x)
+  end
+end
+")
+        .capabilities
+        .ordinary_trig
+    );
+    assert!(ok("A = Math.sin(1.0)\nputs A\n").capabilities.ordinary_trig);
+    assert!(
+        ok("\
+resource R
+  v: Float = Math.cos(1.0)
+end
+puts R.v
+")
+        .capabilities
+        .ordinary_trig
+    );
+    assert!(
+        ok("\
+component P
+  x: Float32
+end
+def helper(x: Float) -> Float
+  Math.tan(x)
+end
+gpu system step
+  each P do |p|
+    p.x = helper(p.x)
+  end
+end
+")
+        .capabilities
+        .ordinary_trig
+    );
+    assert!(
+        ok("\
+component P
+  x: Float
+end
+system step
+  each P do |p|
+    p.x = Math.atan2(p.x, 1.0)
+  end
+end
+")
+        .capabilities
+        .ordinary_trig
+    );
+}

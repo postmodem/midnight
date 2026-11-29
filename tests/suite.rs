@@ -4331,6 +4331,74 @@ fn float32_text_round_trips() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Ordinary 64-bit `mn_sin`, `mn_cos`, `mn_tan` and `mn_atan2` pass all
+/// special-value, subnormal, symmetry, monotonicity, Kahan and TMD checks
+/// with bit-identical output across release, debug (ASan/UBSan), software
+/// `NO_FMA` and hardware FMA builds.
+#[test]
+fn trig64_is_exact_across_modes() {
+    let dir = scratch("trig64");
+    #[cfg(target_arch = "x86_64")]
+    let configs: &[(&str, &[&str])] = &[
+        ("release", &["-O2", "-march=x86-64-v3"]),
+        (
+            "debug",
+            &[
+                "-O0",
+                "-g",
+                "-fsanitize=address,undefined",
+                "-march=x86-64-v3",
+            ],
+        ),
+        ("no_fma", &["-O2", "-march=x86-64"]),
+        ("fma", &["-O2", "-mfma"]),
+    ];
+    #[cfg(not(target_arch = "x86_64"))]
+    let configs: &[(&str, &[&str])] = &[
+        ("release", &["-O2"]),
+        ("debug", &["-O0", "-g", "-fsanitize=address,undefined"]),
+        ("no_fma", &["-O2", "-DMN_TRIG_NO_FMA"]),
+        ("fma", &["-O2"]),
+    ];
+    let mut reference: Option<String> = None;
+    for &(name, extra) in configs {
+        let exe = dir.join(format!("trig64-{name}"));
+        let mut args: Vec<OsString> = ["-std=c11", "-ffp-contract=off"]
+            .map(OsString::from)
+            .to_vec();
+        args.extend(extra.iter().map(OsString::from));
+        args.extend(STRICT_CFLAGS.split_whitespace().map(OsString::from));
+        args.extend([
+            "-o".into(),
+            exe.clone().into(),
+            "tests/runtime/trig64.c".into(),
+            "runtime/midnight_trig.c".into(),
+            "-lm".into(),
+        ]);
+        let args_ref: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
+        cc(&args_ref);
+        let output = Command::new(&exe)
+            .output()
+            .unwrap_or_else(|e| panic!("run trig64-{name}: {e}"));
+        let stdout = text(&output.stdout);
+        let stderr = text(&output.stderr);
+        assert!(
+            output.status.success(),
+            "trig64-{name} failed:\n{stdout}{stderr}"
+        );
+        if let Some(ref want) = reference {
+            assert_eq!(
+                &stdout, want,
+                "trig64-{name} differed from release:\nwant: {want}\ngot:  {stdout}"
+            );
+        } else {
+            note(stdout.trim_end());
+            reference = Some(stdout);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The lines no program can be made to write on demand, in both forms: a
 /// GPU error, a window error, running out of memory (the runtime's and the
 /// pool's) and buffers alive at exit.

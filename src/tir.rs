@@ -250,6 +250,10 @@ pub struct Capabilities {
     pub text: bool,
     /// The program has at least one `Draw.image` statement.
     pub images: bool,
+    /// Ordinary C code (constants, resources, functions, non-GPU systems or
+    /// top-level code) calls `Math.sin`, `Math.cos`, `Math.tan` or
+    /// `Math.atan2`.
+    pub ordinary_trig: bool,
 }
 
 impl Capabilities {
@@ -263,6 +267,7 @@ impl Capabilities {
             draws: false,
             text: false,
             images: false,
+            ordinary_trig: false,
         };
         visit::program(program, &mut |node| {
             if let visit::Node::Stmt(stmt) = node {
@@ -283,6 +288,36 @@ impl Capabilities {
                 }
             }
         });
+        let mut check_trig = |node: visit::Node<'_>| {
+            if let visit::Node::Expr(expr) = node
+                && matches!(
+                    expr.kind,
+                    ExprKind::Builtin {
+                        op: Builtin::Sin | Builtin::Cos | Builtin::Tan | Builtin::Atan2,
+                        ..
+                    }
+                )
+            {
+                caps.ordinary_trig = true;
+            }
+        };
+        for constant in &program.consts {
+            visit::expr(&constant.init, &mut check_trig);
+        }
+        for resource in &program.resources {
+            for field in &resource.fields {
+                visit::expr(&field.init, &mut check_trig);
+            }
+        }
+        for func in &program.funcs {
+            visit::block(&func.body.block, &mut check_trig);
+        }
+        for system in &program.systems {
+            if !system.gpu {
+                visit::block(&system.body.block, &mut check_trig);
+            }
+        }
+        visit::block(&program.main.block, &mut check_trig);
         caps
     }
 }

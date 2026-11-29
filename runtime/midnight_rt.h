@@ -716,6 +716,13 @@ int64_t mn_float_round(double value); /* halves away from zero */
 /* `x.round(digits)` */
 double mn_float_round_digits(double value, int64_t digits);
 
+/* Correctly rounded 64-bit trigonometry (docs/trig.md). Compiled into
+ * the program only when ordinary code calls one of them. */
+double mn_sin(double x);
+double mn_cos(double x);
+double mn_tan(double x);
+double mn_atan2(double y, double x);
+
 /* Conversions for stores into compact integer fields and elements: a
  * run-time error when the value does not fit. */
 #define MN_DEFINE_NARROW(name, ctype, lo, hi, label)                          \

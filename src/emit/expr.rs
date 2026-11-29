@@ -1297,10 +1297,10 @@ impl<'a> FnCx<'a, '_> {
                 Val::lazy(format!("{0} != {0}", value.p(ADD)), EQ, dep)
             }
             Builtin::Sqrt => pure("sqrt"),
-            Builtin::Sin => pure("sin"),
-            Builtin::Cos => pure("cos"),
-            Builtin::Tan => pure("tan"),
-            Builtin::Atan2 => pure("atan2"),
+            Builtin::Sin => pure("mn_sin"),
+            Builtin::Cos => pure("mn_cos"),
+            Builtin::Tan => pure("mn_tan"),
+            Builtin::Atan2 => pure("mn_atan2"),
             Builtin::Exp => pure("exp"),
             Builtin::Log => pure("log"),
             Builtin::StrLength => pure("mn_str_length"),
