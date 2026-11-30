@@ -84,10 +84,22 @@ impl<'a> FnCx<'a, '_> {
                 title,
                 width,
                 height,
+                resizable,
             } => {
-                let values = self.operands(&[title, width, height], Want::Peek);
                 let loc = self.cx.loc(stmt.span);
-                self.line(&format!("mn_window_open({}, {loc});", arg_list(&values)));
+                match resizable {
+                    Some(resizable) => {
+                        let values = self.operands(&[title, width, height, resizable], Want::Peek);
+                        self.line(&format!("mn_window_open({}, {loc});", arg_list(&values)));
+                    }
+                    None => {
+                        let values = self.operands(&[title, width, height], Want::Peek);
+                        self.line(&format!(
+                            "mn_window_open({}, true, {loc});",
+                            arg_list(&values)
+                        ));
+                    }
+                }
             }
             StmtKind::Draw { shape, args, .. } => self.draw(*shape, args),
         }

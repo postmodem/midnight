@@ -949,6 +949,7 @@ typedef struct MnWindow {
     MnColor background;
     bool open;
     bool focused;
+    bool resizable;
 } MnWindow;
 
 typedef struct MnWindowResized {
@@ -994,9 +995,11 @@ typedef struct MnWindowProgram {
 /* Set by generated code before mn_start in a program with a window. */
 extern const MnWindowProgram *mn_window_program;
 
-/* `Window.open(title, width, height)`: the run-time errors listed at the
- * top, and those of World.tick for a tick in progress and an `each`. */
-void mn_window_open(MnString title, int64_t width, int64_t height, MnLoc loc);
+/* `Window.open(title, width, height[, resizable: Bool])`: the run-time errors
+ * listed at the top, and those of World.tick for a tick in progress and an
+ * `every`. */
+void mn_window_open(MnString title, int64_t width, int64_t height,
+                    bool resizable, MnLoc loc);
 
 /* `Keyboard.down?`, `Keyboard.pressed?` and `Keyboard.released?` of the
  * key with that number, and the same of `Mouse` for a button. They read

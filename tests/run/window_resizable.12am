@@ -1,0 +1,67 @@
+# `Window.open(..., resizable: false)` sets `Window.resizable?`, allows
+# headless `resize`/`scale`, stays readable in split loops and GPU systems,
+# keeps its value across close, and evaluates arguments left to right.
+
+component Probe
+  value: Int32 = 0
+end
+
+def log_title -> String
+  puts "arg title"
+  "Fixed"
+end
+
+def log_w -> Int
+  puts "arg width"
+  320
+end
+
+def log_h -> Int
+  puts "arg height"
+  200
+end
+
+def log_r -> Bool
+  puts "arg resizable"
+  false
+end
+
+gpu system probe_gpu
+  every Probe do |p|
+    p.value = Window.resizable? ? 1 : 2
+  end
+end
+
+system probe_cores
+  every Probe do |p|
+    if Window.resizable?
+      p.value = p.value + 10
+    end
+  end
+end
+
+system report
+  on WindowResized do |size|
+    puts "resized #{size.width}x#{size.height} px #{size.pixel_width}x#{size.pixel_height} resizable=#{Window.resizable?}"
+  end
+  on WindowClosed do
+    puts "closed open=#{Window.open?} resizable=#{Window.resizable?}"
+  end
+end
+
+spawn Probe(0)
+
+puts "before open=#{Window.open?} resizable=#{Window.resizable?}"
+Window.open(log_title, log_w, log_h, resizable: log_r)
+puts "fixed open=#{Window.open?} resizable=#{Window.resizable?} #{Window.width}x#{Window.height}"
+World.run
+every Probe do |p|
+  puts "after fixed probe=#{p.value} resizable=#{Window.resizable?}"
+end
+
+Window.open("Default", 160, 100)
+puts "default open=#{Window.open?} resizable=#{Window.resizable?}"
+World.run
+every Probe do |p|
+  puts "after default probe=#{p.value} resizable=#{Window.resizable?}"
+end

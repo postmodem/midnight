@@ -1,0 +1,12 @@
+before open=false resizable=false
+arg title
+arg width
+arg height
+arg resizable
+fixed open=true resizable=false 320x200
+resized 400x300 px 600x450 resizable=false
+closed open=false resizable=false
+after fixed probe=2 resizable=false
+default open=true resizable=true
+closed open=false resizable=true
+after default probe=11 resizable=true

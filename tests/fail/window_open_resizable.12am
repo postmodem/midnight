@@ -1,0 +1,10 @@
+# expect: `Window.open` rejects a fourth positional argument, unknown or duplicate options, wrong `resizable:` type, wrong count before `resizable:`, assigning `Window.resizable?`, and `Window.resizable?()`
+# at: line 4, fourth positional argument; line 5, unknown named option; line 6, duplicate `resizable:`; line 7, non-`Bool` `resizable:`; line 8, two arguments before `resizable:`; line 9, assigning `Window.resizable?`; line 10, `Window.resizable?()`
+
+Window.open("x", 10, 10, false)
+Window.open("x", 10, 10, fixed: true)
+Window.open("x", 10, 10, resizable: true, resizable: false)
+Window.open("x", 10, 10, resizable: 1)
+Window.open("x", 10, resizable: false)
+Window.resizable? = true
+puts Window.resizable?()

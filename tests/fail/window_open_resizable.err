@@ -1,0 +1,46 @@
+error: `Window.open` takes 3 positional arguments, but 4 were given
+ --> tests/fail/window_open_resizable.12am:4:1
+  |
+4 | Window.open("x", 10, 10, false)
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ write `Window.open(title, width, height, resizable: false)`
+
+error: `Window.open` has no option `fixed`
+ --> tests/fail/window_open_resizable.12am:5:26
+  |
+5 | Window.open("x", 10, 10, fixed: true)
+  |                          ^^^^^ write `Window.open(title, width, height, resizable: false)`
+
+error: `resizable` was already given
+ --> tests/fail/window_open_resizable.12am:6:43
+  |
+6 | Window.open("x", 10, 10, resizable: true, resizable: false)
+  |                                           ^^^^^^^^^
+note: first given here
+ --> tests/fail/window_open_resizable.12am:6:26
+  |
+6 | Window.open("x", 10, 10, resizable: true, resizable: false)
+  |                          ---------
+
+error: expected `Bool`, found `Int`
+ --> tests/fail/window_open_resizable.12am:7:37
+  |
+7 | Window.open("x", 10, 10, resizable: 1)
+  |                                     ^
+
+error: `Window.open` takes 3 arguments before `resizable:`, but 2 were given
+ --> tests/fail/window_open_resizable.12am:8:1
+  |
+8 | Window.open("x", 10, resizable: false)
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ write `Window.open(title, width, height, resizable: false)`
+
+error: can't assign to `Window.resizable?`
+ --> tests/fail/window_open_resizable.12am:9:1
+  |
+9 | Window.resizable? = true
+  | ^^^^^^^^^^^^^^^^^ `Window.resizable?` is read-only; only `Window.background` can be assigned
+
+error: `Window.resizable?` takes no arguments
+  --> tests/fail/window_open_resizable.12am:10:13
+   |
+10 | puts Window.resizable?()
+   |             ^^^^^^^^^^ read it without parentheses

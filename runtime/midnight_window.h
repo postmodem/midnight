@@ -49,15 +49,17 @@ void mn_window_focus(bool gained);
 /* ---- In midnight_window.c ------------------------------------------------ */
 
 /* Shows a window of `width` by `height` points titled `title`, with SDL's
- * video driver for Wayland before the one for X11. Starts the device
- * through mn_render_device when there is none, asking for one that can draw
- * to the window. Returns NULL and the window's sizes in `sizes`, with
- * `how` set to where it is shown and how frames reach it ("wayland,
- * mailbox"); or why no window can be shown, with nothing left open but SDL
- * and the device. Neither string needs to be freed. Call it while no
- * window is shown. */
+ * video driver for Wayland before the one for X11. When `resizable` is false,
+ * `SDL_WINDOW_RESIZABLE` is omitted so desktops and tiling window managers
+ * keep it at its requested size. Starts the device through mn_render_device
+ * when there is none, asking for one that can draw to the window. Returns
+ * NULL and the window's sizes in `sizes`, with `how` set to where it is
+ * shown and how frames reach it ("wayland, mailbox"); or why no window can
+ * be shown, with nothing left open but SDL and the device. Neither string
+ * needs to be freed. Call it while no window is shown. */
 const char *mn_window_show(const char *title, int64_t width, int64_t height,
-                           MnWindowSizes *sizes, const char **how);
+                           bool resizable, MnWindowSizes *sizes,
+                           const char **how);
 
 /* Takes what has happened to the shown window since the last call: its
  * sizes now, and whether a close was asked for. A change of pixel size

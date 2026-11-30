@@ -295,11 +295,15 @@ impl<'p> Scan<'_, 'p> {
                 title,
                 width,
                 height,
+                resizable,
             } => {
                 self.effect(EffectKind::Does(Deed::WindowOpen), span);
                 self.expr(title, depth);
                 self.expr(width, depth);
                 self.expr(height, depth);
+                if let Some(resizable) = resizable {
+                    self.expr(resizable, depth);
+                }
             }
             StmtKind::Draw { args, .. } => {
                 self.effect(EffectKind::Draw, span);
@@ -751,10 +755,14 @@ impl Weigher<'_> {
                 title,
                 width,
                 height,
+                resizable,
             } => {
                 let mut total = self.expr(title, locals);
                 total.add(self.expr(width, locals));
                 total.add(self.expr(height, locals));
+                if let Some(resizable) = resizable {
+                    total.add(self.expr(resizable, locals));
+                }
                 total.plus(8)
             }
             StmtKind::Draw { args, .. } => self.exprs(args, locals).plus(8),

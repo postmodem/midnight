@@ -45,4 +45,8 @@ MIDNIGHT_TEST_WINDOW=1 COMPOSITOR_LOG=$out/suite-sway.log \
   window_shown window_shown_takes_no_resize window_keeps_time window_decoupled_run \
   window_closes window_resized \
   window_input input_client_refuses_a_desktop input_client_takes_its_commands
+echo "== the suite's tiling-WM window tests"
+MIDNIGHT_TEST_WINDOW=1 MIDNIGHT_COMPOSITOR_TILE=1 COMPOSITOR_LOG=$out/tile-sway.log \
+  bash "$here/compositor.sh" "${suite[@]}" --exact --test-threads=1 --nocapture \
+  window_fixed_floats_in_tiling_wm
 echo "window tests passed"

@@ -968,10 +968,14 @@ impl<'p> Walker<'p> {
                 title,
                 width,
                 height,
+                resizable,
             } => {
                 self.expr(title);
                 self.expr(width);
                 self.expr(height);
+                if let Some(resizable) = resizable {
+                    self.expr(resizable);
+                }
             }
             StmtKind::Draw { args, .. } => {
                 for arg in args {

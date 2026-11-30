@@ -387,7 +387,8 @@ static void surface_size(const MnWindowSizes *sizes) {
 static void key_table_make(void);
 
 const char *mn_window_show(const char *title, int64_t width, int64_t height,
-                           MnWindowSizes *sizes, const char **how) {
+                           bool resizable, MnWindowSizes *sizes,
+                           const char **how) {
     if (!display_named()) return "no display was found";
     if (!win.sdl) {
 #ifndef __APPLE__
@@ -401,9 +402,9 @@ const char *mn_window_show(const char *title, int64_t width, int64_t height,
         key_table_make();
         win.sdl = true;
     }
-    win.window = SDL_CreateWindow(title, (int)width, (int)height,
-                                  SDL_WINDOW_RESIZABLE |
-                                      SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    SDL_WindowFlags flags = SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    if (resizable) flags |= SDL_WINDOW_RESIZABLE;
+    win.window = SDL_CreateWindow(title, (int)width, (int)height, flags);
     if (!win.window) {
         snprintf(win.reason, sizeof win.reason, "SDL can't make a window: %s",
                  SDL_GetError());

@@ -774,6 +774,29 @@ pub fn runtime_text(lines: &[Value]) -> Result<String, String> {
                 line.int("threads")?
             ),
             "window_opened" => {
+                let members = line.members().ok_or("`window_opened` is an object")?;
+                let keys: Vec<&str> = members.iter().map(|(key, _)| key.as_str()).collect();
+                let mut expected_keys = vec![
+                    "kind",
+                    "width",
+                    "height",
+                    "pixel_width",
+                    "pixel_height",
+                    "shown",
+                ];
+                if line.get("present").is_some() {
+                    expected_keys.push("present");
+                }
+                expected_keys.push("driven");
+                if line.get("resizable").is_some() {
+                    expected_keys.push("resizable");
+                }
+                if keys != expected_keys {
+                    return Err(format!(
+                        "unexpected members in `window_opened`: {}",
+                        line.text()
+                    ));
+                }
                 let mut text = format!(
                     "midnight: window: {}x{} points, {}x{} pixels, {}",
                     line.int("width")?,
@@ -784,6 +807,12 @@ pub fn runtime_text(lines: &[Value]) -> Result<String, String> {
                 );
                 if let Some(present) = line.get("present") {
                     text.push_str(&format!(", {}", present.as_str().ok_or("present")?));
+                }
+                if let Some(resizable) = line.get("resizable") {
+                    if resizable.as_bool() != Some(false) {
+                        return Err("`resizable` in `window_opened` must be false".to_string());
+                    }
+                    text.push_str(", fixed");
                 }
                 if line.bool("driven")? {
                     text.push_str("\nmidnight: window: input from commands");

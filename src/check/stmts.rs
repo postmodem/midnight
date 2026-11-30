@@ -566,7 +566,7 @@ impl Checker<'_> {
         result
     }
 
-    /// `Window.open(title, width, height)`.
+    /// `Window.open(title, width, height[, resizable: Bool])`.
     fn window_open(&mut self, args: &[ast::Arg], span: Span) -> Option<StmtKind> {
         self.opens_window = true;
         if self.cx.query_eaches > 0 && !self.cx.gpu {
@@ -576,24 +576,105 @@ impl Checker<'_> {
                 "the loop holds the world's rows; call it from top-level code",
             );
         }
-        self.no_keywords("Window.open", args);
+        const FORM: &str = "write `Window.open(title, width, height, resizable: false)`";
+        if let Some(first_named) = args.iter().position(|arg| arg.name.is_some())
+            && args[first_named + 1..].iter().any(|arg| arg.name.is_none())
+        {
+            let kw = args[first_named].name.as_ref().expect("named");
+            self.err_label(
+                "named options come after the positional arguments",
+                kw.span,
+                FORM,
+            );
+            for arg in args {
+                self.probe(&arg.value);
+            }
+            return None;
+        }
+        let mut first_resizable: Option<Span> = None;
+        for arg in args {
+            if let Some(kw) = &arg.name
+                && kw.name == "resizable"
+            {
+                if let Some(prev) = first_resizable {
+                    self.error(
+                        Diagnostic::new("`resizable` was already given", kw.span)
+                            .note("first given here", prev),
+                    );
+                    for a in args {
+                        self.probe(&a.value);
+                    }
+                    return None;
+                }
+                first_resizable = Some(kw.span);
+            }
+        }
+        for arg in args {
+            if let Some(kw) = &arg.name
+                && kw.name != "resizable"
+            {
+                let opt = kw.name.as_str();
+                self.err_label(
+                    format!("`Window.open` has no option `{opt}`"),
+                    kw.span,
+                    FORM,
+                );
+                for a in args {
+                    self.probe(&a.value);
+                }
+                return None;
+            }
+        }
+        let (pos_args, resizable_arg) = match args.last() {
+            Some(last) if last.name.is_some() => (&args[..args.len() - 1], Some(last)),
+            _ => (args, None),
+        };
         let types = [Type::String, Type::Int, Type::Int];
-        let values: Vec<Option<tir::Expr>> = args
+        let values: Vec<Option<tir::Expr>> = pos_args
             .iter()
             .zip(&types)
             .map(|(arg, ty)| self.store(&arg.value, ty))
             .collect();
-        for arg in args.iter().skip(types.len()) {
+        for arg in pos_args.iter().skip(types.len()) {
             self.probe(&arg.value);
         }
-        if !self.arity("Window.open", 3, args.len(), span) {
+        if pos_args.len() != 3 {
+            if let Some(r) = resizable_arg {
+                self.probe(&r.value);
+                self.err_label(
+                    format!(
+                        "`Window.open` takes 3 arguments before `resizable:`, but {}",
+                        util::were_given(pos_args.len())
+                    ),
+                    span,
+                    FORM,
+                );
+            } else if pos_args.len() > 3 {
+                self.err_label(
+                    format!(
+                        "`Window.open` takes 3 positional arguments, but {}",
+                        util::were_given(pos_args.len())
+                    ),
+                    span,
+                    FORM,
+                );
+            } else {
+                self.arity("Window.open", 3, pos_args.len(), span);
+            }
             return None;
         }
+        let resizable = resizable_arg.map(|arg| self.store(&arg.value, &Type::Bool));
         let mut values = values.into_iter().collect::<Option<Vec<_>>>()?.into_iter();
+        let resizable = match resizable {
+            Some(Some(expr)) => Some(expr),
+            Some(None) => return None,
+            None => None,
+        };
         Some(StmtKind::WindowOpen {
             title: values.next()?,
             width: values.next()?,
             height: values.next()?,
+            resizable,
         })
     }
 

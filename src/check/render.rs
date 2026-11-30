@@ -854,12 +854,16 @@ impl Scanner<'_> {
                 title,
                 width,
                 height,
+                resizable,
             } => {
                 self.events
                     .push(Event::Forbidden(ForbiddenKind::WindowOpen, span));
                 self.expr(title);
                 self.expr(width);
                 self.expr(height);
+                if let Some(resizable) = resizable {
+                    self.expr(resizable);
+                }
             }
             StmtKind::Draw { shape, args, head } => {
                 self.events

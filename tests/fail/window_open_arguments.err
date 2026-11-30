@@ -16,8 +16,8 @@ error: `Window.open` takes 3 arguments, but 2 were given
 6 | Window.open("x", 10)
   | ^^^^^^^^^^^^^^^^^^^^
 
-error: `Window.open` takes no keyword arguments
+error: named options come after the positional arguments
  --> tests/fail/window_open_arguments.12am:7:18
   |
 7 | Window.open("x", width: 10, 10)
-  |                  ^^^^^ pass the value by position
+  |                  ^^^^^ write `Window.open(title, width, height, resizable: false)`

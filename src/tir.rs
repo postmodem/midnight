@@ -380,8 +380,9 @@ impl Capabilities {
 pub struct Window {
     /// `Window`. Its fields, in order: `width`, `height`, `pixel_width`,
     /// `pixel_height` (`Int`), `background` (`Color`), `open` (`Bool`,
-    /// which `Window.open?` reads) and `focused` (`Bool`, which
-    /// `Window.focused?` reads). The program assigns only `background`;
+    /// which `Window.open?` reads), `focused` (`Bool`, which
+    /// `Window.focused?` reads), and `resizable` (`Bool`, which
+    /// `Window.resizable?` reads). The program assigns only `background`;
     /// the runtime assigns the others when a tick begins and in
     /// [`StmtKind::WindowOpen`].
     pub resource: ResourceId,
@@ -674,12 +675,14 @@ pub enum StmtKind {
         event: EventId,
         value: Expr,
     },
-    /// `Window.open(title, width, height)`: a `String` and two `Int`s,
-    /// evaluated in that order. Never inside an `each` or a GPU system.
+    /// `Window.open(title, width, height[, resizable: Bool])`: a `String`, two
+    /// `Int`s, and an optional `Bool` (defaulting to `true`), evaluated in that
+    /// order. Never inside an `every` or a GPU system.
     WindowOpen {
         title: Expr,
         width: Expr,
         height: Expr,
+        resizable: Option<Expr>,
     },
     /// `Draw.rect(…)`, the other shapes and `Draw.text(…)`: `args` holds
     /// every argument in source order, of the types of
@@ -1595,10 +1598,14 @@ pub mod visit {
                 title,
                 width,
                 height,
+                resizable,
             } => {
                 expr_with_depth(title, depth, f);
                 expr_with_depth(width, depth, f);
                 expr_with_depth(height, depth, f);
+                if let Some(resizable) = resizable {
+                    expr_with_depth(resizable, depth, f);
+                }
             }
             StmtKind::Draw { args, .. } => {
                 for arg in args {

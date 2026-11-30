@@ -5289,6 +5289,75 @@ fn only_programs_with_a_window_read_the_window_variables() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `MIDNIGHT_WINDOW=info` prints `, fixed` and JSON `"resizable":false` only
+/// when a window is opened with `resizable: false`, and omits both for the
+/// default `resizable: true`.
+#[test]
+fn window_resizable_info_and_json() {
+    let dir = scratch("window-resizable-info");
+    let fixed_exe = build_text(
+        &dir,
+        "fixed",
+        "Window.open(\"Fixed\", 640, 400, resizable: false)\nWorld.run\n",
+    );
+    let (run, _) = drive(&dir, &fixed_exe, "fixed", "headless,info", "close\ntick\n");
+    assert_eq!(run.status, Some(0), "{}", run.stderr);
+    assert_eq!(
+        run.stderr,
+        "midnight: window: 640x400 points, 640x400 pixels, headless, fixed\n\
+         midnight: window: input from commands\n"
+    );
+    let mut cmd = Command::new(&fixed_exe);
+    cmd.env("MIDNIGHT_WINDOW", "headless,info")
+        .env("MIDNIGHT_FORMAT", "json")
+        .env("MIDNIGHT_DRIVE", dir.join("fixed.drive"));
+    no_display(&mut cmd);
+    let json_run = run_within(&mut cmd, RUN_LIMIT);
+    assert_eq!(json_run.status, Some(0), "{}", json_run.stderr);
+    assert!(
+        json_run.raw.contains(
+            "{\"kind\":\"window_opened\",\"width\":640,\"height\":400,\"pixel_width\":640,\"pixel_height\":400,\"shown\":\"headless\",\"driven\":true,\"resizable\":false}"
+        ),
+        "raw JSON:\n{}",
+        json_run.raw
+    );
+    // Undriven fixed window: `"driven":false,"resizable":false`
+    let fixed_nodrive_exe = build_text(
+        &dir,
+        "fixed_nodrive",
+        "Window.open(\"Fixed\", 320, 200, resizable: false)\n",
+    );
+    let mut cmd = Command::new(&fixed_nodrive_exe);
+    cmd.env("MIDNIGHT_WINDOW", "headless,info")
+        .env_remove("MIDNIGHT_DRIVE");
+    no_display(&mut cmd);
+    let both = run_both_forms(&mut cmd, RUN_LIMIT).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(both.status, Some(0), "{}", both.stderr);
+    assert_eq!(
+        both.stderr,
+        "midnight: window: 320x200 points, 320x200 pixels, headless, fixed\n"
+    );
+
+    // Default resizable window omits `, fixed` and `"resizable"`.
+    let res_exe = build_text(&dir, "resizable", "Window.open(\"Resizable\", 320, 200)\n");
+    let mut cmd = Command::new(&res_exe);
+    cmd.env("MIDNIGHT_WINDOW", "headless,info")
+        .env("MIDNIGHT_FORMAT", "json")
+        .env_remove("MIDNIGHT_DRIVE");
+    no_display(&mut cmd);
+    let res_json = run_within(&mut cmd, RUN_LIMIT);
+    assert_eq!(res_json.status, Some(0), "{}", res_json.stderr);
+    assert!(
+        res_json.raw.contains(
+            "{\"kind\":\"window_opened\",\"width\":320,\"height\":200,\"pixel_width\":320,\"pixel_height\":200,\"shown\":\"headless\",\"driven\":false}"
+        ),
+        "raw JSON:\n{}",
+        res_json.raw
+    );
+    assert!(!res_json.raw.contains("resizable"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Every error of `query` and `resource` stops the program with status 1
 /// and the file and line of the command; when two apply, the first in the
 /// line is reported.
@@ -7486,6 +7555,419 @@ fn window_resized() {
             &["[title=\"midnight watched\"]", "kill"],
         ],
         "400x300 points, 400x300 pixels\nclosed, open false\nWorld.run ended\n",
+    );
+}
+
+/// Parses pretty-printed JSON (such as `swaymsg -t get_tree`) into
+/// `json_lines::Value`.
+fn parse_pretty_json(input: &str) -> Result<json_lines::Value, String> {
+    struct Reader<'a> {
+        bytes: &'a [u8],
+        pos: usize,
+    }
+    impl<'a> Reader<'a> {
+        fn ws(&mut self) {
+            while self
+                .bytes
+                .get(self.pos)
+                .is_some_and(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
+            {
+                self.pos += 1;
+            }
+        }
+        fn peek(&self) -> Option<u8> {
+            self.bytes.get(self.pos).copied()
+        }
+        fn value(&mut self) -> Result<json_lines::Value, String> {
+            self.ws();
+            match self.peek() {
+                Some(b'{') => self.object(),
+                Some(b'[') => self.array(),
+                Some(b'"') => self.string().map(json_lines::Value::Str),
+                Some(b't') => {
+                    self.expect(b"true")?;
+                    Ok(json_lines::Value::Bool(true))
+                }
+                Some(b'f') => {
+                    self.expect(b"false")?;
+                    Ok(json_lines::Value::Bool(false))
+                }
+                Some(b'n') => {
+                    self.expect(b"null")?;
+                    Ok(json_lines::Value::Null)
+                }
+                Some(b'-' | b'0'..=b'9') => self.number(),
+                other => Err(format!("unexpected byte {other:?} at {}", self.pos)),
+            }
+        }
+        fn expect(&mut self, word: &[u8]) -> Result<(), String> {
+            if self.bytes.get(self.pos..self.pos + word.len()) == Some(word) {
+                self.pos += word.len();
+                Ok(())
+            } else {
+                Err(format!("expected {:?} at {}", word, self.pos))
+            }
+        }
+        fn string(&mut self) -> Result<String, String> {
+            if self.peek() != Some(b'"') {
+                return Err(format!("expected '\"' at {}", self.pos));
+            }
+            self.pos += 1;
+            let mut out = String::new();
+            while let Some(b) = self.peek() {
+                self.pos += 1;
+                if b == b'"' {
+                    return Ok(out);
+                }
+                if b == b'\\' {
+                    let esc = self.peek().ok_or("truncated escape")?;
+                    self.pos += 1;
+                    match esc {
+                        b'"' => out.push('"'),
+                        b'\\' => out.push('\\'),
+                        b'/' => out.push('/'),
+                        b'b' => out.push('\u{0008}'),
+                        b'f' => out.push('\u{000c}'),
+                        b'n' => out.push('\n'),
+                        b'r' => out.push('\r'),
+                        b't' => out.push('\t'),
+                        b'u' => {
+                            let hex = std::str::from_utf8(
+                                self.bytes
+                                    .get(self.pos..self.pos + 4)
+                                    .ok_or("truncated \\u")?,
+                            )
+                            .map_err(|_| "invalid utf8 in \\u")?;
+                            self.pos += 4;
+                            let code =
+                                u32::from_str_radix(hex, 16).map_err(|_| "bad hex in \\u")?;
+                            out.push(char::from_u32(code).unwrap_or('\u{FFFD}'));
+                        }
+                        _ => return Err(format!("bad escape \\{}", esc as char)),
+                    }
+                } else {
+                    let start = self.pos - 1;
+                    let s =
+                        std::str::from_utf8(&self.bytes[start..]).map_err(|_| "invalid utf8")?;
+                    let ch = s.chars().next().ok_or("eof")?;
+                    out.push(ch);
+                    self.pos = start + ch.len_utf8();
+                }
+            }
+            Err("unterminated string".to_string())
+        }
+        fn number(&mut self) -> Result<json_lines::Value, String> {
+            let start = self.pos;
+            while self
+                .bytes
+                .get(self.pos)
+                .is_some_and(|b| matches!(b, b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9'))
+            {
+                self.pos += 1;
+            }
+            let text =
+                std::str::from_utf8(&self.bytes[start..self.pos]).map_err(|_| "bad number")?;
+            Ok(json_lines::Value::Number(text.to_string()))
+        }
+        fn array(&mut self) -> Result<json_lines::Value, String> {
+            self.pos += 1;
+            let mut items = Vec::new();
+            self.ws();
+            if self.peek() == Some(b']') {
+                self.pos += 1;
+                return Ok(json_lines::Value::Array(items));
+            }
+            loop {
+                items.push(self.value()?);
+                self.ws();
+                match self.peek() {
+                    Some(b',') => self.pos += 1,
+                    Some(b']') => {
+                        self.pos += 1;
+                        return Ok(json_lines::Value::Array(items));
+                    }
+                    other => return Err(format!("array expected ',' or ']', got {other:?}")),
+                }
+            }
+        }
+        fn object(&mut self) -> Result<json_lines::Value, String> {
+            self.pos += 1;
+            let mut members = Vec::new();
+            self.ws();
+            if self.peek() == Some(b'}') {
+                self.pos += 1;
+                return Ok(json_lines::Value::Object(members));
+            }
+            loop {
+                self.ws();
+                let key = self.string()?;
+                self.ws();
+                if self.peek() != Some(b':') {
+                    return Err(format!("expected ':' at {}", self.pos));
+                }
+                self.pos += 1;
+                let val = self.value()?;
+                members.push((key, val));
+                self.ws();
+                match self.peek() {
+                    Some(b',') => self.pos += 1,
+                    Some(b'}') => {
+                        self.pos += 1;
+                        return Ok(json_lines::Value::Object(members));
+                    }
+                    other => return Err(format!("object expected ',' or '}}', got {other:?}")),
+                }
+            }
+        }
+    }
+    let mut reader = Reader {
+        bytes: input.as_bytes(),
+        pos: 0,
+    };
+    let val = reader.value()?;
+    reader.ws();
+    if reader.pos != reader.bytes.len() {
+        return Err(format!("trailing bytes at {}", reader.pos));
+    }
+    Ok(val)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct SwayWindowGeom {
+    floating: bool,
+    rect: (i64, i64),
+    geometry: (i64, i64),
+}
+
+/// Finds a window titled `title` in Sway's `get_tree` JSON and returns its
+/// floating state, container `rect`, and client `geometry`.
+fn sway_window_geometry(title: &str) -> Option<SwayWindowGeom> {
+    fn dims(node: &json_lines::Value, key: &str) -> Option<(i64, i64)> {
+        let obj = node.get(key)?;
+        Some((
+            obj.get("width").and_then(json_lines::Value::as_i64)?,
+            obj.get("height").and_then(json_lines::Value::as_i64)?,
+        ))
+    }
+    fn walk(node: &json_lines::Value, floating: bool, title: &str) -> Option<SwayWindowGeom> {
+        if node.get("name").and_then(json_lines::Value::as_str) == Some(title)
+            && let (Some(rect), Some(geometry)) = (dims(node, "rect"), dims(node, "geometry"))
+        {
+            return Some(SwayWindowGeom {
+                floating,
+                rect,
+                geometry,
+            });
+        }
+        if let Some(nodes) = node.get("nodes").and_then(json_lines::Value::as_array) {
+            for child in nodes {
+                if let Some(found) = walk(child, floating, title) {
+                    return Some(found);
+                }
+            }
+        }
+        if let Some(nodes) = node
+            .get("floating_nodes")
+            .and_then(json_lines::Value::as_array)
+        {
+            for child in nodes {
+                if let Some(found) = walk(child, true, title) {
+                    return Some(found);
+                }
+            }
+        }
+        None
+    }
+    let tree = parse_pretty_json(&sway(&["-t", "get_tree"])).expect("parse sway tree");
+    walk(&tree, false, title)
+}
+
+/// Window mode (tiling compositor): under `MIDNIGHT_COMPOSITOR_TILE=1` (no
+/// catch-all `floating enable` rule), a resizable 320x200 window tiles to the
+/// output size inside `nodes`, while a `resizable: false` 320x200 window
+/// auto-floats inside `floating_nodes` at 320x200 and keeps its 320x200
+/// surface geometry and `Window` sizes after `swaymsg resize set 400 300`.
+#[test]
+fn window_fixed_floats_in_tiling_wm() {
+    let Some(device) = window_device() else {
+        return;
+    };
+    assert!(
+        std::env::var_os("MIDNIGHT_COMPOSITOR_TILE").is_some(),
+        "window_fixed_floats_in_tiling_wm must run under MIDNIGHT_COMPOSITOR_TILE=1"
+    );
+    let _compositor = COMPOSITOR
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    let dir = scratch("window-tiling");
+    let wait_geom = |title: &str| {
+        let start = std::time::Instant::now();
+        while start.elapsed() < Duration::from_secs(5) {
+            if let Some(geom) = sway_window_geometry(title) {
+                return Some(geom);
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        None
+    };
+
+    let resizable_src = "\
+Window.open(\"midnight tiled\", 320, 200)
+puts \"resizable=#{Window.resizable?}\"
+system report
+  on WindowClosed do
+    puts \"closed #{Window.width}x#{Window.height} resizable=#{Window.resizable?}\"
+  end
+end
+World.run
+";
+    let fixed_src = "\
+Window.open(\"midnight fixed\", 320, 200, resizable: false)
+puts \"resizable=#{Window.resizable?}\"
+system report
+  on WindowResized do |s|
+    puts \"resized #{s.width}x#{s.height}\"
+  end
+  on WindowClosed do
+    puts \"closed #{Window.width}x#{Window.height} resizable=#{Window.resizable?}\"
+  end
+end
+World.run
+";
+    let resizable_path = dir.join("tiled.12am");
+    let fixed_path = dir.join("fixed.12am");
+    std::fs::write(&resizable_path, resizable_src).expect("write tiled");
+    std::fs::write(&fixed_path, fixed_src).expect("write fixed");
+
+    let mut failures = Vec::new();
+    for mode in MODES {
+        let res_exe = exe_path(&dir, &resizable_path, mode);
+        let fix_exe = exe_path(&dir, &fixed_path, mode);
+        if let Err(m) = build(&resizable_path, &res_exe, mode) {
+            failures.push(m);
+            continue;
+        }
+        if let Err(m) = build(&fixed_path, &fix_exe, mode) {
+            failures.push(m);
+            continue;
+        }
+
+        // 1. Default resizable window tiles into `nodes` at output size (1280x720).
+        let mut shown = Shown::start(&res_exe, &dir, None, device);
+        let opened = shown.wait_for(Duration::from_secs(30), |said| {
+            said.contains("midnight: window: ")
+        });
+        let res_geom = if opened {
+            let geom = wait_geom("midnight tiled");
+            std::thread::sleep(Duration::from_millis(200));
+            sway(&["[title=\"midnight tiled\"]", "kill"]);
+            geom
+        } else {
+            None
+        };
+        let mut run = shown.finish(Duration::from_secs(10));
+        let said = window_said(&mut run, device);
+        if !matches!(
+            res_geom,
+            Some(SwayWindowGeom {
+                floating: false,
+                rect: (1280, 720),
+                ..
+            })
+        ) {
+            failures.push(format!(
+                "{mode:?} tiled: expected (floating=false, rect=1280x720), got {res_geom:?}"
+            ));
+        }
+        if let Ok(ref line) = said
+            && line.ends_with(", fixed")
+        {
+            failures.push(format!(
+                "{mode:?} tiled: info line unexpectedly had `, fixed`: {line}"
+            ));
+        }
+        if run.status != Some(0)
+            || !run.stderr.is_empty()
+            || said.is_err()
+            || run.stdout != "resizable=true\nclosed 1280x720 resizable=true\n"
+        {
+            failures.push(format!(
+                "{mode:?} tiled: status={:?} said={said:?}\nstdout:\n{}\nstderr:\n{}",
+                run.status, run.stdout, run.stderr
+            ));
+        }
+
+        // 2. Non-resizable window auto-floats into `floating_nodes` at 320x200
+        //    and keeps its 320x200 geometry and sizes after `swaymsg resize set 400 300`.
+        let mut shown = Shown::start(&fix_exe, &dir, None, device);
+        let opened = shown.wait_for(Duration::from_secs(30), |said| {
+            said.contains("midnight: window: ")
+        });
+        let before_geom = if opened {
+            wait_geom("midnight fixed")
+        } else {
+            None
+        };
+        let after_geom = if opened {
+            let _ = Command::new("swaymsg")
+                .args(["[title=\"midnight fixed\"]", "resize", "set", "400", "300"])
+                .output()
+                .expect("run swaymsg resize");
+            std::thread::sleep(Duration::from_millis(300));
+            let geom = sway_window_geometry("midnight fixed");
+            sway(&["[title=\"midnight fixed\"]", "kill"]);
+            geom
+        } else {
+            None
+        };
+        let mut run = shown.finish(Duration::from_secs(10));
+        let said = window_said(&mut run, device);
+        if before_geom
+            != Some(SwayWindowGeom {
+                floating: true,
+                rect: (320, 200),
+                geometry: (320, 200),
+            })
+        {
+            failures.push(format!(
+                "{mode:?} fixed before resize: expected (floating=true, rect=320x200, geom=320x200), got {before_geom:?}"
+            ));
+        }
+        if !matches!(
+            after_geom,
+            Some(SwayWindowGeom {
+                floating: true,
+                geometry: (320, 200),
+                ..
+            })
+        ) {
+            failures.push(format!(
+                "{mode:?} fixed after resize: expected floating with geometry 320x200, got {after_geom:?}"
+            ));
+        }
+        if let Ok(ref line) = said
+            && !line.ends_with(", fixed")
+        {
+            failures.push(format!(
+                "{mode:?} fixed: info line missing `, fixed`: {line}"
+            ));
+        }
+        if run.status != Some(0)
+            || !run.stderr.is_empty()
+            || said.is_err()
+            || run.stdout != "resizable=false\nclosed 320x200 resizable=false\n"
+        {
+            failures.push(format!(
+                "{mode:?} fixed: status={:?} said={said:?}\nstdout:\n{}\nstderr:\n{}",
+                run.status, run.stdout, run.stderr
+            ));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    report(
+        "tiling-WM resizable vs fixed windows",
+        MODES.len() * 2,
+        failures,
     );
 }
 
@@ -9700,7 +10182,7 @@ puts()
 puts(bar())
 puts(\"#hello\")
 puts(\"#{foo()}\")
-puts(Time.tick(), World.count(), Window.open?(), Window.focused?(), Mouse.inside?(), Window.width(), Mouse.x())
+puts(Time.tick(), World.count(), Window.open?(), Window.focused?(), Window.resizable?(), Mouse.inside?(), Window.width(), Mouse.x())
 puts(r, t, len, neg, chained, n_vals, f_abs, f_ints, f_nan, s_vals, s_empty, s_case, s_f)
 puts(xs_len, xs_empty, xs_first, xs_last, xs_pop, xs_str, b_str, n_str, f_str)
 puts(img_w, img_fx, walk_n, walk_f, alive, e_str, COPY, FRAMES, NONE)
@@ -9857,7 +10339,7 @@ puts
 puts bar
 puts \"#hello\"
 puts \"#{foo}\"
-puts Time.tick, World.count, Window.open?, Window.focused?, Mouse.inside?, Window.width, Mouse.x
+puts Time.tick, World.count, Window.open?, Window.focused?, Window.resizable?, Mouse.inside?, Window.width, Mouse.x
 puts r, t, len, neg, chained, n_vals, f_abs, f_ints, f_nan, s_vals, s_empty, s_case, s_f
 puts xs_len, xs_empty, xs_first, xs_last, xs_pop, xs_str, b_str, n_str, f_str
 puts img_w, img_fx, walk_n, walk_f, alive, e_str, COPY, FRAMES, NONE

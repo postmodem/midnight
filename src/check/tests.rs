@@ -424,12 +424,22 @@ impl Dump<'_> {
                 title,
                 width,
                 height,
-            } => format!(
-                "Window.open {} {} {}",
-                self.expr(title),
-                self.expr(width),
-                self.expr(height)
-            ),
+                resizable,
+            } => match resizable {
+                Some(r) => format!(
+                    "Window.open {} {} {} resizable: {}",
+                    self.expr(title),
+                    self.expr(width),
+                    self.expr(height),
+                    self.expr(r)
+                ),
+                None => format!(
+                    "Window.open {} {} {}",
+                    self.expr(title),
+                    self.expr(width),
+                    self.expr(height)
+                ),
+            },
             StmtKind::Draw { shape, args, .. } => {
                 let (color, rest) = args.split_last().expect("a draw has a color");
                 format!(

@@ -805,6 +805,7 @@ impl<'a> Cx<'a> {
             "background",
             "open",
             "focused",
+            "resizable",
         ] {
             checks.push(format!(
                 "offsetof(struct {WINDOW_STRUCT}, {}) == offsetof(MnWindow, {field})",

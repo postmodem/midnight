@@ -187,11 +187,11 @@ pub fn load_with_overrides(
 }
 
 /// The built-in declarations written in Midnight. `Window` has fields the
-/// source cannot name: `open`, which `Window.open?` reads, and `focused`,
-/// which `Window.focused?` reads; `Mouse` has `inside`, which
-/// `Mouse.inside?` reads. `Key` lists its variants in the order of
-/// `MN_KEYS` in `midnight_rt.h`, and `MouseButton` in that of
-/// `MN_MOUSE_BUTTONS`.
+/// source cannot name: `open`, which `Window.open?` reads, `focused`, which
+/// `Window.focused?` reads, and `resizable`, which `Window.resizable?` reads;
+/// `Mouse` has `inside`, which `Mouse.inside?` reads. `Key` lists its
+/// variants in the order of `MN_KEYS` in `midnight_rt.h`, and `MouseButton`
+/// in that of `MN_MOUSE_BUTTONS`.
 const COLOR: &str = "\
 struct Color
   r: UInt8 = 0
@@ -210,6 +210,7 @@ resource Window
   background: Color = Color(0, 0, 0)
   open: Bool = false
   focused: Bool = false
+  resizable: Bool = false
 end
 
 event WindowResized

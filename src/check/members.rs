@@ -975,8 +975,9 @@ impl Checker<'_> {
         )))
     }
 
-    /// A member of the built-in `Window`: one of its fields, or `open?`.
-    /// `Window.open(…)` is a statement and is checked as one.
+    /// A member of the built-in `Window`: one of its fields, `open?`,
+    /// `focused?`, or `resizable?`. `Window.open(…)` is a statement and is
+    /// checked as one.
     fn window_member(&mut self, id: ResourceId, site: MemberSite<'_>) -> Option<Resolved> {
         let MemberSite {
             name,
@@ -1005,7 +1006,7 @@ impl Checker<'_> {
                 }
                 return None;
             }
-            "open?" | "focused?" => ast::Ident {
+            "open?" | "focused?" | "resizable?" => ast::Ident {
                 name: name.name.trim_end_matches('?').to_string(),
                 span: name.span,
             },
@@ -1013,7 +1014,7 @@ impl Checker<'_> {
             other => {
                 let candidates: Vec<String> = FIELDS
                     .iter()
-                    .chain(&["open?", "focused?", "open"])
+                    .chain(&["open?", "focused?", "resizable?", "open"])
                     .map(|f| f.to_string())
                     .collect();
                 self.unknown(

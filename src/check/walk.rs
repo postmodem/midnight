@@ -62,10 +62,14 @@ pub(super) fn stmt(s: &mut Stmt, f: Visit<'_>) {
             title,
             width,
             height,
+            resizable,
         } => {
             expr(title, f);
             expr(width, f);
             expr(height, f);
+            if let Some(resizable) = resizable {
+                expr(resizable, f);
+            }
         }
         StmtKind::Draw { args, .. } => {
             for arg in args {

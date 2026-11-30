@@ -1458,7 +1458,8 @@ fn a_program_that_names_the_window_has_one() {
             "pixel_height",
             "background",
             "open",
-            "focused"
+            "focused",
+            "resizable"
         ]
     );
     assert_eq!(program.records[window.color.0].name, "Color");

@@ -25,6 +25,7 @@ static struct {
 
     bool open;
     bool closing;
+    bool resizable;
     int64_t width;
     int64_t height;
     int64_t pixel_width;
@@ -1171,7 +1172,8 @@ static const char *window_show(MnString title, const char **how) {
     if (len > 0) memcpy(text, title->bytes, (size_t)len);
     text[len] = '\0';
     MnWindowSizes sizes;
-    const char *unable = mn_window_show(text, win.width, win.height, &sizes, how);
+    const char *unable =
+        mn_window_show(text, win.width, win.height, win.resizable, &sizes, how);
     free(text);
     if (unable) return unable;
     win.shown = true;
@@ -1237,7 +1239,8 @@ static void window_hide(void) {
     win.shown = false;
 }
 
-void mn_window_open(MnString title, int64_t width, int64_t height, MnLoc loc) {
+void mn_window_open(MnString title, int64_t width, int64_t height,
+                    bool resizable, MnLoc loc) {
     if (mn_world.in_tick) {
         mn_panic(loc, "Window.open called while a tick is in progress");
     }
@@ -1259,6 +1262,7 @@ void mn_window_open(MnString title, int64_t width, int64_t height, MnLoc loc) {
     }
     win.scale_num = 1;
     win.scale_den = 1;
+    win.resizable = resizable;
     win.width = width;
     win.height = height;
     win.pixel_width = width;
@@ -1292,6 +1296,7 @@ void mn_window_open(MnString title, int64_t width, int64_t height, MnLoc loc) {
     window->pixel_width = win.pixel_width;
     window->pixel_height = win.pixel_height;
     window->open = true;
+    window->resizable = win.resizable;
     list_clear(&drawing.list);
     window_frame();
 #ifdef MN_WINDOW_SHOW
@@ -1310,11 +1315,13 @@ void mn_window_open(MnString title, int64_t width, int64_t height, MnLoc loc) {
         mn_json_bytes(&b, how, (int64_t)driver);
         if (how[driver] == ',') mn_j_str(&b, "present", how + driver + 2);
         mn_j_bool(&b, "driven", mn_drive_is_active());
+        if (!win.resizable) mn_j_bool(&b, "resizable", false);
         mn_j_say(&b);
     } else if (win.info) {
-        mn_say_text("midnight: window: %lldx%lld points, %lldx%lld pixels, %s\n",
+        mn_say_text("midnight: window: %lldx%lld points, %lldx%lld pixels, %s%s\n",
                     (long long)win.width, (long long)win.height,
-                    (long long)win.pixel_width, (long long)win.pixel_height, how);
+                    (long long)win.pixel_width, (long long)win.pixel_height, how,
+                    win.resizable ? "" : ", fixed");
         if (mn_drive_is_active()) mn_say_text("midnight: window: input from commands\n");
     }
 }
