@@ -37,7 +37,7 @@ The first line of every JSON form, from the compiler and from a program,
 is
 
 ```json
-{"kind":"midnight","format":3,"version":"0.17.0"}
+{"kind":"midnight","format":3,"version":"0.18.0"}
 ```
 
 `format` is the version of the forms on this page, an integer; `version`
@@ -256,7 +256,7 @@ kind.
 | `gpu_cpu_block` | `MIDNIGHT_GPU=info`, a block on the CPU | `system`, `every`, `reason` |
 | `threads` | `MIDNIGHT_THREADS=info`, at start | `threads` |
 | `threads_split` | `MIDNIGHT_THREADS=info`, a loop's first split | `file`, `line`, `rows`, `pieces`, `threads` |
-| `window_opened` | `MIDNIGHT_WINDOW=info` | `width`, `height`, `pixel_width`, `pixel_height`, `shown` (`headless`, `wayland`, `x11` or `cocoa`), `present` (optional: `mailbox`, `immediate` or `fifo`; absent headless), `driven` |
+| `window_opened` | `MIDNIGHT_WINDOW=info` | `width`, `height`, `pixel_width`, `pixel_height`, `shown` (`headless`, `wayland`, `x11` or `cocoa`), `present` (optional: `mailbox`, `immediate` or `fifo`; absent headless), `driven`, `resizable` (optional: `false` when opened with `resizable: false`, omitted when `true`) |
 | `window_event` | `MIDNIGHT_WINDOW=info`, a shown window | `event`: `focused` or `pointer_inside` |
 | `stats` | `MIDNIGHT_GPU=stats` | `tick` (the tick the line counts), `uploads`, `downloads`, `rows_up`, `rows_down`, `submissions`, `waits` |
 | `answer` | each drive command carried out | below |
@@ -290,18 +290,30 @@ the tick that last ended), then members by command:
 | `resize`, `scale`, `close`, `quit`, the keyboard and mouse commands | none |
 | `render`, `render ALPHA` | `alpha` (`Float`: `1.0` when omitted, or `ALPHA`) |
 | `capture FILE` | `file`, `frame_tick`, `pixel_width`, `pixel_height`, `crc` (eight hex digits, as the text) |
-| `draws`, `draws from N` | `frame_tick`, `width`, `height`, `background` (a color, with the `a` the program gave it), `count` (the draws in the frame, all of them), `from` (the first draw listed), `draws`: an array of at most 100 shapes |
+| `draws`, `draws from N` | `frame_tick`, `width`, `height`, `background` (a color, with the `a` the program gave it), `view` (optional: present when logical `View` scaling is active or `View.filter` is not `Filter::Crisp`), `states` (optional: per-page deduplicated array of non-default `(layer, camera, filter)` states in order of first appearance among listed draws on this page), `count` (the draws in the frame, all of them), `from` (the first draw listed), `draws`: an array of at most 100 shapes |
 | `query …` | `count` (the entities that match, all of them), `from` (the first row listed), `rows`: an array of at most 100 rows |
 | `resource NAME` | `resource` (the name), `fields`: the resource as an object |
+
+When `view` is present on a `draws` answer, its members appear in order:
+`mode` (`"fit"`, `"integer"`, `"expand"`, or `"window"`), `width` and `height`
+(integers, present for `"fit"`, `"integer"`, and `"expand"`), `letterbox` (a
+color, present for `"fit"` and `"integer"`), and `filter` (`"Pixel"` or
+`"Smooth"`, omitted when `"Crisp"`; required when `mode` is `"window"`). When
+`states` is present, each entry has `layer` (an integer), optional `camera`
+(`{"x":…,"y":…,"zoom":…,"angle":…}`, 64-bit `Float` numbers or non-finite
+strings, omitted for screen space), and optional `filter` (`"Crisp"`,
+`"Pixel"`, or `"Smooth"`, omitted when equal to `View.filter`).
 
 A shape is an object with `shape` (`rect`, `circle`, `line`, `triangle`,
 `text` or `image`) and its arguments in order under the names of the
 reference's table (`x`, `y`, `width`, `height`, `radius`, `x1` … `y3`,
 `text`, `size`, `image`, `scale`), each number a `Float32`, `text` a string
-and `image` an image object, then `color`, and on `rect` and `image` an
-optional `angle` (a `Float32`, or `"NaN"`, `"Infinity"`, `"-Infinity"`) when
-`angle:` was written and omitted otherwise. A string of any length is
-written whole.
+and `image` an image object, then `color`, optional `angle` on `rect` and
+`image` (a `Float32`, or `"NaN"`, `"Infinity"`, `"-Infinity"`) when `angle:`
+was written, optional `z` (a `Float32`, or `"NaN"`, `"Infinity"`,
+`"-Infinity"`) when `z:` was written, and optional `state` (an integer index
+into this page's `states` array, omitted for the frame's default state). A
+string of any length is written whole.
 
 ```json
 {"kind":"answer","name":"draws","command":"draws","line":2,"tick":1,"frame_tick":1,"width":64,"height":48,"background":[10,20,30,255],"count":3,"from":0,"draws":[{"shape":"circle","x":10.0,"y":10.0,"radius":2.25,"color":[4,5,6,7]},{"shape":"text","x":4.0,"y":4.5,"text":"SCORE 00040\nLIVES 3","size":24.0,"color":[255,255,255,255]},{"shape":"image","x":40.0,"y":52.5,"image":{"name":"MOTH","frame":2,"flip_x":true,"flip_y":false},"scale":2.0,"color":[255,255,255,255]}]}

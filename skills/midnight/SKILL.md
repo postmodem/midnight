@@ -92,33 +92,34 @@ Sessions run windows headless. `capture` needs a device: don't set
 `MIDNIGHT_GPU=off` when you will want a frame. `midnight session start
 --debug` builds the program with the debug checks.
 
-## Rendering, images and rotation
+## Rendering, the view, images and rotation
 
 - Put all `Draw.*` calls in a `render system` or `gpu render system` (never
   in simulation `system`s or top-level code). Render systems are read-only
   over simulation state; use `Time.alpha` with `Math.lerp` / `Math.lerp_angle`
   to interpolate between saved `prev` and current fields in `World.run`.
-- Gate any system with `when: EXPR` (e.g. `gpu system sim when: Game.mode ==
-  Mode::Playing`). Guards are read-only, run on the CPU in 64-bit Midnight
-  (skipping GPU dispatches when `false`), and forbid `Draw.*`.
+- System headers take comma-separated clauses: `, when: EXPR` on any system
+  (e.g. `gpu system sim, when: Game.mode == Mode::Playing`), plus `, layer: INT`,
+  `, camera: Camera2D`, and `, filter: Filter` on render systems. Clauses run
+  on the CPU, are read-only, and forbid `Draw.*`; `when: false` skips the rest.
+- Use `Window.open(title, w, h, resizable: false)` for fixed-size windows,
+  `View.fit(w, h)` / `View.integer(w, h)` / `View.expand(w, h)` / `View.reset`
+  for logical scaling (`View.letterbox`, `View.filter` = `Filter::Crisp` /
+  `Pixel` / `Smooth`), and `Camera2D(x:, y:, zoom:, angle:)` (with
+  `world_x`/`world_y`/`view_x`/`view_y`). `Mouse` maps into `View` space.
 - Headless ticks render lazily on `draws`, `capture`, or `render [ALPHA]`
   (e.g. `render 0.5` checks mid-tick interpolation without touching state).
 - Declare pictures as top-level constants (`HERO = Image("art/hero.png")`,
   `WALK = Sheet("art/walk.png", 16, 16)`), never inside a system or draw.
-  Write inline pictures (`Image(w, h, colors, rows)`) only when small: up
-  to 16x16 texels (24 at most); use shapes or a PNG for larger art.
-- Draw with `Draw.image(x, y, image, scale, color)`: top-left corner,
-  `scale` is texel size in points, `Color(255, 255, 255)` or `Color.hex("#fff")` draws as-is.
-  Mirror with `.flip_x` / `.flip_y` (never a negative `scale`), quarter-turn
-  with `.turn_cw` / `.turn_ccw` / `.turn_180` (swaps `.width`/`.height`),
-  and animate with `WALK[(Time.tick / ticks) % WALK.frames]`.
-- Rotate `Draw.image` and `Draw.rect` with a trailing named `angle:` in
-  radians clockwise around the shape's center (`Draw.rect(x, y, w, h, color,
-  angle: a)`, `Draw.image(x, y, img, scale, color, angle: a)`).
-- To learn a PNG's size before writing a `Sheet`, put `X = Image("…")` in
-  a one-line file and run `midnight assets` on it instead of guessing.
-- Check written pictures with `midnight assets FILE --write DIR --scale 4`
-  and look at the PNGs before trusting them.
+  Write inline pictures (`Image(w, h, colors, rows)`) only when small (<= 16x16,
+  24 at most). Mirror with `.flip_x`/`.flip_y`, turn with `.turn_cw`/`.turn_ccw`/
+  `.turn_180`, and animate with `WALK[(Time.tick / ticks) % WALK.frames]`.
+- Draw with `Draw.image(x, y, image, scale, color)` (`scale` is texel size;
+  `Color(255, 255, 255)` or `Color.hex("#fff")` draws as-is). Add trailing
+  `angle:` (radians clockwise around center) on `Draw.rect`/`Draw.image`, and
+  `z:` (CPU ascending sort key within a layer) on any `Draw.*` statement.
+- Check PNG sizes with `midnight assets` on a one-line `Image("…")` file, and
+  inspect written pictures with `midnight assets FILE --write DIR --scale 4`.
 
 ## Choosing `strict` and the GPU
 

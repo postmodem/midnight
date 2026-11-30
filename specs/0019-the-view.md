@@ -1,6 +1,6 @@
 # 0019 — The view
 
-- **Status:** approved
+- **Status:** implemented
 - **Depends on:** 0017
 
 ## Goal
@@ -1700,3 +1700,81 @@ fields, preserving `format: 3`:
    - `cargo test`, `cargo test --test harness`, `cargo clippy --all-targets --
      -D warnings`, `cargo fmt --check`, `nix flake check`, `nix run .#gpu-test`,
      and `nix run .#window-test` all pass.
+
+---
+
+## Outcome
+
+Implemented in Midnight **0.18.0** (JSON `format` stays `3`).
+
+### Verification
+
+- **Fixed window size & tiling-WM auto-float:**
+  Added optional trailing `resizable: Bool` on `Window.open`, read-only
+  `Window.resizable?` (`midnight tidy` strips `Window.resizable?()`),
+  `SDL_WINDOW_RESIZABLE` flag handling in `runtime/midnight_window.c`, `, fixed`
+  / `"resizable":false` info & JSON output, `MIDNIGHT_COMPOSITOR_TILE=1` in
+  `tests/window/compositor.sh`, and `window_fixed_floats_in_tiling_wm` in
+  `tests/window/test.sh`.
+- **Logical `View`, `Mouse` view mapping, `Filter`, & `Camera2D`:**
+  Added built-in `View` (`fit`, `integer`, `expand`, `reset`, `width`, `height`,
+  `scale`, `letterbox`, `filter`), `Filter` (`Crisp`, `Pixel`, `Smooth`), and
+  `Camera2D` (with exact 64-bit `world_x`/`world_y`/`view_x`/`view_y` in
+  `runtime/midnight_trig.c`, `zoom <= 0` runtime panic, GPU rejection, and
+  unified 64-bit affine inverse `Mouse` mapping including unclamped letterbox
+  clicks and lifecycle defaults). Refused `MIDNIGHT_DRIVE` `resource View`.
+- **Uniform system header clauses & per-draw `z:` sorting:**
+  Implemented comma-separated `, when:`, `, layer:`, `, camera:`, and
+  `, filter:` system header clauses across parser, checker, purity, TIR,
+  `plan`, `loops`, and codegen; migrated existing `when:` headers; added
+  optional `z:` across all six `Draw.*` statements (with written-order
+  evaluation alongside `angle:`, rejected in `gpu render system`, allowed on
+  `Run::Cores` split loops); implemented `MnViewState` interning, stable layer
+  and LSD-radix `z:` sorting, lazy split-loop key sidecar in
+  `runtime/midnight_loops.c`, `z: NaN` omission, zero-download GPU span
+  interleaving, and updated `draws` text & JSON (`format: 3`) with round-trip
+  checks in `tests/json_lines/mod.rs` and `src/bin/midnight-eval/draws.rs`.
+- **2D GPU renderer & CPU reference renderer:**
+  Implemented 80-byte dynamic `MnUniform2D` slots, `u32_sincosf` camera
+  projection, letterbox clear + dedicated-slot opaque `Window.background` fill
+  (zero upload inflation) + hardware `setScissorRect`, `records_send` state
+  restoration on multi-chunk flushes, `Filter::Crisp` exact path, and lazy
+  premultiplied `win.shapes_smooth` (`fs_smooth`) with pixel-space analytic
+  coverage (including Sutherland-Hodgman triangle area) and premultiplied 2×2
+  `Pixel`/`Smooth` image & text filtering. Mirrored all formulas, per-page
+  state reset, `z: NaN` omission, and `±0` opaque / `±2` smoothed-edge bounds
+  in `tests/render/mod.rs`, adding `view_render_{shapes,text,images,all}` (all
+  four `(MN_TEXT, MN_IMAGES)` bind-group permutations) and
+  `window_records_flush_restores_state`.
+- **Examples, docs, skill, and full verification:**
+  Modernized `examples/catch.12am` and `examples/drift.12am` (+ `.draws`),
+  kept `examples/flock.stats` and `examples/sparks.{out,draws,stats}` unchanged,
+  bumped `Cargo.toml` / `Cargo.lock` to `0.18.0`, updated `docs/language.md`,
+  `docs/json.md`, `README.md`, `AGENTS.md`, `skills/midnight/SKILL.md` (150
+  lines), and `tests/COVERAGE.md`.
+- **Test results:**
+  490 compiler unit tests, 154 integration suite tests, 96 eval harness tests,
+  `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`,
+  `nix flake check` (all 10 checks: `package`, `clippy`, `rustfmt`, `nixfmt`,
+  `evals`, `gpu` 14/14 on `llvmpipe` including 400 `window_drawn` captures and
+  `window_records_flush_restores_state`, `tsan` 2/2 with 186 programs + pool
+  stress, `window` 9/9 + `window_fixed_floats_in_tiling_wm`),
+  `nix run .#gpu-test` (14/14 on hardware GPU including 400 `window_drawn`
+  captures and `window_records_flush_restores_state`), and
+  `nix run .#window-test` (smoke + smoke-debug + 9/9 + tiling-WM auto-float)
+  all pass cleanly.
+
+### Differences from the design
+
+- In `fs_smooth` (`runtime/midnight_render_2d.c`) and `tests/render/mod.rs`,
+  the 1D box-filter coverage intervals (`clamp(min(x + 0.5, hi) - max(x - 0.5,
+  lo), 0.0, 1.0)`) use the algebraically equivalent cancellation-free form
+  `clamp(min(0.5, hi - x) + min(0.5, x - lo), 0.0, 1.0)` to avoid 1-ULP
+  exponent-boundary cancellation below `1.0`, and opaque `Draw.image` outputs
+  (`out.a >= 0.99999`) snap to exact `n / 255.0` in 32-bit float precision
+  before hardware blending so tinted opaque sprites remain exact (`±0`) across
+  GPU blend units.
+- Added an optional compile-time `-DMN_RECORDS_CAP` guard in
+  `runtime/midnight_render_2d.c` used only by
+  `window_records_flush_restores_state` to exercise multi-chunk `records_send`
+  pass reopening deterministically.

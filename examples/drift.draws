@@ -1,5 +1,8 @@
-draws: 1 tick, 320x200, 27 draws
+draws: 1 tick, 640x400, 28 draws
   Window.background = Color(34, 88, 44, 255)
+  View.expand(320, 200)
+  View.filter = Filter::Pixel
+  View.state(layer: 0, camera: Camera2D(x: 159.46, y: 98.44, zoom: 1.15, angle: 0.0))
   Draw.image(32.0, 36.0, ROAD_CORNER, 2.0, Color(255, 255, 255, 255))
   Draw.image(256.0, 36.0, ROAD_CORNER.turn_cw, 2.0, Color(255, 255, 255, 255))
   Draw.image(256.0, 132.0, ROAD_CORNER.flip_x.flip_y, 2.0, Color(255, 255, 255, 255))
@@ -22,13 +25,19 @@ draws: 1 tick, 320x200, 27 draws
   Draw.image(32.0, 100.0, ROAD_STRAIGHT.turn_ccw, 2.0, Color(255, 255, 255, 255))
   Draw.image(156.0, 40.0, FINISH, 2.0, Color(255, 255, 255, 255))
   Draw.rect(72.0, 74.0, 176.0, 52.0, Color(28, 74, 38, 255))
-  Draw.text(124.0, 82.0, "DRIFT", 24.0, Color(236, 236, 224, 255))
-  Draw.text(88.0, 110.0, "ARROWS / WASD STEER", 12.0, Color(196, 224, 196, 255))
-  Draw.image(129.0, 41.0, CAR, 2.0, Color(235, 76, 66, 255), angle: 0.0)
-  Draw.image(111.929276, 48.998997, CAR, 2.0, Color(78, 152, 242, 255), angle: -0.004449807)
-  Draw.image(85.73568, 41.000546, CAR, 2.0, Color(242, 198, 68, 255), angle: 0.0026266938)
-draws: 87 ticks, 320x200, 211 draws, 0 to 99
+  Draw.text(124.0, 86.0, "DRIFT", 24.0, Color(236, 236, 224, 255))
+  View.state(layer: 2, camera: Camera2D(x: 159.46, y: 98.44, zoom: 1.15, angle: 0.0))
+  Draw.image(129.0, 41.0, CAR, 2.0, Color(235, 76, 66, 255), angle: 0.0, z: 48.0)
+  Draw.image(85.73568, 41.000546, CAR, 2.0, Color(242, 198, 68, 255), angle: 0.0026266938, z: 48.000546)
+  Draw.image(111.929276, 48.998997, CAR, 2.0, Color(78, 152, 242, 255), angle: -0.004449807, z: 55.998997)
+  View.state(layer: 10, camera: screen, filter: Filter::Crisp)
+  Draw.text(8.0, 8.0, "SKIDS 0", 12.0, Color(240, 244, 240, 255))
+  Draw.text(8.0, 24.0, "ARROWS / WASD STEER", 12.0, Color(196, 224, 196, 255))
+draws: 87 ticks, 640x400, 212 draws, 0 to 99
   Window.background = Color(34, 88, 44, 255)
+  View.expand(320, 200)
+  View.filter = Filter::Pixel
+  View.state(layer: 0, camera: Camera2D(x: 188.6590227050614, y: 109.4255754350819, zoom: 1.15, angle: 0.0))
   Draw.image(32.0, 36.0, ROAD_CORNER, 2.0, Color(255, 255, 255, 255))
   Draw.image(256.0, 36.0, ROAD_CORNER.turn_cw, 2.0, Color(255, 255, 255, 255))
   Draw.image(256.0, 132.0, ROAD_CORNER.flip_x.flip_y, 2.0, Color(255, 255, 255, 255))
@@ -51,8 +60,8 @@ draws: 87 ticks, 320x200, 211 draws, 0 to 99
   Draw.image(32.0, 100.0, ROAD_STRAIGHT.turn_ccw, 2.0, Color(255, 255, 255, 255))
   Draw.image(156.0, 40.0, FINISH, 2.0, Color(255, 255, 255, 255))
   Draw.rect(72.0, 74.0, 176.0, 52.0, Color(28, 74, 38, 255))
-  Draw.text(124.0, 82.0, "DRIFT", 24.0, Color(236, 236, 224, 255))
-  Draw.text(88.0, 110.0, "ARROWS / WASD STEER", 12.0, Color(196, 224, 196, 255))
+  Draw.text(124.0, 86.0, "DRIFT", 24.0, Color(236, 236, 224, 255))
+  View.state(layer: 1, camera: Camera2D(x: 188.6590227050614, y: 109.4255754350819, zoom: 1.15, angle: 0.0))
   Draw.rect(277.8646, 131.08043, 6.0, 2.0, Color(20, 20, 24, 148), angle: 1.9608107)
   Draw.rect(271.4342, 124.783585, 6.0, 2.0, Color(20, 20, 24, 148), angle: 1.9608107)
   Draw.rect(276.71442, 134.61517, 6.0, 2.0, Color(20, 20, 24, 152), angle: 2.0192564)
@@ -129,3 +138,4 @@ draws: 87 ticks, 320x200, 211 draws, 0 to 99
   Draw.rect(281.4331, 58.312542, 6.0, 2.0, Color(20, 20, 24, 48), angle: 2.0994585)
   Draw.rect(248.45972, 58.126293, 6.0, 2.0, Color(20, 20, 24, 48), angle: 0.22058891)
   Draw.rect(252.20667, 49.94336, 6.0, 2.0, Color(20, 20, 24, 48), angle: 0.22058891)
+  Draw.rect(267.734, 61.45627, 6.0, 2.0, Color(20, 20, 24, 52), angle: 0.9557906)

@@ -118,19 +118,23 @@ on every device and on the CPU, at a cost in speed. `Math.sin`, `Math.cos`,
 
 ![Moths fluttering toward a glowing lantern in Midnight](docs/moths.gif)
 
-`Window.open` shows a window, and read-only `render system`s draw each frame
-at the display's refresh rate (interpolating between fixed simulation ticks
-with `Time.alpha`, `Math.lerp` and `Math.lerp_angle`). Six statements draw:
-four shapes (`Draw.rect`, `Draw.circle`, `Draw.line`, `Draw.triangle`),
+`Window.open` shows a window (with optional `resizable: false`), `View` handles
+logical scaling (`View.fit`, `View.integer`, `View.expand`), letterboxing, and
+filtering (`Filter::Crisp`, `Filter::Pixel`, `Filter::Smooth`), and read-only
+`render system`s draw each frame at the display's refresh rate—with optional
+`when:`, `layer:`, `camera:` (`Camera2D`), and `filter:` header clauses and
+`Time.alpha` interpolation (`Math.lerp`, `Math.lerp_angle`). Six statements
+draw: four shapes (`Draw.rect`, `Draw.circle`, `Draw.line`, `Draw.triangle`),
 `Draw.text` in a built-in pixel font,
 [monogram](https://datagoblin.itch.io/monogram), whose characters all have
 one width so a score is centered with arithmetic, and `Draw.image` for PNG
 images, sprite sheets (`Image`, `Sheet`) and small inline pictures declared
 at the top level and checked when the program is built. Images support
-mirrors and quarter turns (`.turn_cw`, `.turn_ccw`, `.turn_180`), and
-`Draw.image` and `Draw.rect` accept an optional `angle:` in radians
-clockwise around the center. Shapes and images work in `gpu render system`s
-too, where nothing travels back to the CPU.
+mirrors and quarter turns (`.turn_cw`, `.turn_ccw`, `.turn_180`), `Draw.image`
+and `Draw.rect` accept an optional `angle:` in radians clockwise around the
+center, and every `Draw.*` statement accepts an optional `z:` sort key on the
+CPU. Shapes and images work in `gpu render system`s too (including `layer:`,
+`camera:`, and `filter:`), where nothing travels back to the CPU.
 
 ```ruby
 render system show
@@ -295,12 +299,12 @@ run them.
 
 ## Status
 
-Midnight is at 0.17 and young. Until 1.0 a better syntax is worth a
+Midnight is at 0.18 and young. Until 1.0 a better syntax is worth a
 breaking change, and every spec that changes the language raises the
 minor version.
 
 There is no sound or 3D yet, and no files or command-line arguments.
-[Not in 0.17](docs/language.md#not-in-017) lists everything the language
+[Not in 0.18](docs/language.md#not-in-018) lists everything the language
 leaves out.
 
 It is tested on `x86_64-linux`: GPU systems on an NVIDIA device, on an AMD

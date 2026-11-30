@@ -176,6 +176,7 @@
           "gpu_strict_trig"
           "window_frames"
           "window_drawn"
+          "window_records_flush_restores_state"
           "text_stats"
           "image_stats"
           "the_limit_of_texels"

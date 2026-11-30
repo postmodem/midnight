@@ -140,8 +140,9 @@ command that needs it.
   `getline` (with which every program reads the commands of
   `MIDNIGHT_DRIVE`). `midnight_trig.c` is C11 with libc and libm only,
   compiled only into programs whose ordinary C code calls `Math.sin`,
-  `Math.cos`, `Math.tan` or `Math.atan2`; its functions (`mn_sin`, `mn_cos`,
-  `mn_tan`, `mn_atan2`) are pure, reentrant and safe in split-loop pieces.
+  `Math.cos`, `Math.tan`, `Math.atan2` or `Camera2D` coordinate conversions;
+  its functions (`mn_sin`, `mn_cos`, `mn_tan`, `mn_atan2`,
+  `mn_camera2d_*`) are pure, reentrant and safe in split-loop pieces.
   `midnight_loops.c` and `midnight_pool.c` are compiled
   with `-DMN_THREADS -pthread` only into programs with a loop that can be
   split (a GPU system or an independent `every`), and use POSIX threads,

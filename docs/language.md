@@ -1,6 +1,6 @@
 # The Midnight language
 
-This is Midnight 0.17.
+This is Midnight 0.18.
 
 Midnight is a compiled, statically typed language for games and
 simulations, built around the entity-component-system (ECS) pattern. Its
@@ -13,9 +13,9 @@ compiler and this document disagree, one of them has a bug.
 
 - [A first program](#a-first-program) · [The model](#the-model) · [Lexical structure](#lexical-structure) · [Types](#types) · [Variables and values](#variables-and-values) · [Expressions](#expressions) · [Control flow](#control-flow) · [Functions](#functions) · [Declaring data](#declaring-data)
 - [Entities](#entities) · [Queries](#queries) · [Structural changes inside `every`](#structural-changes-inside-every) · [Systems and ticks](#systems-and-ticks) · [Events](#events) · [Built-ins](#built-ins) · [Programs and files](#programs-and-files)
-- [Driving](#driving) · [The window](#the-window) · [Drawing](#drawing) · [Keyboard and mouse](#keyboard-and-mouse)
+- [Driving](#driving) · [The window](#the-window) · [The view](#the-view) · [Drawing](#drawing) · [Keyboard and mouse](#keyboard-and-mouse)
 - [GPU systems](#gpu-systems) · [Several cores](#several-cores) · [What things cost](#what-things-cost)
-- [Errors](#errors) · [Grammar](#grammar) · [Not in 0.17](#not-in-017) · [Specs](#specs)
+- [Errors](#errors) · [Grammar](#grammar) · [Not in 0.18](#not-in-018) · [Specs](#specs)
 
 ## A first program
 
@@ -724,10 +724,10 @@ read-only and are the only place `Draw.*` statements and `Time.alpha` may be
 used (directly or through helper `def`s reachable only from render systems);
 see [Drawing](#drawing).
 
-### System guards (`when:`)
+### System header clauses (`when:`, `layer:`, `camera:`, `filter:`)
 
-Any system declaration—simulation or render, CPU or GPU—may carry a single
-optional `when: EXPR` guard clause directly after the system name:
+Any system declaration—simulation or render, CPU or GPU—may carry optional
+comma-separated clauses after the system name:
 
 ```ruby
 gpu system sim_particles, when: Game.mode == Mode::Playing && World.count(Particle) > 0
@@ -736,40 +736,48 @@ gpu system sim_particles, when: Game.mode == Mode::Playing && World.count(Partic
   end
 end
 
-render system draw_title, when: Game.mode == Mode::Title
+render system draw_title, when: Game.mode == Mode::Title, layer: 10, filter: Filter::Crisp
   Draw.text(120, 90, "PRESS SPACE", 24, Color(255, 255, 255))
+end
+
+render system draw_world, layer: 0, camera: world_cam, filter: Filter::Pixel
+  Draw.circle(0, 0, 12, Color(255, 220, 80))
 end
 ```
 
-- The guard expression must have type `Bool` and is evaluated immediately
-  before that system's turn in source order (during each simulation tick for
-  simulation systems; during each render pass for render systems). State
-  changes made by an earlier system in the same tick are immediately visible to
-  a later system's guard.
-- When the guard evaluates to `false`, the system's body is skipped completely.
-  A skipped `gpu system` or `gpu render system` launches zero GPU compute
-  passes, uploads, or downloads. When a simulation system is skipped, its `on`
-  statements are not reached and pending events keep their normal two-tick
-  lifetime.
-- Every `when:` expression runs on the CPU in 64-bit ordinary Midnight, even on
+- **Simulation systems** accept `, when: EXPR` (`Bool`) only. Writing `layer:`,
+  `camera:`, or `filter:` on a simulation system is a compile error.
+- **Render systems** (`render system`, `gpu render system`,
+  `strict gpu render system`) accept any subset of `, when: EXPR` (`Bool`),
+  `, layer: EXPR` (`Int`), `, camera: EXPR` (`Camera2D`), and `, filter: EXPR`
+  (`Filter`), in any order, at most one of each.
+- Every clause begins with a comma after the system name (and between clauses)
+  on the system header line; a clause's expression may span lines inside
+  parentheses or after a binary operator, as everywhere.
+- **Evaluation order and short-circuiting:** `when:` is always evaluated first
+  at that system's turn in source order (during each simulation tick for
+  simulation systems; during each render pass for render systems). When `when:`
+  is `false`, the remaining clauses (`layer:`, `camera:`, `filter:`) and the
+  system body are skipped completely—launching zero GPU dispatches, uploads, or
+  downloads and leaving pending events untouched. When `when:` is `true` (or
+  absent), any `layer:`, `camera:`, and `filter:` clauses evaluate left to right
+  in source order before the body runs; omitted clauses reset to their defaults
+  (`layer: 0`, screen/view space, `View.filter`) on every render system.
+- Every header clause runs on the CPU in 64-bit ordinary Midnight, even on
   `gpu system`, `strict gpu system`, `gpu render system`, and `strict gpu
   render system`—so `World.count`, `Keyboard.*`, `Mouse.*`, `Window.*`,
-  strings, lists, `e[C]`, and 64-bit `Math.*` are all allowed in a GPU system's
-  guard.
-- Every `when:` expression—and transitively every `def` it calls—is strictly
-  read-only: it cannot modify resources (including `Window.background`),
+  `View.*`, strings, lists, `e[C]`, and 64-bit `Math.*` are all allowed.
+- Every header clause—and transitively every `def` it calls—is strictly
+  read-only: it cannot modify resources (including `Window.background`,
+  `View.letterbox`, `View.filter`, or `View.fit`/`integer`/`expand`/`reset`),
   components, or `Time.dt`, perform structural ECS operations (`spawn`, `add`,
   `remove`, `despawn`), use `emit` or `on`, advance random state (`rand`,
   `srand`), write output (`puts`, `print`), call `clock`, `sleep`, `exit`,
-  `World.stop`, `World.tick`, `World.run`, or `Window.open`, or call `Draw.*`
-  (even on a render system's guard). `return` is not allowed directly inside a
-  `when:` expression (move early-return logic into a helper `def`).
-- Reading `Time.alpha` is allowed in a render system's `when:` guard (directly
-  or through a helper `def`) and forbidden in a simulation system's `when:`
-  guard.
-- A guard may span multiple lines after a binary operator (`&&`, `||`, etc.),
-  after a comma inside a call, or inside parentheses `(...)`. Only one `when:`
-  clause is allowed per system; combine conditions with `&&` or negate with `!`.
+  `World.stop`, `World.tick`, `World.run`, or `Window.open`, or call `Draw.*`.
+  `return` is not allowed directly inside a header clause expression.
+- Reading `Time.alpha` is allowed in any header clause of a render system
+  (directly or through a helper `def`, enabling smooth camera interpolation in
+  `camera:`) and forbidden in a simulation system's `when:` guard.
 
 - `World.tick` runs one simulation tick. When a window is open, shown and not
   driven, `World.tick` paces to `Time.dt` and then runs one render pass at
@@ -1050,15 +1058,16 @@ it was resized or closed, and show a frame at the end of every tick. A
 frame is the window's background color with the shapes, text and images the
 tick drew over it: see [Drawing](#drawing).
 
-The names `Window`, `Color`, `Image`, `Sheet`, `WindowResized` and
-`WindowClosed` are built in and can't be declared by a program. A program
-that names `Window`, one of the two events, `Draw`, or something of the
-[keyboard and the mouse](#keyboard-and-mouse) other than the enums `Key`
-and `MouseButton` **has a window**. `Color` alone is a struct like any
-other, and `Image` and `Sheet` alone do not give a program a window either;
-a `Draw.image` statement does, as every draw does. A name counts where it
-stands for the built-in: an enum variant spelled the same, declared in an
-`enum` or written after `::`, does not count.
+The names `Window`, `View`, `Camera2D`, `Filter`, `Color`, `Image`, `Sheet`,
+`WindowResized` and `WindowClosed` are built in and can't be declared by a
+program. A program that names `Window`, `View`, one of the two events, `Draw`,
+or something of the [keyboard and the mouse](#keyboard-and-mouse) other than
+the enums `Key` and `MouseButton` **has a window**. `Color`, `Camera2D`, and
+`Filter` alone are plain value types (as `Key` and `MouseButton` are), and
+`Image` and `Sheet` alone do not give a program a window either; a `Draw.image`
+statement does, as every draw does. A name counts where it stands for the
+built-in: an enum variant spelled the same, declared in an `enum` or written
+after `::`, does not count.
 
 **`Color`** is a struct, as if declared
 
@@ -1096,8 +1105,9 @@ written picture palettes, split loops on several cores, and GPU systems
 
 | Member                 | Type    | Meaning                                         |
 | ---------------------- | ------- | ----------------------------------------------- |
-| `Window.open(title, width, height)` | | Opens the window. `title` is a `String`; `width` and `height` are `Int`, in points. A statement: it has no value. |
+| `Window.open(title, width, height)` | | Opens the window. `title` is a `String`; `width` and `height` are `Int`, in points. Takes an optional trailing named `resizable: Bool` (defaults to `true`); `resizable: false` requests a fixed-size window. A statement: it has no value. |
 | `Window.open?`         | `Bool`  | Whether a window is open. Read-only.            |
+| `Window.resizable?`    | `Bool`  | Whether the window was opened resizable (`true` before open and after close for default; reflects the last `Window.open`'s `resizable:` option while open). Read-only. |
 | `Window.width`         | `Int`   | Width in points. Read-only.                     |
 | `Window.height`        | `Int`   | Height in points. Read-only.                    |
 | `Window.pixel_width`   | `Int`   | Width of a frame in pixels. Read-only.          |
@@ -1229,7 +1239,7 @@ program starts, by programs with a window only:
 | Word       | Meaning                                                       |
 | ---------- | ------------------------------------------------------------- |
 | `headless` | Show no window. `Window.open` gives a window of exactly the size asked for, at a scale of 1, that exists in the program only. Ticks are not held to real time. |
-| `info`     | Print one line to standard error when a window opens: its sizes, and where it is shown (`wayland`, `x11` or `cocoa`) and how frames reach it (`mailbox`, `immediate` or `fifo`), or `headless`. A driven window adds `midnight: window: input from commands`. A shown window that is not driven prints `midnight: window: focused` each time it gains the focus and `midnight: window: pointer inside` each time the pointer enters it. |
+| `info`     | Print one line to standard error when a window opens: its sizes, and where it is shown (`wayland`, `x11` or `cocoa`) and how frames reach it (`mailbox`, `immediate` or `fifo`), or `headless`, plus `, fixed` when opened with `resizable: false`. A driven window adds `midnight: window: input from commands`. A shown window that is not driven prints `midnight: window: focused` each time it gains the focus and `midnight: window: pointer inside` each time the pointer enters it. |
 
 A word that is not in the table is reported once, when the program starts.
 A headless window touches no desktop, and no device until a frame is
@@ -1322,6 +1332,102 @@ surface after `Window.open` has returned prints `midnight: window error:
 …` and ends the program with status 70, as an error from the device does;
 so does a window the desktop makes larger than 8192 pixels on a side.
 
+## The view
+
+```ruby
+Window.background = Color(16, 16, 32)
+View.letterbox = Color(4, 4, 10)
+View.integer(320, 200)
+View.filter = Filter::Pixel
+Window.open("View", 640, 400, resizable: false)
+```
+
+A program with a window draws in **view coordinates**. By default the view
+matches the window (`Window.width` by `Window.height` points, `Filter::Crisp`),
+so programs that never mention `View` behave identically to drawing in window
+points. Naming `View` lets a program choose a fixed or expanding logical
+coordinate space, configure letterboxing and default 2D filtering, and use
+`Camera2D` transforms in render systems.
+
+**`Filter`** is a built-in enum available to every program:
+
+```ruby
+enum Filter
+  Crisp
+  Pixel
+  Smooth
+end
+```
+
+- `Filter::Crisp` (the default): binary pixel-center coverage and point-sampled
+  texels/glyphs with no edge smoothing (`±0` opaque, `±1` per translucent draw).
+- `Filter::Pixel`: analytic anti-aliased edges on shapes and silhouettes, with
+  sharp-bilinear 2×2 filtering on images and bitmap text (razor-sharp texel
+  interiors at integer scale, smooth 1-pixel transitions across texel edges at
+  fractional HiDPI scales, camera zoom, or rotation).
+- `Filter::Smooth`: analytic anti-aliased edges on shapes and silhouettes,
+  bilinear 2×2 premultiplied filtering on images, and sharp-bilinear filtering
+  on bitmap text.
+
+**`View`** is a built-in resource with one instance (like `Window`; refused by
+`MIDNIGHT_DRIVE` `resource View`):
+
+| Member | Type | Meaning |
+| ------ | ---- | ------- |
+| `View.fit(width, height)` | | Letterboxed logical canvas of `width` by `height` (`Int`, 1..8192). Scales uniformly to fit the framebuffer, centered; draws clip strictly to the viewport, and `View.letterbox` fills any bars. |
+| `View.integer(width, height)` | | Whole-pixel scaled canvas of `width` by `height` (`Int`, 1..8192). Scales by the largest integer physical pixel factor `k >= 1` that fits, centered; falls back to `fit` when the framebuffer is smaller than `width` by `height` pixels. |
+| `View.expand(width, height)` | | Expanding aspect canvas with minimum size `width` by `height` (`Int`, 1..8192). Fills the entire framebuffer with zero bars; the narrower axis stays `width` or `height` and the wider axis expands proportionally. |
+| `View.reset` | | Returns to the default window mode (`View.width == Window.width`, `View.height == Window.height`, zero bars). Bare call (no `()`). |
+| `View.width` | `Float` | Active logical view width (`0.0` before `Window.open` in default mode; configured width under `fit`/`integer`/`expand`). Read-only. |
+| `View.height` | `Float` | Active logical view height. Read-only. |
+| `View.scale` | `Float` | Active physical pixels per logical view unit (`0.0` before `Window.open`). Read-only. |
+| `View.letterbox` | `Color` | Bar color outside the viewport under `fit` and `integer`. Starts as `Color(0, 0, 0)`. Its `a` is ignored. Writable in simulation/top-level code. |
+| `View.filter` | `Filter` | Frame-wide default filter. Starts as `Filter::Crisp`. Writable in simulation/top-level code. |
+
+- `View.fit`, `View.integer`, `View.expand`, and `View.reset` are statements
+  callable from top-level code (before or after `Window.open`) and simulation
+  systems. Calling them or assigning to `View.letterbox`/`View.filter` inside a
+  render system, system header clause, or GPU system is a compile error.
+- Passing `width` or `height` outside `1..8192` to `View.fit`, `View.integer`,
+  or `View.expand` is a runtime error. Changing `View` mode updates
+  `View.width`, `View.height`, `View.scale`, and `Mouse` mapping immediately
+  while the window is open, and recomputes automatically on `WindowResized` and
+  HiDPI `scale` changes.
+
+**`Camera2D`** is a built-in value struct available to every program:
+
+```ruby
+struct Camera2D
+  x: Float = 0.0
+  y: Float = 0.0
+  zoom: Float = 1.0
+  angle: Float = 0.0
+end
+```
+
+A `Camera2D` centers world point `(x, y)` in the middle of the active viewport,
+scales world units by `zoom`, and rotates the camera by `angle` radians
+clockwise (so a positive `angle` turns the viewed scene counter-clockwise). A
+camera passed to a render system's `, camera: EXPR` header clause transforms
+every draw in that system from world coordinates to the viewport; when `zoom <=
+0` or any field is non-finite, the system's draws cover zero pixels without
+panicking.
+
+`Camera2D` provides four exact 64-bit coordinate conversion methods on the CPU
+(using Midnight's exact 64-bit `Math.cos`/`Math.sin`, safe on several cores,
+forbidden in GPU blocks):
+
+| Method | Type | Meaning |
+| ------ | ---- | ------- |
+| `cam.world_x(vx, vy)` | `Float` | World `x` corresponding to view-space `(vx, vy)` (e.g. `Mouse.x, Mouse.y`). |
+| `cam.world_y(vx, vy)` | `Float` | World `y` corresponding to view-space `(vx, vy)`. |
+| `cam.view_x(wx, wy)` | `Float` | View-space `x` corresponding to world `(wx, wy)`. |
+| `cam.view_y(wx, wy)` | `Float` | View-space `y` corresponding to world `(wx, wy)`. |
+
+Calling any of these four methods with `cam.zoom <= 0` is a runtime error; any
+non-finite field or argument returns `NaN`. `Camera2D` is a 64-bit struct and
+cannot be stored in a component queried by a GPU system.
+
 ## Drawing
 
 ```ruby
@@ -1362,15 +1468,16 @@ World.run
 ```
 
 A program draws with statements inside `render system` (and `gpu render system`
-/ `strict gpu render system`). Render systems may carry a `when:` guard (see
-[System guards (`when:`)](#system-guards-when)); a render system's guard may
-read `Time.alpha` (which prevents decoupled `World.run` from skipping 0-tick
-frames) but may not call `Draw.*`. `Draw.rect`, `Draw.circle`, `Draw.line`,
-`Draw.triangle`, `Draw.text` and `Draw.image` each add one shape, text or image
-to the current render pass's frame, and what is drawn later covers what was
-drawn earlier: render systems in their source order, statements in theirs.
-Nothing is drawn that the source does not draw, and there is no drawing state:
-a draw's position, size and color are its arguments.
+/ `strict gpu render system`). Render systems may carry comma-separated header
+clauses `when:`, `layer:`, `camera:`, and `filter:` (see
+[System header clauses (`when:`, `layer:`, `camera:`, `filter:`)](#system-header-clauses-when-layer-camera-filter));
+any render system header clause may read `Time.alpha` (which prevents decoupled
+`World.run` from skipping 0-tick frames) but may not call `Draw.*`. `Draw.rect`,
+`Draw.circle`, `Draw.line`, `Draw.triangle`, `Draw.text` and `Draw.image` each
+add one shape, text or image to the current render pass's frame. Nothing is
+drawn that the source does not draw, and each render system starts with its own
+explicit or default `(layer, camera, filter)` state rather than inheriting
+state from an earlier system.
 
 `Draw` is a built-in name and can't be declared by a program. A program
 that names it has a window (see [The window](#the-window)). `Draw` is not
@@ -1378,34 +1485,37 @@ a value and has no fields. Its members are six statements:
 
 | Statement | Draws |
 | --------- | ----- |
-| `Draw.rect(x, y, width, height, color)` | The rectangle whose top left corner is at `x`, `y`, `width` points wide and `height` points high; takes an optional trailing `angle: a`. |
-| `Draw.circle(x, y, radius, color)` | The disc around `x`, `y`. |
-| `Draw.line(x1, y1, x2, y2, width, color)` | The line from `x1`, `y1` to `x2`, `y2`, `width` points thick, with round ends. |
-| `Draw.triangle(x1, y1, x2, y2, x3, y3, color)` | The triangle with those corners, in either direction. |
-| `Draw.text(x, y, text, size, color)` | The text whose first character's cell has its top left corner at `x`, `y`, in lines `size` points high (see [Text](#text)). |
-| `Draw.image(x, y, image, scale, color)` | The image whose top left corner is at `x`, `y`, each texel `scale` points square, multiplied by `color`; takes an optional trailing `angle: a` (see [Images](#images)). |
+| `Draw.rect(x, y, width, height, color)` | The rectangle whose top left corner is at `x`, `y`, `width` wide and `height` high; takes optional trailing `angle: a` and/or `z: key`. |
+| `Draw.circle(x, y, radius, color)` | The disc around `x`, `y`; takes optional trailing `z: key`. |
+| `Draw.line(x1, y1, x2, y2, width, color)` | The line from `x1`, `y1` to `x2`, `y2`, `width` thick, with round ends; takes optional trailing `z: key`. |
+| `Draw.triangle(x1, y1, x2, y2, x3, y3, color)` | The triangle with those corners, in either direction; takes optional trailing `z: key`. |
+| `Draw.text(x, y, text, size, color)` | The text whose first character's cell has its top left corner at `x`, `y`, in lines `size` high; takes optional trailing `z: key` (see [Text](#text)). |
+| `Draw.image(x, y, image, scale, color)` | The image whose top left corner is at `x`, `y`, each texel `scale` square, multiplied by `color`; takes optional trailing `angle: a` and/or `z: key` (see [Images](#images)). |
 
 - Every positional argument of a shape but the last is a `Float`; `Draw.text`
   takes a `String` third, and `Draw.image` takes an `Image` third. `color` is
-  a `Color`. On `Draw.rect` and `Draw.image`, an optional trailing named
-  argument `angle:` takes a `Float`. An `Int` converts to `Float` as
-  everywhere.
-- Positions and sizes are in **points**, from the window's top left
-  corner, `x` to the right and `y` down: the space of `Mouse.x`,
-  `Mouse.y`, `Window.width` and `Window.height`. A shape or image may lie
-  partly or wholly outside the window; the part outside is not drawn.
+  a `Color`. All six statements accept an optional trailing named `z:` (`Float`,
+  stored as 32-bit `Float` for sorting within the draw's layer; CPU render
+  systems only), and `Draw.rect` and `Draw.image` also accept `angle:` (`Float`,
+  in either order with `z:`). An `Int` converts to `Float` as everywhere.
+- Positions and sizes are in **view coordinates** (or world coordinates inside
+  a render system with `, camera:`), `x` to the right and `y` down: the space
+  of `Mouse.x`, `Mouse.y`, `View.width` and `View.height`. A shape or image
+  lying partly or wholly outside the viewport is clipped strictly to the
+  viewport rectangle.
 - Each is a statement: it has no value. It is written with its
-  parentheses and every positional argument by position; only `angle:` on
-  `Draw.rect` and `Draw.image` is given by name, after the five positional
-  arguments.
+  parentheses and every positional argument by position; only `angle:` (on
+  `Draw.rect` and `Draw.image`) and `z:` (on all six) are given by name after
+  the positional arguments, evaluated strictly in written order.
 - A `width`, a `height`, a `radius`, a `size` or a `scale` that is not
   greater than zero draws nothing, and so do the empty image, a draw
-  with a NaN among its numbers, and a `Draw.rect` or `Draw.image` whose
-  `angle` is `NaN`, `Infinity` or `-Infinity`. None is an error while the
-  program runs; a `scale` written as a number literal below zero is a compile
-  error that says to mirror with `flip_x` or `flip_y`.
-- The numbers of a draw, `angle` included, are kept as 32-bit `Float`s, each
-  rounded to the nearest when the statement runs.
+  with a NaN among its numbers, a `Draw.rect` or `Draw.image` whose
+  `angle` is `NaN`, `Infinity` or `-Infinity`, and a draw whose `z:` is `NaN`.
+  None is an error while the program runs; a `scale` written as a number
+  literal below zero is a compile error that says to mirror with `flip_x` or
+  `flip_y`.
+- The numbers of a draw, `angle` and `z` included, are kept as 32-bit `Float`s,
+  each rounded to the nearest when the statement runs.
 
 **Rotation.** `Draw.rect` and `Draw.image` take an optional trailing named
 argument `angle:`:
@@ -1479,16 +1589,38 @@ in source order, and snapshots the list with the window's size and background
 as the new frame. `Window.open` begins with an empty frame of the background
 color. Nothing of a previous frame is carried into the next.
 
-**Order.** A draw covers what was drawn before it. The order is the order
-the statements run in: render systems in source order, the statements of a
-render system in theirs, and the entities of an `every` in visiting order. A
-draw is added when its arguments have been evaluated: in
-`Draw.rect(f, 0, 8, 8, c)`, what `f` draws comes before the rectangle.
+**Order, layers, and `z:` sorting.** A frame renders in ascending **painter's
+order**:
+
+1. **Coarse `layer:`** (an `Int`, default `0`): every render system's draws
+   belong to its `layer:` (`layer: -10` draws behind `layer: 0`, which draws
+   behind `layer: 10`). Systems targeting the same `layer:` keep their source
+   order.
+2. **Per-draw `z:`** (an optional `Float`, rounded to 32-bit `Float`, default
+   `0.0` when omitted in a layer where any draw specifies `z:`): within a layer,
+   draws sort stably in ascending `z:` order (`-Infinity < negative < -0.0 ==
+   +0.0 < positive < +Infinity < NaN`). Ties preserve emission order (render
+   systems in source order, statements in theirs, `every` entities in visiting
+   order). `-0.0` sorts equal to `+0.0` while keeping `-0.0` in `draws` text
+   and JSON. Draws with `z: NaN` sort last, still appear in `draws`, and cover
+   zero pixels.
+3. **GPU spans:** `gpu render system` supports `layer:`, `camera:`, and
+   `filter:` with zero CPU–GPU downloads; `z:` on a draw inside a `gpu render
+   system` is a compile error. When a GPU span shares a `layer:` with
+   `z:`-sorted CPU draws, the GPU span stays whole on the device and interleaves
+   at `z = 0.0` by its emission order relative to CPU draws.
+4. **Split loops:** CPU `every` loops drawing with `z:` remain independent and
+   run on several cores (`cores` in `midnight loops`), producing bit-identical
+   order to one thread.
+
+A draw is added when its arguments have been evaluated (strictly left to right
+in written order, including `angle:` and `z:`): in `Draw.rect(f, 0, 8, 8, c)`,
+what `f` draws comes before the rectangle.
 
 The visiting order of a query is deterministic and not specified (see
 [Queries](#queries)), and it changes when an entity is despawned: two
-shapes of one `every` that overlap can change which is on top. What must be
-on top is drawn by a later statement:
+shapes of one `every` that overlap can change which is on top unless ordered by
+separate statements, `layer:`, or `z:`:
 
 ```ruby
 render system show
@@ -1496,7 +1628,7 @@ render system show
     Draw.rect(pos.x, pos.y, 16, 16, Color(60, 60, 60))
   end
   every Position, with: Player do |pos|
-    Draw.circle(pos.x + 8, pos.y + 8, 6, Color(255, 255, 255))
+    Draw.circle(pos.x + 8, pos.y + 8, 6, Color(255, 255, 255), z: pos.y)
   end
 end
 ```
@@ -1536,18 +1668,32 @@ error: `Draw.circle` takes its color last
 
 ### Which pixels a shape covers
 
-A frame has `Window.pixel_width` by `Window.pixel_height` pixels. The pixel
-in column `i` and row `j`, counted from 0 at the top left, has its
-**center** at the point
+A frame has `Window.pixel_width` by `Window.pixel_height` pixels. When logical
+`View` scaling is active, draws are mapped into the centered viewport rectangle
+`(vp_x, vp_y, vp_w, vp_h)` and clipped strictly to it; `View.letterbox` fills
+pixels outside the viewport under `View.fit` and `View.integer`. Inside a
+render system with `, camera:`, world coordinates map through the camera's
+`(x, y, zoom, angle)` into the viewport.
 
-```
-((i + 0.5) * (width / pixel_width), (j + 0.5) * (height / pixel_height))
-```
-
-with `width` and `height` the window's size in points, each division and
-each product one 32-bit operation: at a scale of 1 that is
-`(i + 0.5, j + 0.5)`. **A shape covers the pixels whose centers are inside
-it.** A pixel is covered or it is not; no edge is smoothed.
+- **Under `Filter::Crisp` (the default):** Each pixel center `(i + 0.5, j + 0.5)`
+  maps back to view or world coordinates in 32-bit operations (for default
+  unscaled window mode, `((i + 0.5) * (width / pixel_width), (j + 0.5) *
+  (height / pixel_height))`). **A shape covers the pixels whose centers are
+  inside it.** A pixel is covered or it is not; no edge is smoothed.
+- **Under `Filter::Pixel` and `Filter::Smooth`:** Shapes compute pixel-space
+  analytic coverage in `[0, 1]` directly from the physical pixel center (box
+  area for upright and rotated rectangles, radial coverage for circles and
+  capsule lines, exact Sutherland-Hodgman polygon area for triangles), and
+  composite via premultiplied alpha-over. Images sample a 2×2 premultiplied
+  neighborhood clamped strictly to the image or sheet cell (preventing sprite
+  sheet bleed and dark transparent halos) with sharp-bilinear weights under
+  `Filter::Pixel` and bilinear weights under `Filter::Smooth`, multiplied by
+  1-pixel outer silhouette coverage. `Draw.text` uses sharp-bilinear 2×2
+  filtering under both `Filter::Pixel` and `Filter::Smooth`. Two separate
+  shapes sharing a fractional or diagonal edge composite via alpha-over
+  (`0.5` over `0.5` = `0.75`), allowing up to 25% background bleed along the
+  shared seam; aligned upright rectangles have zero seam, and `Filter::Crisp`
+  has zero seams on all touching triangles and rectangles.
 
 - **Rectangle.** A center `(px, py)` is inside when `x <= px < x + width`
   and `y <= py < y + height`. When `angle:` is given, `(px, py)` is first
@@ -2275,16 +2421,19 @@ labels for a few entities, or from a loop over a component the CPU keeps.
   pixel-difference allowance beyond this rule: `sincos_f32(angle)` is
   bit-exact on every device and every step of the inverse rotation is
   rounded on its own.
-- **A color with an `a` of 255** (for an image, a covering texel whose
-  multiplied color `m` has an `a` of 255) gives exactly its bytes on every
-  device.
-- **A color with an `a` from 1 to 254** (for an image, a covering texel
-  whose `m` has an `a` from 1 to 254) may be rounded differently by a
-  device: each of a pixel's three bytes may differ from the rule above by
-  one for each such draw over the pixel since the last draw with an `a` of
-  255 covered it. A text and an image are each one draw for this: no two
-  pixels of a text's font, and no two texels of an image, cover one pixel
-  of the frame.
+- **A color with an `a` of 255** (for an image under `Filter::Crisp`, a
+  covering texel whose multiplied color `m` has an `a` of 255; under
+  `Filter::Pixel` / `Filter::Smooth`, a fully opaque interior pixel with
+  `cov == 1.0`, `a == 255`, and unblended image weights) gives **exact (`±0`)**
+  bytes on every device and resets that pixel's tolerance to `0`.
+- **A translucent draw under `Filter::Crisp`** (`a` from 1 to 254, or covering
+  texel with `m.a` from 1 to 254) may differ by at most **`±1` per draw** on
+  each of R, G, B since the last opaque draw over that pixel.
+- **A smoothed edge or filtered pixel under `Filter::Pixel` or `Filter::Smooth`**
+  (partial analytic coverage `0 < cov < 1`, translucent draw, or filtered 2×2
+  image/text sample) may differ from the reference formula by at most **`±2`
+  per draw** on each of R, G, B. Uncovered exterior pixels (`cov == 0.0`)
+  change nothing (`±0`).
 - **A program cannot read a frame.** What is drawn never reaches what a
   program computes, so a difference between two devices' pictures is never
   a difference in a program's output.
@@ -2326,7 +2475,18 @@ midnight: drive:   Draw.circle(197.0, 96.0, 4.0, Color(255, 200, 0, 255))
   midnight: drive: draws from 2000: 3 ticks, 320x200, 960 draws, none from 2000
   ```
 - The background is printed with the `a` the program gave it, which
-  changes nothing in the picture.
+  changes nothing in the picture. When logical `View` scaling is active,
+  `  View.fit(W, H)`, `  View.integer(W, H)`, or `  View.expand(W, H)` follows
+  the background on every page (with `  View.letterbox = Color(...)` under
+  `fit` and `integer`). When `View.filter` is not `Filter::Crisp`,
+  `  View.filter = Filter::Pixel` or `Filter::Smooth` follows on every page.
+- Draws are printed in final painter's order (ascending `layer:`, then stably
+  sorted ascending `z:` within `z:`-active layers) with coordinates in their
+  authored space. Each page starts from the frame's default state
+  `(layer: 0, screen, View.filter)` and prints a `  View.state(layer: L[, camera: …][, filter: …])`
+  line whenever a listed draw's state differs from the current page state
+  (with `camera: screen` when returning from a camera to view space, and
+  omitting zero-draw spans).
 - A draw is printed as the statement that made it, with the numbers it
   keeps: each with the fewest digits that read back as the same 32-bit
   value, read either as a 32-bit or as a 64-bit number rounded to 32
@@ -2344,7 +2504,9 @@ midnight: drive:   Draw.circle(197.0, 96.0, 4.0, Color(255, 200, 0, 255))
   written (even `0.0`, `-0.0`, `NaN`, `Infinity` or `-Infinity`):
   `Draw.rect(120.0, 80.0, 8.0, 3.0, Color(24, 24, 30, 140), angle: 0.5)` and
   `Draw.image(40.0, 52.5, CAR.flip_x.turn_cw, 2.0, Color(255, 255, 255, 255), angle: -0.25)`.
-  Draws written without `angle:` print unchanged.
+  Any draw written with `z:` appends `, z: ` and its 32-bit `Float` text form
+  after `Color(...)` (and after `, angle: …` when both were written). Draws
+  written without `angle:` or `z:` print unchanged.
   A draw that covers nothing is printed like any other. `draws`
   prints the 32-bit number; `puts` of a `Float32` field holding the same
   value prints it as the 64-bit `Float` it is read as.
@@ -2475,13 +2637,19 @@ A query is written with its parentheses; `Mouse.inside?` and
 values, and assigning to a field of `Mouse` or to `Window.focused?` is a
 compile error.
 
-- The position is in the units of `Window.width` and `Window.height`, with
-  a fraction where the desktop gives one: on a display with a scale of 1.5
-  a point is a pixel and a half, and the pointer can be between two
-  points.
+- The position (`Mouse.x`, `Mouse.y`, and `MousePressed`/`MouseReleased` `x`/`y`)
+  is in **view coordinates** (`View.width` by `View.height`), mapped by the
+  exact 64-bit inverse of the active viewport rectangle (when no `View` scaling
+  is active, that is window points `Window.width` by `Window.height`). Under
+  `View.fit` and `View.integer`, clicks inside letterbox bars still emit
+  `MousePressed`/`MouseReleased` with unclamped view coordinates (negative or
+  beyond `View.width`/`View.height`).
 - `Mouse.inside?` is true when the last thing the pointer did was move,
-  not leave, and its position is within the window's size as it is when
-  the tick begins: `0 <= x < width` and `0 <= y < height`.
+  not leave, and its view position lies inside the active viewport:
+  `0 <= x < View.width` and `0 <= y < View.height` (`false` in letterbox bars).
+- Before `Window.open` and before the first pointer motion after `Window.open`,
+  `Mouse.x` and `Mouse.y` are `0.0` (`inside?` is `false`); after `WindowClosed`
+  they keep their last values.
 - When the pointer leaves the window, the position keeps the last value
   the desktop gave, at the window's edge. While a button is held the
   desktop goes on reporting the pointer outside the window, so the
@@ -4200,7 +4368,8 @@ field        = IDENT ":" type [ "=" expr ]
 def          = "def" (IDENT | OPERATOR) [ "(" param { "," param } ")" ]
                [ "->" type ] NL block "end"
 param        = IDENT ":" type
-system       = [ "strict" ] [ "gpu" ] [ "render" ] "system" IDENT [ "when" ":" expr ] NL block "end"
+system       = [ "strict" ] [ "gpu" ] [ "render" ] "system" IDENT { "," sys_clause } NL block "end"
+sys_clause   = ("when" | "layer" | "camera" | "filter") ":" expr
 type         = TYPE | "[" type "]"
 
 block        = { statement NL }
@@ -4261,12 +4430,12 @@ not yet in scope creates the variable.
 A `do_block` after a call is accepted only for the loop forms listed in this
 document. A draw, `Draw.rect(…)` and the other five, is a `simple`
 statement written in the form of a call, with its parentheses and every
-positional argument by position, plus an optional trailing named `angle:`
-argument on `Draw.rect` and `Draw.image`; it is not an expression. The `NL` after `do |…|`, and the one after the last statement of a
+positional argument by position, plus optional trailing named `angle:` (on
+`Draw.rect` and `Draw.image`) and `z:` (on all six); it is not an expression. The `NL` after `do |…|`, and the one after the last statement of a
 block, may be left out when the block goes on along the same line:
 `xs.length.times do |i| xs[i] *= 2 end`.
 
-## Not in 0.17
+## Not in 0.18
 
 These are deliberately absent from this version: optional values and `nil`,
 maps and sets, ranges and slices, string indexing, user-defined generics,
@@ -4283,12 +4452,12 @@ more than one window at a time; closing, resizing, moving or renaming the
 window from the program, full screen and an icon; refusing a close the
 user asked for; user VSync or frame-rate cap knobs; explicit `World.render`
 for manual loops; automatic `prev` tracking or mutable render-only state;
-and `Draw.clear`.
+split-screen or sub-window viewports; and `Draw.clear`.
 
 Drawing leaves these out: loading or making pictures while a program runs;
 stretching an image to a separate width and height, custom rotation pivots
 (`pivot:`, `origin:`), drawing a sub-rectangle chosen at the draw, tiling an
-image over an area, nine-slice scaling, and smoothing or filtering of texels;
+image over an area, nine-slice scaling, and mipmaps or MSAA;
 image color effects other than multiplication (silhouettes, flashes, palette
 swaps at the draw); sheets with margins, spacing or unequal cells, packed
 atlases, paint-program files (Aseprite, Photoshop) and image formats other
@@ -4301,14 +4470,13 @@ a call that measures text, alignment, wrapping, rotated `Draw.text`, outlines
 and shadows of text; characters outside the font drawn as themselves,
 combining marks, right-to-left text and shaping; outlines, rounded
 rectangles, ellipses, arcs, polygons of more than three corners, curves
-and paths; any order but the program's, such as layers, sorting by a key
-or a depth buffer; a camera, a view transform and a logical size that
-differs from the window's; smoothed edges; blending other than laying a color
-over what is under it; drawing into anything but the window's frame, and
-keeping a frame's pixels for the next one; reading a frame's pixels in a
-program, and commands that look at pixels; named options on draws other than
-`angle:` on `Draw.rect` and `Draw.image`; three dimensions; code written in
-Midnight that runs for each pixel; and lines for draws in `midnight plan`.
+and paths; a depth buffer or per-draw `z:` inside a `gpu render system`;
+blending other than laying a color over what is under it; drawing into
+anything but the window's frame, and keeping a frame's pixels for the next
+one; reading a frame's pixels in a program, and commands that look at pixels;
+named options on draws other than `angle:` (on `Draw.rect` and `Draw.image`)
+and `z:`; three dimensions; code written in Midnight that runs for each pixel;
+and lines for draws in `midnight plan`.
 
 Driving leaves these out: interrupting a `tick N` that is running;
 servicing a shown window while a session waits for a command; frames
