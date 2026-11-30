@@ -20,8 +20,8 @@ The expected output of the `cores_*` programs is what each prints on one
 thread, read against its source; every run on several threads must give
 the same.
 
-Counts: 358 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
-419 in `tests/fail`, 103 in `tests/panic`, 17 in `tests/plan`, 45 in
+Counts: 362 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
+433 in `tests/fail`, 106 in `tests/panic`, 18 in `tests/plan`, 46 in
 `tests/loops`, 17 in `tests/json`, 11 in `tests/session`, 3 in
 `tests/assets`, and 176 PNGs in `tests/png`.
 
@@ -328,6 +328,7 @@ Counts: 358 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
 | `Time.elapsed`: goes up by `Time.dt` at the end of each tick, read-only | `time_fields`, `time_default_dt`, `fail/readonly_time_elapsed` |
 | `render system`, `gpu render system`, `strict gpu render system`: run after simulation, read-only over simulation state, require `Window.open`, modifier ordering | `render_alpha`, `render_alpha_gpu`, `examples/drift`, `examples/flock`, `fail/render_header_*`, `fail/strict_render_system_not_gpu`, `fail/render_without_window`, `fail/render_readonly_writes`, `fail/render_readonly_effects`, `fail/render_gpu_forbidden`, `fail/render_uncalled_mixed` |
 | `Time.alpha`: interpolation fraction in `[0, 1]` inside render systems and render-only helpers, read-only, rejected outside render and in constants | `render_alpha`, `render_alpha_gpu`, `examples/drift`, `examples/flock`, `fail/render_only_in_sim`, `fail/render_alpha_assign`, `fail/render_alpha_const` |
+| System `when:` guards on all six system forms: immediate source-order CPU evaluation, skipped GPU dispatches (`MIDNIGHT_GPU=stats`), `Time.alpha` in render guards, `plan`/`loops`, runtime errors, and read-only purity / header diagnostics | `when_modes`, `when_gpu` (`.stats`), `when_render` (`.draws`), `when_gpu_render_stats` (`.stats`), `examples/sparks` (`.draws`, `.stats`), `plan/when_guard`, `loops/when_guard`, `panic/when_sim_panic`, `panic/when_div_zero`, `panic/when_render_panic`, `fail/when_*` |
 | Decoupled `World.run`: fixed-timestep simulation accumulator decoupled from variable display refresh rate and hidden-workspace pacing | `window_keeps_time`, `window_decoupled_run` |
 
 ## Driving

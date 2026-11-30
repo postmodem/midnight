@@ -94,6 +94,9 @@ Sessions run windows headless. `capture` needs a device: don't set
   in simulation `system`s or top-level code). Render systems are read-only
   over simulation state; use `Time.alpha` with `Math.lerp` / `Math.lerp_angle`
   to interpolate between saved `prev` and current fields in `World.run`.
+- Gate any system with `when: EXPR` (e.g. `gpu system sim when: Game.mode ==
+  Mode::Playing`). Guards are read-only, run on the CPU in 64-bit Midnight
+  (skipping GPU dispatches when `false`), and forbid `Draw.*`.
 - Headless ticks render lazily on `draws`, `capture`, or `render [ALPHA]`
   (e.g. `render 0.5` checks mid-tick interpolation without touching state).
 - Declare pictures as top-level constants (`HERO = Image("art/hero.png")`,

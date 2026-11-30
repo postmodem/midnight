@@ -37,7 +37,7 @@ The first line of every JSON form, from the compiler and from a program,
 is
 
 ```json
-{"kind":"midnight","format":3,"version":"0.15.0"}
+{"kind":"midnight","format":3,"version":"0.16.0"}
 ```
 
 `format` is the version of the forms on this page, an integer; `version`

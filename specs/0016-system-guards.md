@@ -1,6 +1,6 @@
 # 0016 — System `when:` guards
 
-- **Status:** approved
+- **Status:** implemented
 - **Depends on:** 0015
 
 ## Goal
@@ -743,3 +743,51 @@ Required traversal updates across `src/tir.rs` and `src/check/`:
 9. `docs/language.md` (updated to Midnight 0.16), `Cargo.toml` (`0.16.0`),
    `skills/midnight/SKILL.md` (<= 150 lines), and `tests/COVERAGE.md` are
    updated and consistent with the compiler.
+
+---
+
+## Outcome
+
+Implemented in Midnight **0.16.0** (JSON `format` stays `3`).
+
+### Verification
+
+- **Parser, AST, and header diagnostics:**
+  Added `guard: Option<Expr>` to `ast::SystemDecl` and parsed `when: EXPR`
+  across all six system declaration forms (`system`, `gpu system`, `strict gpu
+  system`, `render system`, `gpu render system`, `strict gpu render system`),
+  with multi-line continuation and dedicated diagnostics for missing `:`, empty
+  `when:`, `if`/`unless` headers, duplicate `when:`, accidental `=`, and stray
+  `do` blocks.
+- **TIR, type checking, read-only purity, and `Time.alpha`:**
+  Added `guard: Option<Body>` to `tir::System`, `BodyKind::Guard`, `return`
+  rejection inside `when:`, `deferred_calls` fixups over guards,
+  `tir::visit::program` and `Capabilities::of` updates (`ordinary_trig` on all
+  system guards including GPU systems, `render_uses_alpha` on render system
+  guards), full transitive read-only purity + `Draw.*` rejection (including
+  suppressing `first_draw` in `BodyKind::Guard` and checking `Draw.*`
+  separately from `Time.alpha` in mixed helpers), and `effects.rs` query
+  numbering and CPU loop classification for guards. Covered by unit tests and
+  14 new `tests/fail/when_*` programs.
+- **Code generation, tools, and example:**
+  Added `names::guard` (`SG_*`) and emitted guarded `S_*` functions in
+  `src/emit.rs` (keeping `mn_gpu_submit()` outside `if (SG_name())` for guarded
+  GPU systems and leaving unguarded systems unchanged), integrated guards into
+  `src/plan.rs`, `src/loops.rs`, and `src/bin/midnight-eval/grade.rs`, and
+  added `examples/sparks.12am` alongside `tests/run/when_*`,
+  `tests/panic/when_*`, `tests/plan/when_guard.12am`, and
+  `tests/loops/when_guard.12am`.
+- **Full suite:** 474 compiler unit tests, 5 `midnight-eval` unit tests, 96
+  eval harness tests, 140 integration suite tests, `gpu_programs` (246 builds
+  of 123 programs), `window_drawn` (216 runs of 27 programs, 328 captures),
+  `window_frames` (8 runs of 4 programs, 530 captures),
+  `gpu_stats_match_expected` (42 runs of 21 programs), `tsan_programs` (177
+  programs) and `tsan_pool_stress`, `window_shown`, `window_keeps_time`,
+  `window_decoupled_run`, `skill_is_short_and_works`
+  (`skills/midnight/SKILL.md` at 150 lines), `cargo clippy --all-targets -- -D warnings`,
+  `cargo fmt --check`, `nix flake check`, `nix run .#gpu-test`, and
+  `nix run .#window-test` all pass cleanly.
+
+### Differences from the design
+
+None.

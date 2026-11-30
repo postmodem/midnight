@@ -185,11 +185,13 @@ nix run . -- assets examples/moths.12am
 # The GPU: gravity among bodies
 nix run . -- run examples/nbody.12am
 
-# Windows: 100,000 points moved and drawn on the GPU, a window whose
-# color follows the pointer, moths drawn toward a lamp following the
-# mouse, cars drifting around a course with turned tiles and angled skid
-# marks, and a game: catch falling stars with the arrow keys (Escape ends each)
+# Windows: 100,000 points moved and drawn on the GPU, a mode-gated spark
+# fountain using `when:` guards, a window whose color follows the pointer,
+# moths drawn toward a lamp following the mouse, cars drifting around a course
+# with turned tiles and angled skid marks, and a game: catch falling stars with
+# the arrow keys (Escape ends each)
 nix run . -- run examples/flock.12am
+nix run . -- run examples/sparks.12am
 nix run . -- run examples/input.12am
 nix run . -- run examples/moths.12am
 nix run . -- run examples/drift.12am
@@ -292,12 +294,12 @@ run them.
 
 ## Status
 
-Midnight is at 0.15 and young. Until 1.0 a better syntax is worth a
+Midnight is at 0.16 and young. Until 1.0 a better syntax is worth a
 breaking change, and every spec that changes the language raises the
 minor version.
 
 There is no sound or 3D yet, and no files or command-line arguments.
-[Not in 0.15](docs/language.md#not-in-015) lists everything the language
+[Not in 0.16](docs/language.md#not-in-016) lists everything the language
 leaves out.
 
 It is tested on `x86_64-linux`: GPU systems on an NVIDIA device, on an AMD

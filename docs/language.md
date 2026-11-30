@@ -1,6 +1,6 @@
 # The Midnight language
 
-This is Midnight 0.15.
+This is Midnight 0.16.
 
 Midnight is a compiled, statically typed language for games and
 simulations, built around the entity-component-system (ECS) pattern. Its
@@ -15,7 +15,7 @@ compiler and this document disagree, one of them has a bug.
 - [Entities](#entities) · [Queries](#queries) · [Structural changes inside `every`](#structural-changes-inside-every) · [Systems and ticks](#systems-and-ticks) · [Events](#events) · [Built-ins](#built-ins) · [Programs and files](#programs-and-files)
 - [Driving](#driving) · [The window](#the-window) · [Drawing](#drawing) · [Keyboard and mouse](#keyboard-and-mouse)
 - [GPU systems](#gpu-systems) · [Several cores](#several-cores) · [What things cost](#what-things-cost)
-- [Errors](#errors) · [Grammar](#grammar) · [Not in 0.15](#not-in-015) · [Specs](#specs)
+- [Errors](#errors) · [Grammar](#grammar) · [Not in 0.16](#not-in-016) · [Specs](#specs)
 
 ## A first program
 
@@ -700,6 +700,53 @@ read-only and are the only place `Draw.*` statements and `Time.alpha` may be
 used (directly or through helper `def`s reachable only from render systems);
 see [Drawing](#drawing).
 
+### System guards (`when:`)
+
+Any system declaration—simulation or render, CPU or GPU—may carry a single
+optional `when: EXPR` guard clause directly after the system name:
+
+```ruby
+gpu system sim_particles when: Game.mode == Mode::Playing && World.count(Particle) > 0
+  every Particle do |p|
+    p.x += p.dx * Time.dt
+  end
+end
+
+render system draw_title when: Game.mode == Mode::Title
+  Draw.text(120, 90, "PRESS SPACE", 24, Color(255, 255, 255))
+end
+```
+
+- The guard expression must have type `Bool` and is evaluated immediately
+  before that system's turn in source order (during each simulation tick for
+  simulation systems; during each render pass for render systems). State
+  changes made by an earlier system in the same tick are immediately visible to
+  a later system's guard.
+- When the guard evaluates to `false`, the system's body is skipped completely.
+  A skipped `gpu system` or `gpu render system` launches zero GPU compute
+  passes, uploads, or downloads. When a simulation system is skipped, its `on`
+  statements are not reached and pending events keep their normal two-tick
+  lifetime.
+- Every `when:` expression runs on the CPU in 64-bit ordinary Midnight, even on
+  `gpu system`, `strict gpu system`, `gpu render system`, and `strict gpu
+  render system`—so `World.count`, `Keyboard.*`, `Mouse.*`, `Window.*`,
+  strings, lists, `e[C]`, and 64-bit `Math.*` are all allowed in a GPU system's
+  guard.
+- Every `when:` expression—and transitively every `def` it calls—is strictly
+  read-only: it cannot modify resources (including `Window.background`),
+  components, or `Time.dt`, perform structural ECS operations (`spawn`, `add`,
+  `remove`, `despawn`), use `emit` or `on`, advance random state (`rand`,
+  `srand`), write output (`puts`, `print`), call `clock`, `sleep`, `exit`,
+  `World.stop`, `World.tick`, `World.run`, or `Window.open`, or call `Draw.*`
+  (even on a render system's guard). `return` is not allowed directly inside a
+  `when:` expression (move early-return logic into a helper `def`).
+- Reading `Time.alpha` is allowed in a render system's `when:` guard (directly
+  or through a helper `def`) and forbidden in a simulation system's `when:`
+  guard.
+- A guard may span multiple lines after a binary operator (`&&`, `||`, etc.),
+  after a comma inside a call, or inside parentheses `(...)`. Only one `when:`
+  clause is allowed per system; combine conditions with `&&` or negate with `!`.
+
 - `World.tick` runs one simulation tick. When a window is open, shown and not
   driven, `World.tick` paces to `Time.dt` and then runs one render pass at
   `Time.alpha = 1.0` and presents the frame (skipped when hidden).
@@ -1291,7 +1338,10 @@ World.run
 ```
 
 A program draws with statements inside `render system` (and `gpu render system`
-/ `strict gpu render system`). `Draw.rect`, `Draw.circle`, `Draw.line`,
+/ `strict gpu render system`). Render systems may carry a `when:` guard (see
+[System guards (`when:`)](#system-guards-when)); a render system's guard may
+read `Time.alpha` (which prevents decoupled `World.run` from skipping 0-tick
+frames) but may not call `Draw.*`. `Draw.rect`, `Draw.circle`, `Draw.line`,
 `Draw.triangle`, `Draw.text` and `Draw.image` each add one shape, text or image
 to the current render pass's frame, and what is drawn later covers what was
 drawn earlier: render systems in their source order, statements in theirs.
@@ -2623,7 +2673,11 @@ CPU and means the same thing.
 
 The body of a GPU system is one or more `every` statements and nothing else.
 Each of them is a **GPU block**, and one execution of a block, for one
-entity, is a **run**.
+entity, is a **run**. A GPU system may also carry an optional `when:` guard in
+its header; the guard runs on the CPU in 64-bit ordinary Midnight before any
+GPU block executes, and when it evaluates to `false` no GPU passes, uploads, or
+downloads are triggered by that system (see [System guards
+(`when:`)](#system-guards-when)).
 
 ### What a GPU block may contain
 
@@ -4115,7 +4169,7 @@ field       = IDENT ":" type [ "=" expr ]
 def         = "def" (IDENT | OPERATOR) [ "(" [ param { "," param } ] ")" ]
               [ "->" type ] NL block "end"
 param       = IDENT ":" type
-system      = [ "strict" ] [ "gpu" ] [ "render" ] "system" IDENT NL block "end"
+system      = [ "strict" ] [ "gpu" ] [ "render" ] "system" IDENT [ "when" ":" expr ] NL block "end"
 type        = TYPE | "[" type "]"
 
 block       = { statement NL }
@@ -4180,16 +4234,17 @@ argument on `Draw.rect` and `Draw.image`; it is not an expression. The `NL` afte
 block, may be left out when the block goes on along the same line:
 `xs.length.times do |i| xs[i] *= 2 end`.
 
-## Not in 0.15
+## Not in 0.16
 
 These are deliberately absent from this version: optional values and `nil`,
 maps and sets, ranges and slices, string indexing, user-defined generics,
 blocks as values, modules and namespaces, libraries found by name and shared
 directories of files, exceptions, input (standard input, files, command-line
 arguments), arithmetic at 32 bits outside GPU systems, inverse trigonometric
-functions (`Math.asin`, `Math.acos`, `Math.atan`), system ordering
-constraints, running several systems at the same time, relationships between
-entities, and calling C libraries.
+functions (`Math.asin`, `Math.acos`, `Math.atan`), `unless:` system guards,
+grouped system guards, lifecycle transition hooks (`on_enter`, `on_exit`),
+system ordering constraints, running several systems at the same time,
+relationships between entities, and calling C libraries.
 
 A window leaves these out: sound, models and fonts as assets;
 more than one window at a time; closing, resizing, moving or renaming the

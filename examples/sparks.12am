@@ -1,0 +1,81 @@
+# Mode-gated spark fountain demonstrating `when:` guards across simulation,
+# GPU simulation, CPU render, and GPU render systems. Press Space to start,
+# pause, and resume; Escape or closing the window ends the program.
+#
+#   nix run . -- run examples/sparks.12am
+#
+# Run it headless, with its commands, to see its frames as text:
+#
+#   MIDNIGHT_WINDOW=headless MIDNIGHT_DRIVE=examples/sparks.drive \
+#     nix run . -- run examples/sparks.12am
+
+enum Mode
+  Title
+  Playing
+  Paused
+end
+
+component Spark
+  x: Float32
+  y: Float32
+  vx: Float32
+  vy: Float32
+  life: Int32
+end
+
+resource Game
+  mode: Mode = Mode::Title
+  spawned: Int = 0
+end
+
+system controls
+  if Keyboard.pressed?(Key::Space)
+    Game.mode = case Game.mode
+      when Mode::Title then Mode::Playing
+      when Mode::Playing then Mode::Paused
+      when Mode::Paused then Mode::Playing
+    end
+  end
+  World.stop if Keyboard.pressed?(Key::Escape)
+end
+
+system emit_sparks when: Game.mode == Mode::Playing && Time.tick % 4 == 0
+  step = (Game.spawned % 4) - 1.5
+  spawn Spark(160.0, 150.0, step * 1.5, -3.5, 40)
+  Game.spawned += 1
+end
+
+strict gpu system move_sparks when: Game.mode == Mode::Playing && World.count(Spark) > 0
+  every Spark do |s|
+    s.x += s.vx
+    s.y += s.vy
+    s.vy += 0.125
+    s.life -= 1
+  end
+end
+
+system reap_sparks when: Game.mode == Mode::Playing
+  every Entity, Spark do |e, s|
+    e.despawn if s.life <= 0
+  end
+end
+
+strict gpu render system draw_sparks when: Game.mode != Mode::Title
+  every Spark do |s|
+    Draw.rect(s.x - 2.0, s.y - 2.0, 4.0, 4.0, Color.hex("#ffdc78"))
+  end
+end
+
+render system draw_title when: Game.mode == Mode::Title
+  Draw.text(104, 72, "SPARKS", 24, Color.hex("#fff"))
+  Draw.text(88, 112, "PRESS SPACE", 12, Color.hex("#b4c8dc"))
+end
+
+render system draw_paused when: Game.mode == Mode::Paused
+  Draw.text(112, 84, "PAUSED", 24, Color.hex("#ff8c78"))
+end
+
+Window.background = Color.hex("#101420")
+Window.open("Sparks", 320, 200)
+World.run
+puts "sparks: #{Game.spawned} spawned in #{Time.tick} ticks"

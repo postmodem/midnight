@@ -1,0 +1,13 @@
+draws: 1 tick, 320x200, 2 draws
+  Window.background = Color(16, 20, 32, 255)
+  Draw.text(104.0, 72.0, "SPARKS", 24.0, Color(255, 255, 255, 255))
+  Draw.text(88.0, 112.0, "PRESS SPACE", 12.0, Color(180, 200, 220, 255))
+draws: 10 ticks, 320x200, 2 draws
+  Window.background = Color(16, 20, 32, 255)
+  Draw.rect(144.5, 128.875, 4.0, 4.0, Color(255, 220, 120, 255))
+  Draw.rect(156.5, 141.125, 4.0, 4.0, Color(255, 220, 120, 255))
+draws: 13 ticks, 320x200, 3 draws
+  Window.background = Color(16, 20, 32, 255)
+  Draw.rect(144.5, 128.875, 4.0, 4.0, Color(255, 220, 120, 255))
+  Draw.rect(156.5, 141.125, 4.0, 4.0, Color(255, 220, 120, 255))
+  Draw.text(112.0, 84.0, "PAUSED", 24.0, Color(255, 140, 120, 255))

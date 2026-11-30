@@ -1,0 +1,18 @@
+tick
+draws
+capture title.png
+key down Space
+tick
+key up Space
+tick 8
+draws
+capture playing.png
+key down Space
+tick
+key up Space
+tick 2
+draws
+capture paused.png
+key down Escape
+tick
+key up Escape
