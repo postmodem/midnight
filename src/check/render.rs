@@ -49,6 +49,10 @@ enum ForbiddenKind {
     WorldTick,
     WorldRun,
     WindowOpen,
+    ViewFit,
+    ViewInteger,
+    ViewExpand,
+    ViewReset,
 }
 
 impl ForbiddenKind {
@@ -65,6 +69,8 @@ impl ForbiddenKind {
                 let name = &program.resources[id.0].name;
                 let label = if program.window.is_some_and(|w| w.resource == id) {
                     "set `Window.background` at top level or in a `system`"
+                } else if program.window.is_some_and(|w| w.view == id) {
+                    "set `View.letterbox` and `View.filter` at top level or in a `system`"
                 } else {
                     "render systems are read-only; move state changes into a `system`"
                 };
@@ -146,6 +152,22 @@ impl ForbiddenKind {
             ForbiddenKind::WindowOpen => (
                 "`Window.open` cannot be used in a `render system`".to_string(),
                 "open the window from top-level code".to_string(),
+            ),
+            ForbiddenKind::ViewFit => (
+                "`View.fit` cannot be used in a `render system`".to_string(),
+                "set the view at top level or in a `system`".to_string(),
+            ),
+            ForbiddenKind::ViewInteger => (
+                "`View.integer` cannot be used in a `render system`".to_string(),
+                "set the view at top level or in a `system`".to_string(),
+            ),
+            ForbiddenKind::ViewExpand => (
+                "`View.expand` cannot be used in a `render system`".to_string(),
+                "set the view at top level or in a `system`".to_string(),
+            ),
+            ForbiddenKind::ViewReset => (
+                "`View.reset` cannot be used in a `render system`".to_string(),
+                "set the view at top level or in a `system`".to_string(),
             ),
         }
     }
@@ -238,6 +260,22 @@ impl ForbiddenKind {
                 "`Window.open` cannot be used in a `when:` guard".to_string(),
                 "system guards must be read-only".to_string(),
             ),
+            ForbiddenKind::ViewFit => (
+                "`View.fit` cannot be used in a `when:` guard".to_string(),
+                "system guards must be read-only".to_string(),
+            ),
+            ForbiddenKind::ViewInteger => (
+                "`View.integer` cannot be used in a `when:` guard".to_string(),
+                "system guards must be read-only".to_string(),
+            ),
+            ForbiddenKind::ViewExpand => (
+                "`View.expand` cannot be used in a `when:` guard".to_string(),
+                "system guards must be read-only".to_string(),
+            ),
+            ForbiddenKind::ViewReset => (
+                "`View.reset` cannot be used in a `when:` guard".to_string(),
+                "system guards must be read-only".to_string(),
+            ),
         }
     }
 
@@ -267,6 +305,10 @@ impl ForbiddenKind {
             ForbiddenKind::WorldTick => "uses `World.tick`".to_string(),
             ForbiddenKind::WorldRun => "uses `World.run`".to_string(),
             ForbiddenKind::WindowOpen => "uses `Window.open`".to_string(),
+            ForbiddenKind::ViewFit => "uses `View.fit`".to_string(),
+            ForbiddenKind::ViewInteger => "uses `View.integer`".to_string(),
+            ForbiddenKind::ViewExpand => "uses `View.expand`".to_string(),
+            ForbiddenKind::ViewReset => "uses `View.reset`".to_string(),
         }
     }
 }
@@ -864,6 +906,24 @@ impl Scanner<'_> {
                 if let Some(resizable) = resizable {
                     self.expr(resizable);
                 }
+            }
+            StmtKind::ViewMode {
+                mode,
+                width,
+                height,
+            } => {
+                let kind = match mode {
+                    crate::tir::ViewMode::Fit => ForbiddenKind::ViewFit,
+                    crate::tir::ViewMode::Integer => ForbiddenKind::ViewInteger,
+                    crate::tir::ViewMode::Expand => ForbiddenKind::ViewExpand,
+                };
+                self.events.push(Event::Forbidden(kind, span));
+                self.expr(width);
+                self.expr(height);
+            }
+            StmtKind::ViewReset => {
+                self.events
+                    .push(Event::Forbidden(ForbiddenKind::ViewReset, span));
             }
             StmtKind::Draw { shape, args, head } => {
                 self.events

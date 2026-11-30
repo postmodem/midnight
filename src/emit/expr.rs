@@ -1367,6 +1367,43 @@ impl<'a> FnCx<'a, '_> {
             Builtin::ImageTurnCw => pure("mn_image_turn_cw"),
             Builtin::ImageTurnCcw => pure("mn_image_turn_ccw"),
             Builtin::ImageTurn180 => pure("mn_image_turn_180"),
+            Builtin::Camera2DWorldX
+            | Builtin::Camera2DWorldY
+            | Builtin::Camera2DViewX
+            | Builtin::Camera2DViewY => {
+                let cam = self.once(values[0].clone(), &args[0].ty);
+                let func = match op {
+                    Builtin::Camera2DWorldX => "mn_camera2d_world_x",
+                    Builtin::Camera2DWorldY => "mn_camera2d_world_y",
+                    Builtin::Camera2DViewX => "mn_camera2d_view_x",
+                    Builtin::Camera2DViewY => "mn_camera2d_view_y",
+                    _ => unreachable!(),
+                };
+                let (half_w, half_h) = match self.cx.prog.window {
+                    Some(window) => {
+                        let view = names::resource(&self.cx.prog.resources[window.view.0].name);
+                        (
+                            format!("{view}.{} * 0.5", names::field("width")),
+                            format!("{view}.{} * 0.5", names::field("height")),
+                        )
+                    }
+                    None => ("0.0".to_string(), "0.0".to_string()),
+                };
+                let loc = self.cx.loc(expr.span);
+                Val::pending(
+                    format!(
+                        "{func}((MnCamera2D){{{c}.{}, {c}.{}, {c}.{}, {c}.{}}}, {}, {}, {half_w}, {half_h}, {loc})",
+                        names::field("x"),
+                        names::field("y"),
+                        names::field("zoom"),
+                        names::field("angle"),
+                        values[1].c,
+                        values[2].c,
+                        c = cam.c,
+                    ),
+                    Own::Free,
+                )
+            }
         }
     }
 }

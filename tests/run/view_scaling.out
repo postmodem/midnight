@@ -1,0 +1,17 @@
+before open: 0.0x0.0 s=0.0 lb=Color(r: 0, g: 0, b: 0, a: 255) f=Crisp
+configured before open: 0.0x0.0 s=0.0 lb=Color(r: 10, g: 20, b: 30, a: 255) f=Pixel
+after open: 320.0x200.0 s=2.0
+t0 fit 640x400@1: 320.0x200.0 s=2.0 lb=Color(r: 10, g: 20, b: 30, a: 255) f=Pixel
+t1 fit 800x400@1: 320.0x200.0 s=2.0
+t1 mid-tick integer 800x400@1: 320.0x200.0 s=2.0
+t2 integer 640x400@1.5 (960x600 px => k=3): 320.0x200.0 s=3.0
+t3 integer <1x fallback 200x150@1: 320.0x200.0 s=0.625
+t3 mid-tick expand 200x150@1: 320.0x240.0 s=0.625
+t4 expand 800x400@1: 400.0x200.0 s=2.0
+t4 mid-tick reset 800x400@1: 800.0x400.0 s=1.0
+t5 reset 800x400@1.5: 800.0x400.0 s=1.5
+closed: 320.0x200.0 s=3.0 lb=Color(r: 4, g: 5, b: 6, a: 255) f=Smooth
+probe: 320.0 3.0 2
+after close: 320.0x200.0 s=3.0 lb=Color(r: 4, g: 5, b: 6, a: 255) f=Smooth
+reopened: 320.0x200.0 s=1.0 lb=Color(r: 4, g: 5, b: 6, a: 255) f=Smooth
+closed: 320.0x200.0 s=1.0 lb=Color(r: 4, g: 5, b: 6, a: 255) f=Smooth

@@ -977,6 +977,11 @@ impl<'p> Walker<'p> {
                     self.expr(resizable);
                 }
             }
+            StmtKind::ViewMode { width, height, .. } => {
+                self.expr(width);
+                self.expr(height);
+            }
+            StmtKind::ViewReset => {}
             StmtKind::Draw { args, .. } => {
                 for arg in args {
                     self.expr(arg);

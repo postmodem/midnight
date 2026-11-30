@@ -201,6 +201,23 @@ struct Color
 end
 ";
 
+const FILTER: &str = "\
+enum Filter
+  Crisp
+  Pixel
+  Smooth
+end
+";
+
+const CAMERA2D: &str = "\
+struct Camera2D
+  x: Float = 0.0
+  y: Float = 0.0
+  zoom: Float = 1.0
+  angle: Float = 0.0
+end
+";
+
 const WINDOW: &str = "\
 resource Window
   width: Int = 0
@@ -211,6 +228,14 @@ resource Window
   open: Bool = false
   focused: Bool = false
   resizable: Bool = false
+end
+
+resource View
+  width: Float = 0.0
+  height: Float = 0.0
+  scale: Float = 0.0
+  letterbox: Color = Color(0, 0, 0)
+  filter: Filter = Filter::Crisp
 end
 
 event WindowResized
@@ -280,8 +305,9 @@ end
 ";
 
 /// The names that give a program a window.
-const WINDOW_NAMES: [&str; 12] = [
+const WINDOW_NAMES: [&str; 13] = [
     "Window",
+    "View",
     "WindowResized",
     "WindowClosed",
     "Keyboard",
@@ -296,10 +322,10 @@ const WINDOW_NAMES: [&str; 12] = [
 ];
 
 /// The program of `items`, from every file in `sources`, preceded by the
-/// built-in declarations the files name: all of them when one names
-/// something of the window or of the keyboard and the mouse, `Key` and
-/// `MouseButton` alone when only they are named, and `Color` alone when
-/// only it is.
+/// built-in declarations the files name: all window declarations when one
+/// names something of the window, view, keyboard, mouse, or draws; `Key` and
+/// `MouseButton`, `Color`, `Filter`, or `Camera2D` alone when only they are
+/// named.
 pub fn with_builtins(sources: &mut SourceMap, items: Vec<ast::Item>) -> ast::Program {
     let mut names = HashSet::new();
     let mut has_render = false;
@@ -313,6 +339,12 @@ pub fn with_builtins(sources: &mut SourceMap, items: Vec<ast::Item>) -> ast::Pro
     let mut parts = Vec::new();
     if window || names.contains("Color") {
         parts.push(COLOR);
+    }
+    if window || names.contains("Filter") {
+        parts.push(FILTER);
+    }
+    if names.contains("Camera2D") {
+        parts.push(CAMERA2D);
     }
     if window || keys {
         parts.push(KEYS);
@@ -515,17 +547,23 @@ mod tests {
     fn names_that_give_the_built_ins() {
         assert_eq!(builtin_names("puts 1\n"), Vec::<String>::new());
         assert_eq!(builtin_names("x = Key::A\n"), ["Key", "MouseButton"]);
+        assert_eq!(builtin_names("f = Filter::Pixel\n"), ["Filter"]);
+        assert_eq!(builtin_names("c = Camera2D()\n"), Vec::<String>::new());
         assert_eq!(
             builtin_names("puts Mouse.x\n"),
-            ["Key", "MouseButton", "Window", "Mouse"]
+            ["Filter", "Key", "MouseButton", "Window", "View", "Mouse"]
         );
         assert_eq!(
-            builtin_names("enum Shape\n  Mouse, Window\nend\nputs Shape::Keyboard\n"),
+            builtin_names("View.fit(320, 200)\n"),
+            ["Filter", "Key", "MouseButton", "Window", "View", "Mouse"]
+        );
+        assert_eq!(
+            builtin_names("enum Shape\n  Mouse, Window, View\nend\nputs Shape::Keyboard\n"),
             Vec::<String>::new()
         );
         assert_eq!(
             builtin_names("Draw.rect(0, 0, 1, 1, Color(0, 0, 0))\n"),
-            ["Key", "MouseButton", "Window", "Mouse"]
+            ["Filter", "Key", "MouseButton", "Window", "View", "Mouse"]
         );
         assert_eq!(
             builtin_names("enum Shape\n  Draw\nend\nputs Shape::Draw\n"),
@@ -533,7 +571,7 @@ mod tests {
         );
         assert_eq!(
             builtin_names("render system show\nend\n"),
-            ["Key", "MouseButton", "Window", "Mouse"]
+            ["Filter", "Key", "MouseButton", "Window", "View", "Mouse"]
         );
     }
 

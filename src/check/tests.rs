@@ -440,6 +440,12 @@ impl Dump<'_> {
                     self.expr(height)
                 ),
             },
+            StmtKind::ViewMode {
+                mode,
+                width,
+                height,
+            } => format!("{} {} {}", mode.name(), self.expr(width), self.expr(height)),
+            StmtKind::ViewReset => "View.reset".to_string(),
             StmtKind::Draw { shape, args, .. } => {
                 let (color, rest) = args.split_last().expect("a draw has a color");
                 format!(

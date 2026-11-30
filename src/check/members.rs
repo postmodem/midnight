@@ -217,6 +217,9 @@ impl Checker<'_> {
                 Some(Global::Resource(id)) if owner == "Window" => {
                     return self.window_member(id, site);
                 }
+                Some(Global::Resource(id)) if owner == "View" => {
+                    return self.view_member(id, site);
+                }
                 Some(Global::Resource(id)) if owner == "Mouse" => {
                     return self.mouse_member(id, site);
                 }
@@ -373,14 +376,35 @@ impl Checker<'_> {
                 )
                 .map(Resolved::Value);
         }
+        if self.camera2d_id() == Some(record)
+            && let Some(op) = match name.name.as_str() {
+                "world_x" => Some(Builtin::Camera2DWorldX),
+                "world_y" => Some(Builtin::Camera2DWorldY),
+                "view_x" => Some(Builtin::Camera2DViewX),
+                "view_y" => Some(Builtin::Camera2DViewY),
+                _ => None,
+            }
+        {
+            return self
+                .camera2d_method(base.into_value(), op, name, args, span)
+                .map(Resolved::Value);
+        }
         if name.name == "to_s" {
             return self
                 .builtin_method(base.into_value(), recv, site)
                 .map(Resolved::Value);
         }
+        let is_cam = self.camera2d_id() == Some(record);
         let info = &self.records[record.0];
         let mut candidates: Vec<String> = info.fields.iter().map(|f| f.name.clone()).collect();
         candidates.extend(util::named_methods(&info.methods));
+        if is_cam {
+            candidates.extend(
+                ["world_x", "world_y", "view_x", "view_y"]
+                    .into_iter()
+                    .map(String::from),
+            );
+        }
         candidates.push("to_s".to_string());
         let what = if args.is_some() {
             "method"
@@ -1068,6 +1092,109 @@ impl Checker<'_> {
         Some(resolved)
     }
 
+    /// A member of the built-in `View`: one of its fields (`width`, `height`,
+    /// `scale`, `letterbox`, `filter`), or a scaling statement used as a value.
+    fn view_member(&mut self, id: ResourceId, site: MemberSite<'_>) -> Option<Resolved> {
+        let MemberSite {
+            name, args, span, ..
+        } = site;
+        const FIELDS: [&str; 5] = ["width", "height", "scale", "letterbox", "filter"];
+        const STMTS: [&str; 4] = ["fit", "integer", "expand", "reset"];
+        match name.name.as_str() {
+            other if STMTS.contains(&other) => {
+                self.err_label(
+                    format!("`View.{other}` has no value"),
+                    span,
+                    "it sets the view scaling: write it as a statement of its own",
+                );
+                if let Some(args) = args {
+                    for arg in args {
+                        self.probe(&arg.value);
+                    }
+                }
+                None
+            }
+            other if FIELDS.contains(&other) => {
+                let mut resolved = self.resource_field(id, site)?;
+                if let Resolved::Place(place) = &mut resolved
+                    && matches!(other, "width" | "height" | "scale")
+                {
+                    place.readonly = Some(ReadOnly::ViewField(name.name.clone()));
+                }
+                Some(resolved)
+            }
+            other => {
+                let hint = match other {
+                    "size" | "resolution" | "dimensions" => {
+                        Some("use `View.fit(w, h)`, `View.integer(w, h)`, or `View.expand(w, h)`")
+                    }
+                    "scale_mode" | "mode" => Some(
+                        "use `View.fit(w, h)`, `View.integer(w, h)`, `View.expand(w, h)`, or `View.reset`",
+                    ),
+                    "smooth" | "smoothing" | "aa" | "antialias" => {
+                        Some("set `View.filter = Filter::Pixel` or `Filter::Smooth`")
+                    }
+                    _ => None,
+                };
+                if let Some(hint) = hint {
+                    self.err_label(
+                        format!("unknown member `{other}` for `View`"),
+                        name.span,
+                        hint,
+                    );
+                } else {
+                    let candidates: Vec<String> = FIELDS
+                        .iter()
+                        .chain(STMTS.iter())
+                        .map(|f| f.to_string())
+                        .collect();
+                    self.unknown(
+                        format!("unknown member `{other}` for `View`"),
+                        name.span,
+                        other,
+                        &candidates,
+                    );
+                }
+                for arg in args.unwrap_or(&[]) {
+                    self.probe(&arg.value);
+                }
+                None
+            }
+        }
+    }
+
+    /// `cam.world_x(vx, vy)`, `world_y`, `view_x`, `view_y` on built-in `Camera2D`.
+    fn camera2d_method(
+        &mut self,
+        recv: tir::Expr,
+        op: Builtin,
+        name: &ast::Ident,
+        args: Option<&[ast::Arg]>,
+        span: Span,
+    ) -> Option<tir::Expr> {
+        let method = format!("Camera2D.{}", name.name);
+        let Some(args) = args else {
+            self.err_label(
+                format!("`{method}` takes 2 arguments, but none were given"),
+                span,
+                format!("write `cam.{}(x, y)`", name.name),
+            );
+            return None;
+        };
+        self.no_keywords(&method, args);
+        let x = args
+            .first()
+            .and_then(|a| self.store(&a.value, &Type::Float));
+        let y = args.get(1).and_then(|a| self.store(&a.value, &Type::Float));
+        for arg in args.iter().skip(2) {
+            self.probe(&arg.value);
+        }
+        if !self.arity(&method, 2, args.len(), span) {
+            return None;
+        }
+        Some(builtin(op, vec![recv, x?, y?], Type::Float, span))
+    }
+
     /// `Draw.name` or `Draw.name(…)` where a value is wanted, or without
     /// its arguments: a draw is a statement with every argument.
     fn draw_value(&mut self, recv: &ast::Expr, name: &ast::Ident, args: Option<&[ast::Arg]>) {
@@ -1269,6 +1396,10 @@ impl Checker<'_> {
             parens,
             span,
         } = site;
+        if self.cx.const_use().is_some() {
+            self.not_constant(span);
+            return None;
+        }
         let info = &self.resources[id.0];
         let resource = info.name.clone();
         let Some(field) = info.fields.iter().position(|f| f.name == name.name) else {

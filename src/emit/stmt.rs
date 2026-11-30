@@ -101,6 +101,26 @@ impl<'a> FnCx<'a, '_> {
                     }
                 }
             }
+            StmtKind::ViewMode {
+                mode,
+                width,
+                height,
+            } => {
+                let values = self.operands(&[width, height], Want::Peek);
+                let loc = self.cx.loc(stmt.span);
+                let c_mode = match mode {
+                    crate::tir::ViewMode::Fit => "MN_VIEW_FIT",
+                    crate::tir::ViewMode::Integer => "MN_VIEW_INTEGER",
+                    crate::tir::ViewMode::Expand => "MN_VIEW_EXPAND",
+                };
+                self.line(&format!(
+                    "mn_view_set({c_mode}, {}, {loc});",
+                    arg_list(&values)
+                ));
+            }
+            StmtKind::ViewReset => {
+                self.line("mn_view_reset();");
+            }
             StmtKind::Draw { shape, args, .. } => self.draw(*shape, args),
         }
         if analysis::leaves(stmt) {

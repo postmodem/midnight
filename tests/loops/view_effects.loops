@@ -1,0 +1,7 @@
+tests/loops/view_effects.12am:9   system view_writes  every Item  one core: assigns `View.letterbox` at line 11
+tests/loops/view_effects.12am:14  system view_writes  every Item  one core: assigns `View.filter` at line 16
+tests/loops/view_effects.12am:19  system view_writes  every Item  one core: `View.fit` at line 21
+tests/loops/view_effects.12am:24  system view_writes  every Item  one core: `View.integer` at line 26
+tests/loops/view_effects.12am:29  system view_writes  every Item  one core: `View.expand` at line 31
+tests/loops/view_effects.12am:34  system view_writes  every Item  one core: `View.reset` at line 36
+tests/loops/view_effects.12am:43  system cam_cores    every Item  cores

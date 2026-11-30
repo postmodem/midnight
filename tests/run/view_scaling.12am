@@ -1,0 +1,91 @@
+# Logical `View` scaling (`fit`, `integer`, `expand`, `reset`), `View.width`,
+# `View.height`, `View.scale`, `View.letterbox`, `View.filter`, lifecycle
+# across open/resize/scale/close/reopen, GPU and split-loop reads, and
+# `Mode::Maybe` tail calls.
+
+component Probe
+  w: Float32 = 0.0
+  s: Float32 = 0.0
+  f: Int32 = 0
+end
+
+def configure_integer
+  View.integer(320, 200)
+end
+
+def configure_mode(expand: Bool)
+  if expand
+    View.expand(320, 200)
+  else
+    View.reset
+  end
+end
+
+gpu system sample_gpu
+  every Probe do |p|
+    p.w = View.width
+    p.s = View.scale
+    p.f = case View.filter
+    when Filter::Crisp
+      0
+    when Filter::Pixel
+      1
+    when Filter::Smooth
+      2
+    end
+  end
+end
+
+system step
+  if Time.tick == 0
+    puts "t0 fit 640x400@1: #{View.width}x#{View.height} s=#{View.scale} lb=#{View.letterbox} f=#{View.filter}"
+  end
+  if Time.tick == 1
+    puts "t1 fit 800x400@1: #{View.width}x#{View.height} s=#{View.scale}"
+    configure_integer
+    puts "t1 mid-tick integer 800x400@1: #{View.width}x#{View.height} s=#{View.scale}"
+  end
+  if Time.tick == 2
+    puts "t2 integer 640x400@1.5 (960x600 px => k=3): #{View.width}x#{View.height} s=#{View.scale}"
+  end
+  if Time.tick == 3
+    puts "t3 integer <1x fallback 200x150@1: #{View.width}x#{View.height} s=#{View.scale}"
+    configure_mode(true)
+    puts "t3 mid-tick expand 200x150@1: #{View.width}x#{View.height} s=#{View.scale}"
+  end
+  if Time.tick == 4
+    puts "t4 expand 800x400@1: #{View.width}x#{View.height} s=#{View.scale}"
+    configure_mode(false)
+    puts "t4 mid-tick reset 800x400@1: #{View.width}x#{View.height} s=#{View.scale}"
+  end
+  if Time.tick == 5
+    puts "t5 reset 800x400@1.5: #{View.width}x#{View.height} s=#{View.scale}"
+    View.letterbox = Color(4, 5, 6)
+    View.filter = Filter::Smooth
+    View.fit(320, 200)
+  end
+  on WindowClosed do
+    puts "closed: #{View.width}x#{View.height} s=#{View.scale} lb=#{View.letterbox} f=#{View.filter}"
+  end
+end
+
+spawn Probe(0.0, 0.0, 0)
+
+puts "before open: #{View.width}x#{View.height} s=#{View.scale} lb=#{View.letterbox} f=#{View.filter}"
+View.fit(320, 200)
+View.letterbox = Color(10, 20, 30)
+View.filter = Filter::Pixel
+puts "configured before open: #{View.width}x#{View.height} s=#{View.scale} lb=#{View.letterbox} f=#{View.filter}"
+
+Window.open("ViewScaling", 640, 400)
+puts "after open: #{View.width}x#{View.height} s=#{View.scale}"
+World.run
+
+every Probe do |p|
+  puts "probe: #{p.w} #{p.s} #{p.f}"
+end
+puts "after close: #{View.width}x#{View.height} s=#{View.scale} lb=#{View.letterbox} f=#{View.filter}"
+# Reopening preserves View.fit(320, 200), letterbox, and filter.
+Window.open("Reopen", 320, 200)
+puts "reopened: #{View.width}x#{View.height} s=#{View.scale} lb=#{View.letterbox} f=#{View.filter}"
+World.run

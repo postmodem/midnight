@@ -34,6 +34,18 @@ static struct {
     int64_t scale_num;
     int64_t scale_den;
 
+    /* Logical view scaling configuration and resolved viewport rect. */
+    MnViewMode view_mode;
+    int64_t view_req_w;
+    int64_t view_req_h;
+    int64_t vp_x;
+    int64_t vp_y;
+    int64_t vp_w;
+    int64_t vp_h;
+    double view_w;
+    double view_h;
+    double view_scale;
+
     /* The last frame: its size in pixels and in points, its background,
      * and the value of Time.tick when it was made. Its draws are
      * drawing.frame. */
@@ -61,6 +73,127 @@ static struct {
 
 bool mn_window_is_open(void) { return win.open; }
 bool mn_window_is_headless(void) { return win.headless; }
+
+/* ---- Logical view scaling ------------------------------------------------ */
+
+static void view_compute_rect(MnViewMode mode, int64_t req_w, int64_t req_h,
+                              int64_t ww, int64_t wh, int64_t pw, int64_t ph,
+                              int64_t *vp_x, int64_t *vp_y, int64_t *vp_w,
+                              int64_t *vp_h, double *vw, double *vh,
+                              double *vs) {
+    if (mode == MN_VIEW_WINDOW) {
+        *vp_x = 0;
+        *vp_y = 0;
+        *vp_w = pw;
+        *vp_h = ph;
+        *vw = (double)ww;
+        *vh = (double)wh;
+        *vs = (double)pw / (double)ww;
+        return;
+    }
+    if (mode == MN_VIEW_INTEGER && pw >= req_w && ph >= req_h) {
+        int64_t kx = pw / req_w;
+        int64_t ky = ph / req_h;
+        int64_t k = kx < ky ? kx : ky;
+        *vp_w = req_w * k;
+        *vp_h = req_h * k;
+        *vp_x = (pw - *vp_w) / 2;
+        *vp_y = (ph - *vp_h) / 2;
+        *vw = (double)req_w;
+        *vh = (double)req_h;
+        *vs = (double)k;
+        return;
+    }
+    if (mode == MN_VIEW_FIT || mode == MN_VIEW_INTEGER) {
+        if (pw * req_h <= ph * req_w) {
+            *vp_w = pw;
+            int64_t h = (2 * req_h * pw + req_w) / (2 * req_w);
+            if (h < 1) h = 1;
+            if (h > ph) h = ph;
+            *vp_h = h;
+            *vs = (double)pw / (double)req_w;
+        } else {
+            *vp_h = ph;
+            int64_t w = (2 * req_w * ph + req_h) / (2 * req_h);
+            if (w < 1) w = 1;
+            if (w > pw) w = pw;
+            *vp_w = w;
+            *vs = (double)ph / (double)req_h;
+        }
+        *vp_x = (pw - *vp_w) / 2;
+        *vp_y = (ph - *vp_h) / 2;
+        *vw = (double)req_w;
+        *vh = (double)req_h;
+        return;
+    }
+    /* MN_VIEW_EXPAND */
+    *vp_x = 0;
+    *vp_y = 0;
+    *vp_w = pw;
+    *vp_h = ph;
+    if (pw * req_h <= ph * req_w) {
+        *vs = (double)pw / (double)req_w;
+        *vw = (double)req_w;
+        *vh = (double)ph / *vs;
+    } else {
+        *vs = (double)ph / (double)req_h;
+        *vw = (double)pw / *vs;
+        *vh = (double)req_h;
+    }
+}
+
+static void view_update_from_window(const MnWindow *window) {
+    view_compute_rect(win.view_mode, win.view_req_w, win.view_req_h,
+                      window->width, window->height, window->pixel_width,
+                      window->pixel_height, &win.vp_x, &win.vp_y, &win.vp_w,
+                      &win.vp_h, &win.view_w, &win.view_h, &win.view_scale);
+    MnView *view = mn_window_program->view;
+    view->width = win.view_w;
+    view->height = win.view_h;
+    view->scale = win.view_scale;
+}
+
+static void view_from_window(double mx, double my, double *vx, double *vy) {
+    if (win.view_mode == MN_VIEW_WINDOW) {
+        *vx = mx;
+        *vy = my;
+        return;
+    }
+    const MnWindow *window = mn_window_program->window;
+    double px = mx * ((double)window->pixel_width / (double)window->width);
+    double py = my * ((double)window->pixel_height / (double)window->height);
+    *vx = (px - (double)win.vp_x) * (win.view_w / (double)win.vp_w);
+    *vy = (py - (double)win.vp_y) * (win.view_h / (double)win.vp_h);
+}
+
+void mn_view_set(MnViewMode mode, int64_t width, int64_t height, MnLoc loc) {
+    const char *method = mode == MN_VIEW_FIT       ? "View.fit"
+                         : mode == MN_VIEW_INTEGER ? "View.integer"
+                                                   : "View.expand";
+    const char *names[2] = {"width", "height"};
+    int64_t sizes[2] = {width, height};
+    for (int i = 0; i < 2; i++) {
+        if (sizes[i] < 1) {
+            mn_panic(loc, "%s: a %s of %lld is less than 1", method, names[i],
+                     (long long)sizes[i]);
+        }
+        if (sizes[i] > MN_WINDOW_LARGEST) {
+            mn_panic(loc, "%s: a %s of %lld is more than %d", method, names[i],
+                     (long long)sizes[i], MN_WINDOW_LARGEST);
+        }
+    }
+    win.view_mode = mode;
+    win.view_req_w = width;
+    win.view_req_h = height;
+    if (win.open) view_update_from_window(mn_window_program->window);
+}
+
+void mn_view_reset(void) {
+    win.view_mode = MN_VIEW_WINDOW;
+    win.view_req_w = 0;
+    win.view_req_h = 0;
+    if (win.open) view_update_from_window(mn_window_program->window);
+}
 
 /* ---- Drawing ------------------------------------------------------------- */
 
@@ -312,6 +445,7 @@ typedef struct {
     bool buttons[MN_MOUSE_BUTTON_COUNT];
     double x;
     double y;
+    bool moved;
     bool left;
     bool focused;
 } InputHeld;
@@ -405,8 +539,7 @@ static void input_release_all(void) {
         input.button_released[button] = true;
         MnButtonEvent *event = mn_emit(program->mouse_released);
         event->button = (uint8_t)button;
-        event->x = input.now.x;
-        event->y = input.now.y;
+        view_from_window(input.now.x, input.now.y, &event->x, &event->y);
     }
 }
 
@@ -441,19 +574,20 @@ static void input_apply(void) {
             bool down = h->kind == HAPPENED_BUTTON_DOWN;
             input.now.x = h->x;
             input.now.y = h->y;
+            input.now.moved = true;
             if (input.now.buttons[h->which] == down) break;
             input.now.buttons[h->which] = down;
             (down ? input.button_pressed : input.button_released)[h->which] = true;
             MnButtonEvent *event =
                 mn_emit(down ? program->mouse_pressed : program->mouse_released);
             event->button = (uint8_t)h->which;
-            event->x = h->x;
-            event->y = h->y;
+            view_from_window(h->x, h->y, &event->x, &event->y);
             break;
         }
         case HAPPENED_MOVE:
             input.now.x = h->x;
             input.now.y = h->y;
+            input.now.moved = true;
             input.now.left = false;
             break;
         case HAPPENED_LEAVE:
@@ -497,11 +631,25 @@ void mn_window_input_clear(void) {
 /* Assigns the fields of `Mouse` and `Window.focused` from the state. */
 static void input_assign(void) {
     MnMouse *mouse = mn_window_program->mouse;
-    mouse->x = input.now.x;
-    mouse->y = input.now.y;
     mouse->wheel_x = input.wheel_x;
     mouse->wheel_y = input.wheel_y;
-    mouse->inside = !input.now.left && input_within(input.now.x, input.now.y);
+    if (!win.open) {
+        mouse->inside = false;
+        mn_window_program->window->focused = false;
+        return;
+    }
+    if (!input.now.moved) {
+        mouse->x = 0.0;
+        mouse->y = 0.0;
+        mouse->inside = false;
+    } else {
+        double vx, vy;
+        view_from_window(input.now.x, input.now.y, &vx, &vy);
+        mouse->x = vx;
+        mouse->y = vy;
+        mouse->inside = !input.now.left && vx >= 0.0 && vx < win.view_w &&
+                        vy >= 0.0 && vy < win.view_h;
+    }
     mn_window_program->window->focused = input.now.focused;
 }
 
@@ -1297,6 +1445,7 @@ void mn_window_open(MnString title, int64_t width, int64_t height,
     window->pixel_height = win.pixel_height;
     window->open = true;
     window->resizable = win.resizable;
+    view_update_from_window(window);
     list_clear(&drawing.list);
     window_frame();
 #ifdef MN_WINDOW_SHOW
@@ -1535,6 +1684,7 @@ void mn_window_tick_begin(bool poll_and_pace) {
         event->pixel_width = win.pixel_width;
         event->pixel_height = win.pixel_height;
     }
+    view_update_from_window(window);
     input_apply();
     if (win.closing) {
         input_close();

@@ -30,6 +30,7 @@
 
 #include "midnight_rt.h"
 
+#include <math.h>
 #include <stdint.h>
 
 __extension__ typedef unsigned __int128 u128;
@@ -4298,4 +4299,55 @@ double mn_atan2 (double y0, double x0){
       return atan2_accurate(y0,x0);
   }
   return ub;
+}
+
+/* ---- Camera2D exact 64-bit coordinate conversions ----------------------- */
+
+static inline bool mn_camera2d_finite(MnCamera2D cam, double a, double b,
+                                      double half_w, double half_h) {
+    return isfinite(cam.x) && isfinite(cam.y) && isfinite(cam.zoom) &&
+           isfinite(cam.angle) && isfinite(a) && isfinite(b) &&
+           isfinite(half_w) && isfinite(half_h);
+}
+
+double mn_camera2d_world_x_raw(MnCamera2D cam, double vx, double vy,
+                               double half_w, double half_h) {
+    if (!mn_camera2d_finite(cam, vx, vy, half_w, half_h)) return NAN;
+    double c = cam.angle == 0.0 ? 1.0 : mn_cos(cam.angle);
+    double s = cam.angle == 0.0 ? 0.0 : mn_sin(cam.angle);
+    double u = (vx - half_w) / cam.zoom;
+    double v = (vy - half_h) / cam.zoom;
+    return cam.x + u * c - v * s;
+}
+
+double mn_camera2d_world_y_raw(MnCamera2D cam, double vx, double vy,
+                               double half_w, double half_h) {
+    if (!mn_camera2d_finite(cam, vx, vy, half_w, half_h)) return NAN;
+    double c = cam.angle == 0.0 ? 1.0 : mn_cos(cam.angle);
+    double s = cam.angle == 0.0 ? 0.0 : mn_sin(cam.angle);
+    double u = (vx - half_w) / cam.zoom;
+    double v = (vy - half_h) / cam.zoom;
+    return cam.y + u * s + v * c;
+}
+
+double mn_camera2d_view_x_raw(MnCamera2D cam, double wx, double wy,
+                              double half_w, double half_h) {
+    if (!mn_camera2d_finite(cam, wx, wy, half_w, half_h)) return NAN;
+    double c = cam.angle == 0.0 ? 1.0 : mn_cos(cam.angle);
+    double s = cam.angle == 0.0 ? 0.0 : mn_sin(cam.angle);
+    double dx = wx - cam.x;
+    double dy = wy - cam.y;
+    double u = dx * c + dy * s;
+    return half_w + u * cam.zoom;
+}
+
+double mn_camera2d_view_y_raw(MnCamera2D cam, double wx, double wy,
+                              double half_w, double half_h) {
+    if (!mn_camera2d_finite(cam, wx, wy, half_w, half_h)) return NAN;
+    double c = cam.angle == 0.0 ? 1.0 : mn_cos(cam.angle);
+    double s = cam.angle == 0.0 ? 0.0 : mn_sin(cam.angle);
+    double dx = wx - cam.x;
+    double dy = wy - cam.y;
+    double v = -dx * s + dy * c;
+    return half_h + v * cam.zoom;
 }

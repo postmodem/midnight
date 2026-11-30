@@ -1041,7 +1041,9 @@ impl<'l, 'a> BodyCx<'l, 'a> {
             | StmtKind::Puts(_)
             | StmtKind::Print(_)
             | StmtKind::Emit { .. }
-            | StmtKind::WindowOpen { .. } => {
+            | StmtKind::WindowOpen { .. }
+            | StmtKind::ViewMode { .. }
+            | StmtKind::ViewReset => {
                 unreachable!(
                     "the checker keeps lists, events, output and the window out of GPU code"
                 )
@@ -1792,8 +1794,15 @@ impl<'l, 'a> BodyCx<'l, 'a> {
                     fixed,
                 })
             }
-            Builtin::ImageWidth | Builtin::ImageHeight => {
-                unreachable!("the checker keeps runtime image measurement out of GPU systems")
+            Builtin::ImageWidth
+            | Builtin::ImageHeight
+            | Builtin::Camera2DWorldX
+            | Builtin::Camera2DWorldY
+            | Builtin::Camera2DViewX
+            | Builtin::Camera2DViewY => {
+                unreachable!(
+                    "the checker keeps runtime image measurement and Camera2D methods out of GPU systems"
+                )
             }
             Builtin::ToS
             | Builtin::StrLength

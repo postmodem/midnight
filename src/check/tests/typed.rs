@@ -1463,6 +1463,21 @@ fn a_program_that_names_the_window_has_one() {
         ]
     );
     assert_eq!(program.records[window.color.0].name, "Color");
+    assert_eq!(program.resources[window.view.0].name, "View");
+    let view_fields: Vec<&str> = program.resources[window.view.0]
+        .fields
+        .iter()
+        .map(|field| field.name.as_str())
+        .collect();
+    assert_eq!(
+        view_fields,
+        ["width", "height", "scale", "letterbox", "filter"]
+    );
+    assert_eq!(program.enums[window.filter.0].name, "Filter");
+    assert_eq!(
+        program.enums[window.filter.0].variants,
+        ["Crisp", "Pixel", "Smooth"]
+    );
     assert_eq!(program.events[window.resized.0].name, "WindowResized");
     assert_eq!(program.events[window.closed.0].name, "WindowClosed");
     let mouse: Vec<&str> = program.resources[window.mouse.0]

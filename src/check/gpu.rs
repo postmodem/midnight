@@ -725,6 +725,24 @@ impl<'a, 'p> Walk<'a, 'p> {
                     );
                 }
             }
+            StmtKind::ViewMode { mode, .. } => {
+                if !self.render {
+                    self.not_allowed(
+                        mode.name(),
+                        span,
+                        "the view is configured on the CPU; call it at top level or in a `system`",
+                    );
+                }
+            }
+            StmtKind::ViewReset => {
+                if !self.render {
+                    self.not_allowed(
+                        "View.reset",
+                        span,
+                        "the view is configured on the CPU; call it at top level or in a `system`",
+                    );
+                }
+            }
             StmtKind::Draw {
                 shape: Shape::Text,
                 args,
@@ -1218,6 +1236,20 @@ impl<'a, 'p> Walk<'a, 'p> {
                 "a GPU system can't measure an image it does not know",
                 span,
                 "keep the size in the component",
+            );
+            return;
+        }
+        if let Some(name) = match op {
+            Builtin::Camera2DWorldX => Some("Camera2D.world_x"),
+            Builtin::Camera2DWorldY => Some("Camera2D.world_y"),
+            Builtin::Camera2DViewX => Some("Camera2D.view_x"),
+            Builtin::Camera2DViewY => Some("Camera2D.view_y"),
+            _ => None,
+        } {
+            self.not_allowed(
+                name,
+                span,
+                "convert coordinates on the CPU, or attach a camera with `camera:` on a `gpu render system`",
             );
             return;
         }

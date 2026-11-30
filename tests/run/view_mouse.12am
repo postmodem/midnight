@@ -1,0 +1,32 @@
+# Unified `Mouse` view-space coordinate mapping: before open, before first
+# motion with letterbox bars, unclamped clicks in pillarbox bars, `Mouse.inside?`
+# boundaries, `blur`/`close` synthetic releases, HiDPI scales, mid-tick `View`
+# changes keeping tick-start `Mouse` values, and preserving last converted
+# coordinates after `WindowClosed`.
+
+system track
+  on MousePressed do |e|
+    puts "t#{Time.tick} down #{e.button} (#{e.x}, #{e.y})"
+  end
+  on MouseReleased do |e|
+    puts "t#{Time.tick} up #{e.button} (#{e.x}, #{e.y})"
+  end
+  puts "t#{Time.tick} mouse (#{Mouse.x}, #{Mouse.y}) inside=#{Mouse.inside?} view=#{View.width}x#{View.height}"
+  if Time.tick == 4
+    # Mid-tick View change leaves Mouse.x/y untouched for the rest of tick 4.
+    View.expand(320, 200)
+    puts "t4 after mid-tick expand: mouse (#{Mouse.x}, #{Mouse.y}) inside=#{Mouse.inside?} view=#{View.width}x#{View.height}"
+  end
+end
+
+puts "before open: mouse (#{Mouse.x}, #{Mouse.y}) inside=#{Mouse.inside?}"
+View.fit(320, 200)
+Window.open("ViewMouse", 800, 400)
+puts "after open: mouse (#{Mouse.x}, #{Mouse.y}) inside=#{Mouse.inside?}"
+World.run
+puts "after close: mouse (#{Mouse.x}, #{Mouse.y}) inside=#{Mouse.inside?}"
+World.tick
+puts "tick after close: mouse (#{Mouse.x}, #{Mouse.y}) inside=#{Mouse.inside?}"
+Window.open("ViewMouse2", 800, 400)
+puts "after reopen: mouse (#{Mouse.x}, #{Mouse.y}) inside=#{Mouse.inside?}"
+World.run

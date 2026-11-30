@@ -1,0 +1,21 @@
+# `Camera2D` coordinate conversions use live `(View.width * 0.5, View.height * 0.5)`
+# when a window is open (and `(0, 0)` before open).
+
+cam = Camera2D(x: 100.0, y: 50.0, zoom: 2.0, angle: 0.0)
+puts "before open view=(#{cam.view_x(100, 50)}, #{cam.view_y(100, 50)})"
+
+View.fit(320, 200)
+Window.open("CamView", 640, 400)
+# Center of logical view (160, 100) maps to camera (100, 50).
+puts "fit view_center=(#{cam.view_x(100, 50)}, #{cam.view_y(100, 50)})"
+puts "fit world_center=(#{cam.world_x(160, 100)}, #{cam.world_y(160, 100)})"
+puts "fit world_tl=(#{cam.world_x(0, 0)}, #{cam.world_y(0, 0)})"
+
+system report
+  on MousePressed do |click|
+    c = Camera2D(x: 100.0, y: 50.0, zoom: 2.0, angle: 0.0)
+    puts "click view=(#{click.x}, #{click.y}) world=(#{c.world_x(click.x, click.y)}, #{c.world_y(click.x, click.y)})"
+  end
+end
+
+World.run

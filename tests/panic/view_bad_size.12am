@@ -1,0 +1,10 @@
+# `View.fit` validates width and height in 1..=8192 after evaluating both args.
+def bad_w -> Int
+  0
+end
+
+def bad_h -> Int
+  9000
+end
+
+View.fit(bad_w, bad_h)

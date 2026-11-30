@@ -1,0 +1,53 @@
+error: `View.fit` cannot be used in a `render system`
+  --> tests/fail/view_render_and_gpu.12am:13:3
+   |
+13 |   View.fit(320, 200)
+   |   ^^^^^^^^^^^^^^^^^^ set the view at top level or in a `system`
+
+error: `View.reset` cannot be used in a `render system`
+  --> tests/fail/view_render_and_gpu.12am:14:3
+   |
+14 |   View.reset
+   |   ^^^^^^^^^^ set the view at top level or in a `system`
+
+error: a `render system` cannot modify resource `View`
+  --> tests/fail/view_render_and_gpu.12am:15:3
+   |
+15 |   View.letterbox = Color(1, 2, 3)
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ set `View.letterbox` and `View.filter` at top level or in a `system`
+
+error: a `render system` cannot modify resource `View`
+  --> tests/fail/view_render_and_gpu.12am:16:3
+   |
+16 |   View.filter = Filter::Pixel
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^ set `View.letterbox` and `View.filter` at top level or in a `system`
+
+error: `Holder` can't be a term of an `every` in a GPU system
+  --> tests/fail/view_render_and_gpu.12am:20:9
+   |
+20 |   every Holder do |h|
+   |         ^^^^^^ its fields `cam.x`, `cam.y`, `cam.zoom` and `cam.angle` are `Float`s, 64 bits wide; the GPU holds numbers of at most 32 bits, so declare them `Float32`
+
+error: `View.expand` is not allowed in a GPU system
+  --> tests/fail/view_render_and_gpu.12am:24:5
+   |
+24 |     View.expand(320, 200)
+   |     ^^^^^^^^^^^^^^^^^^^^^ the view is configured on the CPU; call it at top level or in a `system`
+
+error: `View.reset` is not allowed in a GPU system
+  --> tests/fail/view_render_and_gpu.12am:25:5
+   |
+25 |     View.reset
+   |     ^^^^^^^^^^ the view is configured on the CPU; call it at top level or in a `system`
+
+error: `Camera2D.world_x` is not allowed in a GPU system
+  --> tests/fail/view_render_and_gpu.12am:27:11
+   |
+27 |     d.x = c.world_x(d.x, 0.0)
+   |           ^^^^^^^^^^^^^^^^^^^ convert coordinates on the CPU, or attach a camera with `camera:` on a `gpu render system`
+
+error: `Camera2D.view_x` is not allowed in a GPU system
+  --> tests/fail/view_render_and_gpu.12am:34:15
+   |
+34 |     Draw.rect(c.view_x(d.x, 0.0), 0, 2, 2, Color(255, 255, 255))
+   |               ^^^^^^^^^^^^^^^^^^ convert coordinates on the CPU, or attach a camera with `camera:` on a `gpu render system`

@@ -728,11 +728,57 @@ int64_t mn_float_round(double value); /* halves away from zero */
 double mn_float_round_digits(double value, int64_t digits);
 
 /* Correctly rounded 64-bit trigonometry (docs/trig.md). Compiled into
- * the program only when ordinary code calls one of them. */
+ * the program only when ordinary code calls one of them or a Camera2D
+ * coordinate conversion method. */
 double mn_sin(double x);
 double mn_cos(double x);
 double mn_tan(double x);
 double mn_atan2(double y, double x);
+
+/* Built-in plain value struct `Camera2D` (32 bytes, all 64-bit Float). */
+typedef struct MnCamera2D {
+    double x;
+    double y;
+    double zoom;
+    double angle;
+} MnCamera2D;
+
+/* Exact 64-bit Camera2D coordinate conversions. The `_raw` helpers live in
+ * midnight_trig.c (pure and reentrant, safe in split loops); `mn_camera2d_bad_zoom`
+ * lives in midnight_rt.c. */
+_Noreturn void mn_camera2d_bad_zoom(double zoom, MnLoc loc);
+double mn_camera2d_world_x_raw(MnCamera2D cam, double vx, double vy, double half_w,
+                               double half_h);
+double mn_camera2d_world_y_raw(MnCamera2D cam, double vx, double vy, double half_w,
+                               double half_h);
+double mn_camera2d_view_x_raw(MnCamera2D cam, double wx, double wy, double half_w,
+                              double half_h);
+double mn_camera2d_view_y_raw(MnCamera2D cam, double wx, double wy, double half_w,
+                              double half_h);
+
+static inline double mn_camera2d_world_x(MnCamera2D cam, double vx, double vy,
+                                         double half_w, double half_h, MnLoc loc) {
+    if (cam.zoom <= 0.0) mn_camera2d_bad_zoom(cam.zoom, loc);
+    return mn_camera2d_world_x_raw(cam, vx, vy, half_w, half_h);
+}
+
+static inline double mn_camera2d_world_y(MnCamera2D cam, double vx, double vy,
+                                         double half_w, double half_h, MnLoc loc) {
+    if (cam.zoom <= 0.0) mn_camera2d_bad_zoom(cam.zoom, loc);
+    return mn_camera2d_world_y_raw(cam, vx, vy, half_w, half_h);
+}
+
+static inline double mn_camera2d_view_x(MnCamera2D cam, double wx, double wy,
+                                        double half_w, double half_h, MnLoc loc) {
+    if (cam.zoom <= 0.0) mn_camera2d_bad_zoom(cam.zoom, loc);
+    return mn_camera2d_view_x_raw(cam, wx, wy, half_w, half_h);
+}
+
+static inline double mn_camera2d_view_y(MnCamera2D cam, double wx, double wy,
+                                        double half_w, double half_h, MnLoc loc) {
+    if (cam.zoom <= 0.0) mn_camera2d_bad_zoom(cam.zoom, loc);
+    return mn_camera2d_view_y_raw(cam, wx, wy, half_w, half_h);
+}
 
 /* Conversions for stores into compact integer fields and elements: a
  * run-time error when the value does not fit. */
@@ -941,6 +987,21 @@ typedef struct MnColor {
     uint8_t a;
 } MnColor;
 
+typedef enum MnFilter {
+    MN_FILTER_CRISP = 0,
+    MN_FILTER_PIXEL = 1,
+    MN_FILTER_SMOOTH = 2,
+} MnFilter;
+
+#define MN_FILTER_COUNT 3
+
+typedef enum MnViewMode {
+    MN_VIEW_WINDOW = 0,
+    MN_VIEW_FIT = 1,
+    MN_VIEW_INTEGER = 2,
+    MN_VIEW_EXPAND = 3,
+} MnViewMode;
+
 typedef struct MnWindow {
     int64_t width;
     int64_t height;
@@ -951,6 +1012,14 @@ typedef struct MnWindow {
     bool focused;
     bool resizable;
 } MnWindow;
+
+typedef struct MnView {
+    double width;
+    double height;
+    double scale;
+    MnColor letterbox;
+    uint8_t filter;
+} MnView;
 
 typedef struct MnWindowResized {
     int64_t width;
@@ -982,6 +1051,7 @@ typedef struct MnButtonEvent {
 typedef struct MnWindowProgram {
     MnWindow *window;
     MnMouse *mouse;
+    MnView *view;
     uint32_t resized;        /* the id of WindowResized */
     uint32_t closed;         /* the id of WindowClosed */
     uint32_t key_pressed;    /* the id of KeyPressed */
@@ -1000,6 +1070,10 @@ extern const MnWindowProgram *mn_window_program;
  * `every`. */
 void mn_window_open(MnString title, int64_t width, int64_t height,
                     bool resizable, MnLoc loc);
+
+/* `View.fit(w, h)`, `View.integer(w, h)`, `View.expand(w, h)`, and `View.reset`. */
+void mn_view_set(MnViewMode mode, int64_t width, int64_t height, MnLoc loc);
+void mn_view_reset(void);
 
 /* `Keyboard.down?`, `Keyboard.pressed?` and `Keyboard.released?` of the
  * key with that number, and the same of `Mouse` for a button. They read

@@ -36,6 +36,9 @@ const RESET_LINE: &str = "#line RESET";
 /// The tag of the struct of the `Window` resource.
 const WINDOW_STRUCT: &str = "mn_window_fields";
 
+/// The tag of the struct of the `View` resource.
+const VIEW_STRUCT: &str = "mn_view_fields";
+
 /// The tag of the struct of the `Mouse` resource.
 const MOUSE_STRUCT: &str = "mn_mouse_fields";
 
@@ -528,6 +531,8 @@ impl<'a> Cx<'a> {
             let name = names::resource(&resource.name);
             if prog.window.is_some_and(|window| window.resource.0 == index) {
                 let _ = writeln!(defs, "static struct {WINDOW_STRUCT} {{");
+            } else if prog.window.is_some_and(|window| window.view.0 == index) {
+                let _ = writeln!(defs, "static struct {VIEW_STRUCT} {{");
             } else if prog.window.is_some_and(|window| window.mouse.0 == index) {
                 let _ = writeln!(defs, "static struct {MOUSE_STRUCT} {{");
             } else {
@@ -563,14 +568,14 @@ impl<'a> Cx<'a> {
     }
 
     /// The resources the drive's `resource` reads: those the program
-    /// declares, not the built-in `Window` and `Mouse`.
+    /// declares, not the built-in `Window`, `View`, and `Mouse`.
     fn drive_resources(&self) -> Vec<usize> {
         let prog = self.prog;
         (0..prog.resources.len())
             .filter(|&index| {
-                !prog
-                    .window
-                    .is_some_and(|window| window.resource.0 == index || window.mouse.0 == index)
+                !prog.window.is_some_and(|window| {
+                    window.resource.0 == index || window.view.0 == index || window.mouse.0 == index
+                })
             })
             .collect()
     }
@@ -727,6 +732,9 @@ impl<'a> Cx<'a> {
                 format!("{name}, {count}")
             }
         };
+        if let Some(camera_id) = prog.camera2d {
+            out.push_str(&self.camera2d_layout(camera_id));
+        }
         if let Some(window) = prog.window {
             out.push_str(&self.window_layout(window));
             if prog.capabilities.draws {
@@ -734,9 +742,10 @@ impl<'a> Cx<'a> {
             }
             let _ = writeln!(
                 out,
-                "static const MnWindowProgram window_program = {{\n    (MnWindow *)&{},\n    (MnMouse *)&{},\n    {},\n    {},\n    {},\n    {},\n    {},\n    {},\n    {},\n    {},\n}};\n",
+                "static const MnWindowProgram window_program = {{\n    (MnWindow *)&{},\n    (MnMouse *)&{},\n    (MnView *)&{},\n    {},\n    {},\n    {},\n    {},\n    {},\n    {},\n    {},\n    {},\n}};\n",
                 names::resource(&prog.resources[window.resource.0].name),
                 names::resource(&prog.resources[window.mouse.0].name),
+                names::resource(&prog.resources[window.view.0].name),
                 window.resized.0,
                 window.closed.0,
                 window.key_pressed.0,
@@ -784,10 +793,28 @@ impl<'a> Cx<'a> {
         out
     }
 
+    /// Assertions that `Camera2D` matches `MnCamera2D`.
+    fn camera2d_layout(&self, id: tir::RecordId) -> String {
+        let name = names::record(&self.prog.records[id.0].name);
+        let mut checks = vec![format!("sizeof({name}) == sizeof(MnCamera2D)")];
+        for field in ["x", "y", "zoom", "angle"] {
+            checks.push(format!(
+                "offsetof({name}, {}) == offsetof(MnCamera2D, {field})",
+                names::field(field)
+            ));
+        }
+        let mut out = String::new();
+        for check in checks {
+            let _ = writeln!(out, "_Static_assert({check}, \"Camera2D layout\");");
+        }
+        out.push('\n');
+        out
+    }
+
     /// Assertions that the window's resources and events are laid out as
-    /// `MnWindow`, `MnColor`, `MnWindowResized`, `MnMouse`, `MnKeyEvent`
-    /// and `MnButtonEvent` in the runtime's header, and that `Key` and
-    /// `MouseButton` have as many variants as it lists.
+    /// `MnWindow`, `MnView`, `MnColor`, `MnWindowResized`, `MnMouse`,
+    /// `MnKeyEvent` and `MnButtonEvent` in the runtime's header, and that
+    /// `Key`, `MouseButton`, and `Filter` have as many variants as it lists.
     fn window_layout(&self, window: tir::Window) -> String {
         let prog = self.prog;
         let event =
@@ -812,6 +839,17 @@ impl<'a> Cx<'a> {
                 names::field(field)
             ));
         }
+        checks.push(format!("sizeof(struct {VIEW_STRUCT}) == sizeof(MnView)"));
+        for field in ["width", "height", "scale", "letterbox", "filter"] {
+            checks.push(format!(
+                "offsetof(struct {VIEW_STRUCT}, {}) == offsetof(MnView, {field})",
+                names::field(field)
+            ));
+        }
+        checks.push(format!(
+            "{} == MN_FILTER_COUNT",
+            prog.enums[window.filter.0].variants.len()
+        ));
         checks.push(format!("sizeof(struct {MOUSE_STRUCT}) == sizeof(MnMouse)"));
         for field in ["x", "y", "wheel_x", "wheel_y", "inside"] {
             checks.push(format!(

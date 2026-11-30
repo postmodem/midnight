@@ -1,0 +1,3 @@
+# `Camera2D` coordinate methods panic cleanly on zoom <= 0.0.
+cam = Camera2D(zoom: 0.0)
+puts cam.world_x(10, 20)

@@ -1,0 +1,95 @@
+error: not a constant expression
+ --> tests/fail/view_and_camera.12am:4:9
+  |
+4 | BAD_W = View.width
+  |         ^^^^^^^^^^ a constant's value can use literals, constants, enum variants, operators, constructors, list literals and `Math` functions
+
+error: not a constant expression
+ --> tests/fail/view_and_camera.12am:5:9
+  |
+5 | BAD_C = Camera2D().world_x(0, 0)
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^ a constant's value can use literals, constants, enum variants, operators, constructors, list literals and `Math` functions
+
+error: can't assign to `View.width`
+ --> tests/fail/view_and_camera.12am:7:1
+  |
+7 | View.width = 100.0
+  | ^^^^^^^^^^ `View.width` is read-only; only `View.letterbox` and `View.filter` can be assigned
+
+error: can't assign to `View.height`
+ --> tests/fail/view_and_camera.12am:8:1
+  |
+8 | View.height = 100.0
+  | ^^^^^^^^^^^ `View.height` is read-only; only `View.letterbox` and `View.filter` can be assigned
+
+error: can't assign to `View.scale`
+ --> tests/fail/view_and_camera.12am:9:1
+  |
+9 | View.scale = 2.0
+  | ^^^^^^^^^^ `View.scale` is read-only; only `View.letterbox` and `View.filter` can be assigned
+
+error: `View.fit` has no value
+  --> tests/fail/view_and_camera.12am:10:5
+   |
+10 | x = View.fit(320, 200)
+   |     ^^^^^^^^^^^^^^^^^^ it sets the view scaling: write it as a statement of its own
+
+error: `View.reset` has no value
+  --> tests/fail/view_and_camera.12am:11:5
+   |
+11 | y = View.reset
+   |     ^^^^^^^^^^ it sets the view scaling: write it as a statement of its own
+
+error: `View.reset` takes no arguments
+  --> tests/fail/view_and_camera.12am:12:11
+   |
+12 | View.reset()
+   |           ^^ write `View.reset` without parentheses
+
+error: `View.width` is a field, not a method
+  --> tests/fail/view_and_camera.12am:13:11
+   |
+13 | puts View.width()
+   |           ^^^^^ read it without parentheses
+
+error: unknown member `size` for `View`
+  --> tests/fail/view_and_camera.12am:14:11
+   |
+14 | puts View.size
+   |           ^^^^ use `View.fit(w, h)`, `View.integer(w, h)`, or `View.expand(w, h)`
+
+error: unknown member `scale_mode` for `View`
+  --> tests/fail/view_and_camera.12am:15:11
+   |
+15 | puts View.scale_mode
+   |           ^^^^^^^^^^ use `View.fit(w, h)`, `View.integer(w, h)`, `View.expand(w, h)`, or `View.reset`
+
+error: unknown member `smooth` for `View`
+  --> tests/fail/view_and_camera.12am:16:11
+   |
+16 | puts View.smooth
+   |           ^^^^^^ set `View.filter = Filter::Pixel` or `Filter::Smooth`
+
+error: unknown type `Camera`
+  --> tests/fail/view_and_camera.12am:17:6
+   |
+17 | c1 = Camera()
+   |      ^^^^^^ the 2D camera type is `Camera2D`: write `Camera2D(x: 0, y: 0, zoom: 1.0, angle: 0.0)`
+
+error: unknown type `Camera2d`
+  --> tests/fail/view_and_camera.12am:18:5
+   |
+18 | c2: Camera2d = Camera2D()
+   |     ^^^^^^^^ the 2D camera type is `Camera2D`: write `Camera2D(x: 0, y: 0, zoom: 1.0, angle: 0.0)`
+
+error: `View.fit` takes 2 arguments, but none were given
+  --> tests/fail/view_and_camera.12am:19:1
+   |
+19 | View.fit
+   | ^^^^^^^^ write `View.fit(width, height)`
+
+error: expected `Int`, found `Float`
+  --> tests/fail/view_and_camera.12am:20:19
+   |
+20 | View.integer(320, 200.5)
+   |                   ^^^^^ a `Float` does not convert to `Int`; use `to_i`, `floor`, `ceil` or `round`

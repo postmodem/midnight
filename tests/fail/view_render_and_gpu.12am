@@ -1,0 +1,38 @@
+# expect: `View.*` mutations forbidden in `render system`, `gpu system`, and `when:`; `Camera2D` methods forbidden in GPU systems; `Camera2D` in GPU query component rejected for 64-bit `Float`
+# at: render system, gpu system, gpu render system, and guard
+
+component Holder
+  cam: Camera2D
+end
+
+component Dot
+  x: Float32 = 0.0
+end
+
+render system bad_render
+  View.fit(320, 200)
+  View.reset
+  View.letterbox = Color(1, 2, 3)
+  View.filter = Filter::Pixel
+end
+
+gpu system bad_gpu
+  every Holder do |h|
+    z = h.cam.x
+  end
+  every Dot do |d|
+    View.expand(320, 200)
+    View.reset
+    c = Camera2D()
+    d.x = c.world_x(d.x, 0.0)
+  end
+end
+
+gpu render system bad_gpu_render
+  every Dot do |d|
+    c = Camera2D()
+    Draw.rect(c.view_x(d.x, 0.0), 0, 2, 2, Color(255, 255, 255))
+  end
+end
+
+Window.open("Bad", 320, 200)

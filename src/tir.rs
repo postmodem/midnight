@@ -187,10 +187,12 @@ pub struct Program {
     pub systems: Vec<System>,
     /// The top-level statements, in order.
     pub main: Body,
-    /// Set when the program has a window: when it names `Window`,
+    /// Set when the program has a window: when it names `Window`, `View`,
     /// `WindowResized`, `WindowClosed`, `Keyboard`, `Mouse`, `Draw` or one
     /// of the events of the keyboard, the mouse and the focus.
     pub window: Option<Window>,
+    /// Set when the program names the built-in `Camera2D` value struct.
+    pub camera2d: Option<RecordId>,
     /// Declared images and sheets, in declaration order (files in the order
     /// loaded). At run time they are numbered from 1 (`id.0 + 1`).
     pub images: Vec<ImageDecl>,
@@ -340,7 +342,14 @@ impl Capabilities {
                 && matches!(
                     expr.kind,
                     ExprKind::Builtin {
-                        op: Builtin::Sin | Builtin::Cos | Builtin::Tan | Builtin::Atan2,
+                        op: Builtin::Sin
+                            | Builtin::Cos
+                            | Builtin::Tan
+                            | Builtin::Atan2
+                            | Builtin::Camera2DWorldX
+                            | Builtin::Camera2DWorldY
+                            | Builtin::Camera2DViewX
+                            | Builtin::Camera2DViewY,
                         ..
                     }
                 )
@@ -386,8 +395,14 @@ pub struct Window {
     /// the runtime assigns the others when a tick begins and in
     /// [`StmtKind::WindowOpen`].
     pub resource: ResourceId,
+    /// `View`. Its fields, in order: `width`, `height`, `scale` (`Float`),
+    /// `letterbox` (`Color`), and `filter` (`Filter`). The program assigns
+    /// `letterbox` and `filter`; the runtime assigns the rest.
+    pub view: ResourceId,
     /// The struct `Color`: `r`, `g`, `b`, `a`, each a `UInt8`.
     pub color: RecordId,
+    /// The enum `Filter`: `Crisp`, `Pixel`, `Smooth`.
+    pub filter: EnumId,
     /// `WindowResized`: `width`, `height`, `pixel_width`, `pixel_height`.
     pub resized: EventId,
     /// `WindowClosed`, with no fields.
@@ -408,6 +423,32 @@ pub struct Window {
     /// `WindowFocused` and `WindowUnfocused`, with no fields.
     pub focused: EventId,
     pub unfocused: EventId,
+}
+
+/// Which logical scaling statement of `View` was called.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewMode {
+    Fit,
+    Integer,
+    Expand,
+}
+
+impl ViewMode {
+    pub fn name(self) -> &'static str {
+        match self {
+            ViewMode::Fit => "View.fit",
+            ViewMode::Integer => "View.integer",
+            ViewMode::Expand => "View.expand",
+        }
+    }
+
+    pub fn deed(self) -> Deed {
+        match self {
+            ViewMode::Fit => Deed::ViewFit,
+            ViewMode::Integer => Deed::ViewInteger,
+            ViewMode::Expand => Deed::ViewExpand,
+        }
+    }
 }
 
 /// `Keyboard.down?(key)` and the other queries of the keyboard and the
@@ -684,6 +725,15 @@ pub enum StmtKind {
         height: Expr,
         resizable: Option<Expr>,
     },
+    /// `View.fit(w, h)`, `View.integer(w, h)`, or `View.expand(w, h)`: two
+    /// `Int`s evaluated left to right.
+    ViewMode {
+        mode: ViewMode,
+        width: Expr,
+        height: Expr,
+    },
+    /// `View.reset`: restores the default window-native view mode.
+    ViewReset,
     /// `Draw.rect(…)`, the other shapes and `Draw.text(…)`: `args` holds
     /// every argument in source order, of the types of
     /// [`Shape::param_types`] and then a `Color`; they are evaluated in that
@@ -996,6 +1046,10 @@ pub enum Deed {
     WorldTick,
     WorldRun,
     WindowOpen,
+    ViewFit,
+    ViewInteger,
+    ViewExpand,
+    ViewReset,
     /// A `break` that leaves the `each`. Never in a [`Summary`].
     Break,
     /// A `return` in the block. Never in a [`Summary`].
@@ -1019,6 +1073,10 @@ impl Deed {
             Deed::WorldTick => "World.tick",
             Deed::WorldRun => "World.run",
             Deed::WindowOpen => "Window.open",
+            Deed::ViewFit => "View.fit",
+            Deed::ViewInteger => "View.integer",
+            Deed::ViewExpand => "View.expand",
+            Deed::ViewReset => "View.reset",
             Deed::Break => "break",
             Deed::Return => "return",
         }
@@ -1491,6 +1549,15 @@ pub enum Builtin {
     ImageTurnCcw,
     /// (Image) -> Image; turned 180 degrees (empty stays empty).
     ImageTurn180,
+
+    /// (Camera2D, Float vx, Float vy) -> Float; CPU-only exact 64-bit conversion.
+    Camera2DWorldX,
+    /// (Camera2D, Float vx, Float vy) -> Float; CPU-only exact 64-bit conversion.
+    Camera2DWorldY,
+    /// (Camera2D, Float wx, Float wy) -> Float; CPU-only exact 64-bit conversion.
+    Camera2DViewX,
+    /// (Camera2D, Float wx, Float wy) -> Float; CPU-only exact 64-bit conversion.
+    Camera2DViewY,
 }
 
 /// Shared immutable traversal over a typed program, parents first.
@@ -1607,6 +1674,11 @@ pub mod visit {
                     expr_with_depth(resizable, depth, f);
                 }
             }
+            StmtKind::ViewMode { width, height, .. } => {
+                expr_with_depth(width, depth, f);
+                expr_with_depth(height, depth, f);
+            }
+            StmtKind::ViewReset => {}
             StmtKind::Draw { args, .. } => {
                 for arg in args {
                     expr_with_depth(arg, depth, f);

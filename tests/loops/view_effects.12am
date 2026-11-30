@@ -1,0 +1,50 @@
+# expect: `View.letterbox =` / `View.filter =` keep an `every` on one core under Rule 2, `View.fit/integer/expand/reset` under Rule 6, while `View.width` and `Camera2D.world_x` stay on cores
+
+component Item
+  x: Float = 0.0
+  y: Float = 0.0
+end
+
+system view_writes
+  every Item do |it|
+    if it.x > 0
+      View.letterbox = Color(1, 2, 3)
+    end
+  end
+  every Item do |it|
+    if it.x > 0
+      View.filter = Filter::Pixel
+    end
+  end
+  every Item do |it|
+    if it.x > 0
+      View.fit(320, 200)
+    end
+  end
+  every Item do |it|
+    if it.x > 0
+      View.integer(320, 200)
+    end
+  end
+  every Item do |it|
+    if it.x > 0
+      View.expand(320, 200)
+    end
+  end
+  every Item do |it|
+    if it.x > 0
+      View.reset
+    end
+  end
+end
+
+system cam_cores
+  cam = Camera2D(x: 10.0, y: 20.0, zoom: 2.0, angle: 0.5)
+  every Item do |it|
+    it.x = cam.world_x(it.x, View.width)
+  end
+end
+
+spawn Item(1.0, 2.0)
+Window.open("ViewLoops", 320, 200)
+World.tick

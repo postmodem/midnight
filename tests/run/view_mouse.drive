@@ -1,0 +1,22 @@
+tick
+mouse move 40 200
+mouse down Left
+tick
+blur
+focus
+tick
+mouse move 80 0
+tick
+mouse move 720 0
+tick
+mouse move 400 200
+mouse down Right
+tick
+scale 1.5
+tick
+close
+tick
+tick
+tick
+close
+tick

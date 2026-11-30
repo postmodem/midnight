@@ -5,17 +5,17 @@ component Dot
   x: Float32
 end
 
-resource View
+resource Display
   show: Bool = false
 end
 
 system toggle
   if Time.tick == 1
-    View.show = true
+    Display.show = true
   end
 end
 
-gpu render system show_dots when: View.show
+gpu render system show_dots when: Display.show
   every Dot do |d|
     Draw.rect(d.x, 4, 4, 4, Color(255, 255, 255))
   end

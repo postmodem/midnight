@@ -522,6 +522,12 @@ impl<'a> Checker<'a> {
                 );
                 None
             }
+            None if matches!(name, "Camera" | "Camera2d") => {
+                if let Some(hint) = super::draw_hint(name) {
+                    self.err_label(format!("unknown type `{name}`"), ty.span, hint);
+                }
+                None
+            }
             None => {
                 let mut candidates = self.type_names();
                 candidates.extend(BUILTIN_TYPES.iter().map(|n| n.to_string()));

@@ -1,0 +1,72 @@
+# Windowless program using `Camera2D` and `Filter` alone (neither forces a
+# window): defaults, constants, equality, `to_s`, `Filter` exhaustiveness,
+# exact 64-bit `world_x`/`world_y`/`view_x`/`view_y` round-trips, non-finite
+# handling, and split-loop (`Run::Cores`) safety.
+
+DEFAULT_CAM = Camera2D()
+BASE_CAM = Camera2D(x: 100.0, y: 50.0, zoom: 2.0, angle: 0.0)
+ROT_CAM = Camera2D(10.0, 20.0, 2.0, Math::PI / 2.0)
+DEFAULT_FILTER = Filter::Pixel
+
+component Sample
+  vx: Float
+  vy: Float
+  wx: Float = 0.0
+  wy: Float = 0.0
+end
+
+system convert_cores
+  cam = BASE_CAM
+  every Sample do |s|
+    s.wx = cam.world_x(s.vx, s.vy)
+    s.wy = cam.world_y(s.vx, s.vy)
+  end
+end
+
+def filter_code(f: Filter) -> Int
+  case f
+  when Filter::Crisp
+    0
+  when Filter::Pixel
+    1
+  when Filter::Smooth
+    2
+  end
+end
+
+puts "default=#{DEFAULT_CAM}"
+puts "eq=#{DEFAULT_CAM == Camera2D(0.0, 0.0, 1.0, 0.0)} ne=#{DEFAULT_CAM != BASE_CAM}"
+puts "filter=#{DEFAULT_FILTER} codes=#{filter_code(Filter::Crisp)},#{filter_code(Filter::Pixel)},#{filter_code(Filter::Smooth)}"
+
+# No window => half_w = 0.0, half_h = 0.0.
+puts "unrot world=(#{BASE_CAM.world_x(40, -20)}, #{BASE_CAM.world_y(40, -20)})"
+puts "unrot view=(#{BASE_CAM.view_x(120, 40)}, #{BASE_CAM.view_y(120, 40)})"
+
+# 90-degree clockwise camera rotation in y-down space:
+# world (10, 10) -> dx=0, dy=-10 -> u = -10, v = 0 -> view (-20, 0).
+vx = ROT_CAM.view_x(10.0, 10.0)
+vy = ROT_CAM.view_y(10.0, 10.0)
+rx = ROT_CAM.world_x(vx, vy)
+ry = ROT_CAM.world_y(vx, vy)
+puts "rot90 view=(#{vx.round(6)}, #{vy.round(6)}) roundtrip=(#{rx.round(6)}, #{ry.round(6)})"
+
+# Arbitrary angle round-trip in 64-bit Float.
+arb = Camera2D(x: -12.5, y: 34.25, zoom: 1.75, angle: 0.73)
+avx = arb.view_x(55.5, -18.75)
+avy = arb.view_y(55.5, -18.75)
+arx = arb.world_x(avx, avy)
+ary = arb.world_y(avx, avy)
+puts "arb roundtrip err_x=#{(arx - 55.5).abs < 1.0e-12} err_y=#{(ary - (-18.75)).abs < 1.0e-12}"
+
+# Non-finite zoom (+Inf, NaN) and non-finite coords return NaN without panicking.
+inf = 1.0 / 0.0
+nan = 0.0 / 0.0
+puts "inf_zoom=#{Camera2D(zoom: inf).world_x(1, 2).nan?} nan_zoom=#{Camera2D(zoom: nan).view_y(1, 2).nan?}"
+puts "nan_coord=#{BASE_CAM.world_x(nan, 0).nan?} inf_angle=#{Camera2D(angle: inf).view_x(0, 0).nan?}"
+
+spawn Sample(20.0, 10.0)
+spawn Sample(-40.0, 30.0)
+World.tick
+every Sample do |s|
+  puts "sample (#{s.vx}, #{s.vy}) -> (#{s.wx}, #{s.wy})"
+end

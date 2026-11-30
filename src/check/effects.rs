@@ -305,6 +305,18 @@ impl<'p> Scan<'_, 'p> {
                     self.expr(resizable, depth);
                 }
             }
+            StmtKind::ViewMode {
+                mode,
+                width,
+                height,
+            } => {
+                self.effect(EffectKind::Does(mode.deed()), span);
+                self.expr(width, depth);
+                self.expr(height, depth);
+            }
+            StmtKind::ViewReset => {
+                self.effect(EffectKind::Does(Deed::ViewReset), span);
+            }
             StmtKind::Draw { args, .. } => {
                 self.effect(EffectKind::Draw, span);
                 for arg in args {
@@ -765,6 +777,12 @@ impl Weigher<'_> {
                 }
                 total.plus(8)
             }
+            StmtKind::ViewMode { width, height, .. } => {
+                let mut total = self.expr(width, locals);
+                total.add(self.expr(height, locals));
+                total.plus(8)
+            }
+            StmtKind::ViewReset => Poly::constant(8),
             StmtKind::Draw { args, .. } => self.exprs(args, locals).plus(8),
         }
     }

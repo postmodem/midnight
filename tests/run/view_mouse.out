@@ -1,0 +1,21 @@
+before open: mouse (0.0, 0.0) inside=false
+after open: mouse (0.0, 0.0) inside=false
+t0 mouse (0.0, 0.0) inside=false view=320.0x200.0
+t1 down Left (-20.0, 100.0)
+t1 mouse (-20.0, 100.0) inside=false view=320.0x200.0
+t2 up Left (-20.0, 100.0)
+t2 mouse (-20.0, 100.0) inside=false view=320.0x200.0
+t3 mouse (0.0, 0.0) inside=true view=320.0x200.0
+t4 mouse (320.0, 0.0) inside=false view=320.0x200.0
+t4 after mid-tick expand: mouse (320.0, 0.0) inside=false view=400.0x200.0
+t5 down Right (200.0, 100.0)
+t5 mouse (200.0, 100.0) inside=true view=400.0x200.0
+t6 mouse (200.0, 100.0) inside=true view=400.0x200.0
+t7 up Right (200.0, 100.0)
+t7 mouse (200.0, 100.0) inside=false view=400.0x200.0
+after close: mouse (200.0, 100.0) inside=false
+t8 mouse (200.0, 100.0) inside=false view=400.0x200.0
+tick after close: mouse (200.0, 100.0) inside=false
+after reopen: mouse (200.0, 100.0) inside=false
+t9 mouse (0.0, 0.0) inside=false view=400.0x200.0
+t10 mouse (0.0, 0.0) inside=false view=400.0x200.0

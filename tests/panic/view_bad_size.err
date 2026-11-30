@@ -1,0 +1,1 @@
+tests/panic/view_bad_size.12am:10: runtime error: View.fit: a width of 0 is less than 1

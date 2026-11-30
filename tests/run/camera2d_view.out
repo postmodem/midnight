@@ -1,0 +1,6 @@
+before open view=(0.0, 0.0)
+fit view_center=(160.0, 100.0)
+fit world_center=(100.0, 50.0)
+fit world_tl=(20.0, 0.0)
+click view=(160.0, 100.0) world=(100.0, 50.0)
+click view=(0.0, 0.0) world=(20.0, 0.0)

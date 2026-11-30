@@ -1,0 +1,8 @@
+mouse move 320 200
+mouse down Left
+tick
+mouse move 0 0
+mouse down Right
+tick
+close
+tick

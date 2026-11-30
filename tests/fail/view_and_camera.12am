@@ -1,0 +1,20 @@
+# expect: `View` read-only fields, statement-as-value, empty parens, toolkit aliases, non-constant `View.width` and `Camera2D.world_x`, and `Camera`/`Camera2d` hints
+# at: lines 4-5, non-constant; lines 7-9, read-only fields; lines 10-11, statement as value; lines 12-13, empty parens; lines 14-18, toolkit aliases; lines 19-20, bad arguments
+
+BAD_W = View.width
+BAD_C = Camera2D().world_x(0, 0)
+
+View.width = 100.0
+View.height = 100.0
+View.scale = 2.0
+x = View.fit(320, 200)
+y = View.reset
+View.reset()
+puts View.width()
+puts View.size
+puts View.scale_mode
+puts View.smooth
+c1 = Camera()
+c2: Camera2d = Camera2D()
+View.fit
+View.integer(320, 200.5)

@@ -79,7 +79,10 @@ const BUILTIN_NAMES: &[&str] = &[
     "UInt16",
     "UInt32",
     "Window",
+    "View",
     "Color",
+    "Filter",
+    "Camera2D",
     "WindowResized",
     "WindowClosed",
     "Key",
@@ -271,6 +274,7 @@ enum ReadOnly {
     TimeField(&'static str),
     TimeAlpha,
     WindowField(String),
+    ViewField(String),
     MouseField(String),
 }
 
@@ -305,6 +309,11 @@ impl ReadOnly {
             ReadOnly::TimeAlpha => "only the runtime sets the interpolation fraction".to_string(),
             ReadOnly::WindowField(name) => {
                 format!("`Window.{name}` is read-only; only `Window.background` can be assigned")
+            }
+            ReadOnly::ViewField(name) => {
+                format!(
+                    "`View.{name}` is read-only; only `View.letterbox` and `View.filter` can be assigned"
+                )
             }
             ReadOnly::MouseField(name) => {
                 format!("`Mouse.{name}` is read-only: the runtime sets it when a tick begins")
@@ -554,6 +563,12 @@ fn draw_hint(name: &str) -> Option<String> {
         "lerp_angle" => {
             return Some("write `Math.lerp_angle(from, to, t)`".to_string());
         }
+        "Camera" | "Camera2d" => {
+            return Some(
+                "the 2D camera type is `Camera2D`: write `Camera2D(x: 0, y: 0, zoom: 1.0, angle: 0.0)`"
+                    .to_string(),
+            );
+        }
         _ => {}
     }
     let shape = match name {
@@ -653,7 +668,9 @@ impl<'a> Checker<'a> {
         };
         Some(tir::Window {
             resource: resource("Window")?,
+            view: resource("View")?,
             color: record("Color")?,
+            filter: enumeration("Filter")?,
             resized: event("WindowResized")?,
             closed: event("WindowClosed")?,
             mouse: resource("Mouse")?,
@@ -666,6 +683,14 @@ impl<'a> Checker<'a> {
             focused: event("WindowFocused")?,
             unfocused: event("WindowUnfocused")?,
         })
+    }
+
+    /// The built-in `Camera2D` record id, when the program names it.
+    fn camera2d_id(&self) -> Option<RecordId> {
+        match self.globals.get("Camera2D") {
+            Some((Global::Record(id), span)) if self.is_builtin(*span) => Some(*id),
+            _ => None,
+        }
     }
 
     /// Whether a declaration is one of the built-in ones.
@@ -1075,6 +1100,7 @@ impl<'a> Checker<'a> {
 
         const CHECKED: &str = "a program without errors is fully typed";
         let window = self.window();
+        let camera2d = self.camera2d_id();
         let rets: Vec<Type> = self
             .funcs
             .iter()
@@ -1246,6 +1272,7 @@ impl<'a> Checker<'a> {
             systems,
             main,
             window,
+            camera2d,
             images,
             capabilities: tir::Capabilities::default(),
         };

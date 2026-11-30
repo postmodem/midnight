@@ -5430,6 +5430,10 @@ fn query_errors() {
             "resource Mouse",
             "resource: `Mouse` is built in; `resource` reads the program's own resources",
         ),
+        (
+            "resource View",
+            "resource: `View` is built in; `resource` reads the program's own resources",
+        ),
         ("resource", no_resource),
         ("resource Score Score", no_resource),
         ("resource Score!", no_resource),
@@ -10182,7 +10186,9 @@ puts()
 puts(bar())
 puts(\"#hello\")
 puts(\"#{foo()}\")
-puts(Time.tick(), World.count(), Window.open?(), Window.focused?(), Window.resizable?(), Mouse.inside?(), Window.width(), Mouse.x())
+puts(Time.tick(), World.count(), Window.open?(), Window.focused?(), Window.resizable?(), Mouse.inside?(), Window.width(), Mouse.x(), View.width(), View.height(), View.scale(), View.letterbox(), View.filter())
+puts(Camera2D())
+View.reset()
 puts(r, t, len, neg, chained, n_vals, f_abs, f_ints, f_nan, s_vals, s_empty, s_case, s_f)
 puts(xs_len, xs_empty, xs_first, xs_last, xs_pop, xs_str, b_str, n_str, f_str)
 puts(img_w, img_fx, walk_n, walk_f, alive, e_str, COPY, FRAMES, NONE)
@@ -10339,7 +10345,9 @@ puts
 puts bar
 puts \"#hello\"
 puts \"#{foo}\"
-puts Time.tick, World.count, Window.open?, Window.focused?, Window.resizable?, Mouse.inside?, Window.width, Mouse.x
+puts Time.tick, World.count, Window.open?, Window.focused?, Window.resizable?, Mouse.inside?, Window.width, Mouse.x, View.width, View.height, View.scale, View.letterbox, View.filter
+puts Camera2D()
+View.reset
 puts r, t, len, neg, chained, n_vals, f_abs, f_ints, f_nan, s_vals, s_empty, s_case, s_f
 puts xs_len, xs_empty, xs_first, xs_last, xs_pop, xs_str, b_str, n_str, f_str
 puts img_w, img_fx, walk_n, walk_f, alive, e_str, COPY, FRAMES, NONE

@@ -71,6 +71,11 @@ pub(super) fn stmt(s: &mut Stmt, f: Visit<'_>) {
                 expr(resizable, f);
             }
         }
+        StmtKind::ViewMode { width, height, .. } => {
+            expr(width, f);
+            expr(height, f);
+        }
+        StmtKind::ViewReset => {}
         StmtKind::Draw { args, .. } => {
             for arg in args {
                 expr(arg, f);

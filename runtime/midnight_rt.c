@@ -2273,6 +2273,17 @@ static MN_MAYBE_UNUSED void say_buffers_alive(int64_t count) {
     mn_j_say(&b);
 }
 
+_Noreturn void mn_camera2d_bad_zoom(double zoom, MnLoc loc) {
+    MnBuilder b = {0};
+    mn_sb_float(&b, zoom);
+    char buf[64];
+    size_t n = b.len < (int64_t)(sizeof buf - 1) ? (size_t)b.len : sizeof buf - 1;
+    if (n > 0) memcpy(buf, b.bytes, n);
+    buf[n] = '\0';
+    free(b.bytes);
+    mn_panic(loc, "Camera2D: zoom must be positive, got %s", buf);
+}
+
 void mn_finish(void) {
     mn_drive_finish();
 #ifdef MN_GPU

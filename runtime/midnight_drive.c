@@ -492,7 +492,7 @@ static void drive_query(const char *text) {
 
 /* Carries out `resource NAME`, `text` the command as written. */
 static void drive_resource(const char *text) {
-    static const char *const builtins[] = {"Time", "Window", "Keyboard", "Mouse"};
+    static const char *const builtins[] = {"Time", "Window", "View", "Keyboard", "Mouse"};
     const char *at = text + 8;
     Token name = next_token(&at);
     if (name.kind != TOKEN_NAME || next_token(&at).kind != TOKEN_END) {

@@ -78,6 +78,36 @@ fn window_open(expr: &ast::Expr) -> Option<&[ast::Arg]> {
     }
 }
 
+/// The member name, optional argument list, and optional empty-parens span of
+/// `View.fit`, `View.integer`, `View.expand`, or `View.reset` written as a
+/// statement.
+struct ViewStmtForm<'a> {
+    name: &'a ast::Ident,
+    args: Option<&'a [ast::Arg]>,
+    parens: Option<Span>,
+}
+
+fn view_stmt_form(expr: &ast::Expr) -> Option<ViewStmtForm<'_>> {
+    match &expr.kind {
+        ast::ExprKind::Member {
+            recv,
+            name,
+            args,
+            parens,
+            block: None,
+        } if matches!(&recv.kind, ast::ExprKind::Const(owner) if owner == "View")
+            && matches!(name.name.as_str(), "fit" | "integer" | "expand" | "reset") =>
+        {
+            Some(ViewStmtForm {
+                name,
+                args: args.as_deref(),
+                parens: *parens,
+            })
+        }
+        _ => None,
+    }
+}
+
 impl Checker<'_> {
     /// Checks the block of a whole body in a scope of its own.
     pub(super) fn block(
@@ -124,6 +154,7 @@ impl Checker<'_> {
                 && !is_loop(e)
                 && window_open(e).is_none()
                 && draw_form(e).is_none()
+                && view_stmt_form(e).is_none()
             {
                 match self.expr(e, mode, expected) {
                     None => tail = Tail::Poison,
@@ -149,6 +180,9 @@ impl Checker<'_> {
             ast::StmtKind::Expr(e) => match (&e.kind, window_open(e)) {
                 _ if let Some((recv, name, args)) = draw_form(e) => {
                     self.draw(recv, name, args, e.span)?
+                }
+                _ if let Some(form) = view_stmt_form(e) => {
+                    self.view_stmt(form.name, form.args, form.parens, e.span)?
                 }
                 (_, Some(args)) => self.window_open(args, e.span)?,
                 (
@@ -675,6 +709,66 @@ impl Checker<'_> {
             width: values.next()?,
             height: values.next()?,
             resizable,
+        })
+    }
+
+    /// `View.fit(w, h)`, `View.integer(w, h)`, `View.expand(w, h)`, or `View.reset`.
+    fn view_stmt(
+        &mut self,
+        name: &ast::Ident,
+        args: Option<&[ast::Arg]>,
+        parens: Option<Span>,
+        span: Span,
+    ) -> Option<StmtKind> {
+        if name.name == "reset" {
+            let args = args.unwrap_or(&[]);
+            self.no_keywords("View.reset", args);
+            if !self.arity("View.reset", 0, args.len(), span) {
+                for arg in args {
+                    self.probe(&arg.value);
+                }
+                return None;
+            }
+            if let Some(parens) = parens {
+                self.reject_empty_call_parens(
+                    "View.reset",
+                    "View.reset",
+                    name.span.end,
+                    parens,
+                    false,
+                    Some("View.reset"),
+                );
+            }
+            return Some(StmtKind::ViewReset);
+        }
+        let mode = match name.name.as_str() {
+            "fit" => tir::ViewMode::Fit,
+            "integer" => tir::ViewMode::Integer,
+            "expand" => tir::ViewMode::Expand,
+            _ => unreachable!("checked by view_stmt_form"),
+        };
+        let method = mode.name();
+        let Some(args) = args else {
+            self.err_label(
+                format!("`{method}` takes 2 arguments, but none were given"),
+                span,
+                format!("write `{method}(width, height)`"),
+            );
+            return None;
+        };
+        self.no_keywords(method, args);
+        let width = args.first().and_then(|a| self.store(&a.value, &Type::Int));
+        let height = args.get(1).and_then(|a| self.store(&a.value, &Type::Int));
+        for arg in args.iter().skip(2) {
+            self.probe(&arg.value);
+        }
+        if !self.arity(method, 2, args.len(), span) {
+            return None;
+        }
+        Some(StmtKind::ViewMode {
+            mode,
+            width: width?,
+            height: height?,
         })
     }
 
