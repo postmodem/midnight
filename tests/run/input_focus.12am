@@ -4,7 +4,7 @@
 # WindowUnfocused, and nothing is held in the ticks after it; a window
 # opened again begins as the first did.
 
-def state()
+def state
   "focused #{Window.focused?}, A down #{Keyboard.down?(Key::A)}, Left down #{Mouse.down?(MouseButton::Left)}, inside #{Mouse.inside?}, at #{Mouse.x}, #{Mouse.y}"
 end
 

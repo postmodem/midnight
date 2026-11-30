@@ -2245,8 +2245,18 @@ fn a_variable_is_not_called() {
         "total",
         "`total` is a variable; `total(…)` always calls a function",
     );
-    // A function of that name is still called.
-    ok(&with("greet = 5\ngreet()\nputs greet"));
+    // Shadowing a zero-argument function reports the shadow with a note.
+    let text = with("greet = 5\ngreet()\nputs greet");
+    assert_error(
+        &text,
+        "`greet` is shadowed by a local variable",
+        "greet()",
+        "rename the local to call `greet`, or write `greet` for the variable",
+    );
+    assert_eq!(
+        note(&text),
+        ("`greet` is defined here".to_string(), "greet".to_string())
+    );
 }
 
 #[test]
@@ -2559,13 +2569,13 @@ def active?
   return true if Time.tick > 0
   false
 end
-system a when: active?()
+system a when: active?
 end
 ");
 
     // Local list mutations inside a helper `def` or `if` branch in `when:` are allowed.
     ok("\
-def check_local() -> Bool
+def check_local -> Bool
   xs: [Int] = [1, 2]
   xs.push(3)
   xs.pop
@@ -2573,7 +2583,7 @@ def check_local() -> Bool
   xs.clear
   xs.length == 0
 end
-system a when: check_local()
+system a when: check_local
 end
 system b when: if true
   ys: [Int] = [1]
@@ -2597,12 +2607,12 @@ struct S
     S(x + other.x)
   end
 end
-def helper() -> Bool
+def helper -> Bool
   s = S(1)
   s += S(2)
   s.x > 0
 end
-system a when: helper()
+system a when: helper
 end
 ";
     assert_error(
@@ -2622,19 +2632,19 @@ end
 
     // Helper that reads Time.alpha AND draws is rejected in a render system's `when:`.
     let alpha_and_draw = "\
-def sneak() -> Bool
+def sneak -> Bool
   a = Time.alpha
   Draw.rect(a, 0, 4, 4, Color(255, 255, 255))
   true
 end
-render system show when: sneak()
+render system show when: sneak
 end
 Window.open(\"T\", 64, 64)
 ";
     assert_error(
         alpha_and_draw,
         "`sneak` draws and cannot be called from a `when:` guard",
-        "sneak()",
+        "sneak",
         "called from a `when:` guard here",
     );
 
@@ -2672,7 +2682,7 @@ Window.open(\"T\", 64, 64)
 def show_now
   Time.alpha >= 0.5
 end
-render system show when: show_now()
+render system show when: show_now
   Draw.rect(0, 0, 4, 4, Color(255, 255, 255))
 end
 Window.open(\"T\", 64, 64)
@@ -2692,10 +2702,225 @@ Window.open(\"T\", 64, 64)
 def ready
   Time.tick >= 1
 end
-system step when: ready()
+system step when: ready
   puts Time.tick
 end
 ");
     let guard = deferred.systems[0].guard.as_ref().expect("guard");
     assert_eq!(guard.block.value.as_ref().expect("value").ty, Type::Bool);
+}
+
+#[test]
+fn bare_calls_defs_and_commands() {
+    // Zero-parameter `def` rejects empty `()`; `def +()` keeps its operator-arity error.
+    assert_error(
+        "def reset()\nend\n",
+        "`reset` takes no parameters",
+        "()",
+        "write `def reset` without parentheses",
+    );
+    assert_error(
+        "struct V\n  x: Float\n  def -@() -> V\n    V(-x)\n  end\nend\n",
+        "`-@` takes no parameters",
+        "()",
+        "write `def -@` without parentheses",
+    );
+    assert_error(
+        "struct V\n  x: Float\n  def +() -> V\n    self\n  end\nend\n",
+        "operator method `+` takes 1 parameter, but none are declared",
+        "+",
+        "",
+    );
+
+    // Zero-argument functions, optional-argument built-ins, methods, namespaces, loops.
+    one(
+        "greet()",
+        "`greet` takes no arguments",
+        "()",
+        "write `greet` without parentheses",
+    );
+    one(
+        "puts clock()",
+        "`clock` takes no arguments",
+        "()",
+        "write `clock` without parentheses",
+    );
+    one(
+        "puts rand()",
+        "`rand` with no arguments takes no parentheses",
+        "()",
+        "write `rand` without parentheses",
+    );
+    one(
+        "srand()",
+        "`srand` with no arguments takes no parentheses",
+        "()",
+        "write `srand` without parentheses",
+    );
+    one(
+        "exit()",
+        "`exit` with no arguments takes no parentheses",
+        "()",
+        "write `exit` without parentheses",
+    );
+    one(
+        "v = Vec2(3, 4)\nputs v.length()",
+        "`length` takes no arguments",
+        "()",
+        "write `v.length` without parentheses",
+    );
+    one(
+        "puts Vec2(3, 4).length()",
+        "`length` takes no arguments",
+        "()",
+        "call it without parentheses",
+    );
+    one(
+        "f = 1.5\nputs f.round()",
+        "`round` with no arguments takes no parentheses",
+        "()",
+        "write `f.round` without parentheses",
+    );
+    one(
+        "puts World.count()",
+        "`World.count` with no arguments takes no parentheses",
+        "()",
+        "write `World.count` without parentheses",
+    );
+    one(
+        "World.run()",
+        "`World.run` takes no arguments",
+        "()",
+        "write `World.run` without parentheses",
+    );
+    one(
+        "e = Entity.none()",
+        "`Entity.none` takes no arguments",
+        "()",
+        "write `Entity.none` without parentheses",
+    );
+    one(
+        "xs = [1, 2]\nxs.each() do |x|\n  puts x\nend",
+        "`each` takes no arguments",
+        "()",
+        "write `xs.each` without parentheses",
+    );
+    one(
+        "3.times() do |i|\n  puts i\nend",
+        "`times` takes no arguments",
+        "()",
+        "call it without parentheses",
+    );
+
+    // Shadowing by `self` field or zero-param `self` method, and zero-param `self` method hint.
+    let field_shadow = "\
+def x -> Int
+  1
+end
+struct S
+  x: Int
+  def f -> Int
+    x()
+  end
+end
+";
+    assert_error(
+        field_shadow,
+        "`x` is shadowed by a field of `self`",
+        "x()",
+        "write `x` for the field, or rename the function to call it here",
+    );
+    assert_eq!(
+        note(field_shadow),
+        ("`x` is defined here".to_string(), "x".to_string())
+    );
+
+    let method_shadow = "\
+def m -> Int
+  1
+end
+struct S
+  n: Int
+  def m -> Int
+    n
+  end
+  def f -> Int
+    m()
+  end
+end
+";
+    assert_error(
+        method_shadow,
+        "`m` is shadowed by a method of `self`",
+        "m()",
+        "write `self.m` for the method, or rename it to call top-level `m`",
+    );
+    assert_eq!(
+        note(method_shadow),
+        ("`m` is defined here".to_string(), "m".to_string())
+    );
+
+    assert_error(
+        "struct S\n  n: Int\n  def m -> Int\n    n\n  end\n  def f -> Int\n    m()\n  end\nend\n",
+        "unknown function `m`",
+        "m",
+        "`m(…)` is always a function call; the method is `self.m`",
+    );
+
+    // Command parentheses and nested `spawn(…)`.
+    one(
+        "puts()",
+        "`puts` takes no parentheses",
+        "()",
+        "write `puts` without parentheses",
+    );
+    one(
+        "puts(1)",
+        "`puts` takes no parentheses",
+        "(1)",
+        "write `puts …` without parentheses",
+    );
+    one(
+        "puts(if true then 1 else 2 end)",
+        "`puts` takes no parentheses",
+        "(if true then 1 else 2 end)",
+        "write `puts (…)` with a space or bind the value first",
+    );
+    one(
+        "print(1)",
+        "`print` takes no parentheses",
+        "(1)",
+        "write `print …` without parentheses",
+    );
+    one(
+        "e = spawn\nemit(Hit(e, 1))",
+        "`emit` takes no parentheses",
+        "(Hit(e, 1))",
+        "write `emit …` without parentheses",
+    );
+    one(
+        "e = spawn()",
+        "`spawn` with no arguments takes no parentheses",
+        "()",
+        "write `spawn` without parentheses",
+    );
+    one(
+        "e = spawn(Player, Frozen)",
+        "`spawn` takes no parentheses",
+        "(Player, Frozen)",
+        "write `spawn …` without parentheses",
+    );
+    one(
+        "xs: [Entity] = []\nxs.push(spawn(Player))",
+        "`spawn` with arguments can't appear inside a larger expression",
+        "spawn(Player)",
+        "bind it on the line before: `e = spawn …`",
+    );
+
+    // Non-cascading single-pass reporting across nested and chained calls.
+    let multi = errors(&with("e = spawn\nputs(e.alive?().to_s())"));
+    assert_eq!(multi.len(), 3, "{multi:?}");
+    assert_eq!(multi[0].0, "`puts` takes no parentheses");
+    assert_eq!(multi[1].0, "`alive?` takes no arguments");
+    assert_eq!(multi[2].0, "`to_s` takes no arguments");
 }

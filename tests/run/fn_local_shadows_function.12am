@@ -1,6 +1,6 @@
 # A local variable hides a function of the same name when the name is used
-# bare; `name(...)` is always a function call. Holds at the top level and
-# inside a function.
+# bare, at the top level and inside a function. A function that takes
+# arguments remains callable by name while shadowed.
 
 def total -> Int
   10
@@ -10,21 +10,32 @@ def label
   "from function"
 end
 
+def add_ten(n: Int) -> Int
+  n + 10
+end
+
 def inside -> Int
   total = 3
-  total + total()
+  total + 4
+end
+
+def unshadowed -> Int
+  total
 end
 
 puts total
 total = 5
 puts total
-puts total()
-puts total + total()
 total += 1
 puts total
 
 puts inside
+puts unshadowed
 
+puts label
 label = "from local"
 puts label
-puts label()
+
+add_ten = 2
+puts add_ten
+puts add_ten(5)

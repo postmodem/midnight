@@ -1,7 +1,7 @@
 # The fields of Window before a window is opened, while it is open, during
 # a tick, and after it is closed. The program assigns only `background`.
 
-def sizes() -> String
+def sizes -> String
   "#{Window.width}x#{Window.height} points, #{Window.pixel_width}x#{Window.pixel_height} pixels, open #{Window.open?}"
 end
 

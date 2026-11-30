@@ -1,5 +1,5 @@
 # Forms of spawn: alone, with component values, with bare type names (a tag,
-# a component whose fields all have defaults), and spawn(...) inside a larger
+# a component whose fields all have defaults), and bare spawn inside a larger
 # expression. spawn returns the new entity's handle.
 component Position
   x: Float = 0
@@ -32,10 +32,14 @@ puts plain[Position]
 puts plain[Health].hp
 puts plain.has?(Player)
 
-puts spawn(Health(7))[Health].hp
-puts spawn(Player).has?(Player)
-puts spawn().alive?
-handles = [spawn(Health(1)), spawn(Health(2), Player)]
+hurt = spawn Health(7)
+puts hurt[Health].hp
+p = spawn Player
+puts p.has?(Player)
+puts spawn.alive?
+h1 = spawn Health(1)
+h2 = spawn Health(2), Player
+handles = [h1, h2]
 puts handles.length
 puts handles[1][Health].hp
 puts World.count

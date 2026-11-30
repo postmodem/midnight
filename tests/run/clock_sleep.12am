@@ -6,4 +6,4 @@ sleep(0)
 sleep(0.0)
 later = clock
 puts later >= start
-puts clock() >= 0.0
+puts clock >= 0.0

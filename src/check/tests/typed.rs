@@ -443,7 +443,6 @@ fn string_methods() {
 #[test]
 fn random_time_and_exit() {
     assert_eq!(stmt("puts rand, rand(6)"), "puts Rand(), RandInt(6)");
-    assert_eq!(stmt("puts rand()"), "puts Rand()");
     assert_eq!(stmt("srand"), "SrandClock()");
     assert_eq!(stmt("srand(42)"), "Srand(42)");
     assert_eq!(stmt("puts clock"), "puts Clock()");
@@ -467,9 +466,8 @@ fn output() {
 #[test]
 fn bare_names_resolve_to_locals_then_functions() {
     assert_eq!(stmt("puts one"), "puts one()");
-    assert_eq!(stmt("puts one()"), "puts one()");
     assert_eq!(stmt("greet"), "greet()");
-    assert_eq!(stmt("one = 5\nputs one, one()"), "puts one, one()");
+    assert_eq!(stmt("one = 5\nputs one"), "puts one");
     assert_eq!(
         stmt("min = 3\nputs min(1, 2), min"),
         "puts IntMin(1, 2), min"
@@ -693,8 +691,15 @@ fn spawn_add_and_remove() {
     );
     assert_eq!(stmt("e = spawn Health"), "let e = (spawn Health(100, 100))");
     assert_eq!(
-        stmt("e = spawn(Player, Frozen)"),
+        stmt("e = spawn Player, Frozen"),
         "let e = (spawn Player, Frozen)"
+    );
+    assert_eq!(
+        func(
+            &format!("{DECLS}def make_hero -> Entity\n  return spawn Player, Frozen\nend\n"),
+            "make_hero"
+        ),
+        "make_hero() -> Entity { return (spawn Player, Frozen) }"
     );
     assert_eq!(
         stmt("START = Velocity(1, 2)\ne = spawn START"),
@@ -871,7 +876,6 @@ fn world_operations() {
     assert_eq!(stmt("World.run"), "World.run");
     assert_eq!(stmt("World.stop"), "World.stop");
     assert_eq!(stmt("puts World.count"), "puts World.count");
-    assert_eq!(stmt("puts World.count()"), "puts World.count");
     assert_eq!(
         stmt("puts World.count(Position, Velocity)"),
         "puts (count Position, Velocity)"
@@ -1004,7 +1008,7 @@ def f(d: Dir) -> Int
   case d
   when Dir::Up
     1
-  when pick(), Dir::Down
+  when pick, Dir::Down
     2
   end
 end

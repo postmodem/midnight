@@ -3,7 +3,7 @@
 # at: line 17, `Keyboard.down?` in the block; line 7, `Mouse.pressed?` in
 # `clicked` called from it
 
-def clicked() -> Bool
+def clicked -> Bool
   Mouse.pressed?(MouseButton::Left)
 end
 

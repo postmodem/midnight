@@ -1,6 +1,6 @@
 //! Source files: positions, loading, and `require` resolution.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::ast;
@@ -127,6 +127,14 @@ impl SourceMap {
         &self.program_dir_display
     }
 
+    pub fn len(&self) -> usize {
+        self.files.len()
+    }
+
+    pub fn file_ids(&self) -> impl Iterator<Item = FileId> {
+        (0..self.files.len()).map(|i| FileId(i as u32))
+    }
+
     pub fn file(&self, id: FileId) -> &SourceFile {
         &self.files[id.0 as usize]
     }
@@ -137,9 +145,25 @@ impl SourceMap {
     }
 }
 
+/// Canonicalizes `path` for use as a file-identity key, falling back to `path`
+/// unchanged when canonicalization fails (for instance on synthetic paths).
+pub fn canonical_key(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
 /// Parses the root file and every file it requires, each once, and returns
 /// one program: a required file's items stand where its first `require` was.
 pub fn load(sources: &mut SourceMap, root: FileId) -> Result<ast::Program, Vec<Diagnostic>> {
+    load_with_overrides(sources, root, &HashMap::new())
+}
+
+/// Like [`load`], but reads any required file whose canonical or disk path is
+/// present in `overrides` from memory instead of from disk.
+pub fn load_with_overrides(
+    sources: &mut SourceMap,
+    root: FileId,
+    overrides: &HashMap<PathBuf, String>,
+) -> Result<ast::Program, Vec<Diagnostic>> {
     sources.set_root(root);
     let mut loaded = HashSet::new();
     if let Ok(canonical) = sources.file(root).path.canonicalize() {
@@ -147,7 +171,14 @@ pub fn load(sources: &mut SourceMap, root: FileId) -> Result<ast::Program, Vec<D
     }
     let mut items = Vec::new();
     let mut errors = Vec::new();
-    load_file(sources, root, &mut loaded, &mut items, &mut errors);
+    load_file(
+        sources,
+        root,
+        overrides,
+        &mut loaded,
+        &mut items,
+        &mut errors,
+    );
     if errors.is_empty() {
         Ok(with_builtins(sources, items))
     } else {
@@ -346,6 +377,7 @@ fn collect_names(
 fn load_file(
     sources: &mut SourceMap,
     file: FileId,
+    overrides: &HashMap<PathBuf, String>,
     loaded: &mut HashSet<PathBuf>,
     out: &mut Vec<ast::Item>,
     errors: &mut Vec<Diagnostic>,
@@ -377,21 +409,29 @@ fn load_file(
                 continue;
             }
         };
-        if !loaded.insert(resolved.canonical) {
+        if loaded.contains(&resolved.canonical) {
             continue;
         }
-        let text = match std::fs::read_to_string(&resolved.disk) {
-            Ok(text) => text,
-            Err(err) => {
-                errors.push(Diagnostic::new(
-                    format!("can't read `{}`: {err}", resolved.display),
-                    require.path_span,
-                ));
-                continue;
-            }
+        let overridden = overrides
+            .get(&resolved.canonical)
+            .or_else(|| overrides.get(&resolved.disk))
+            .cloned();
+        loaded.insert(resolved.canonical);
+        let text = match overridden {
+            Some(text) => text,
+            None => match std::fs::read_to_string(&resolved.disk) {
+                Ok(text) => text,
+                Err(err) => {
+                    errors.push(Diagnostic::new(
+                        format!("can't read `{}`: {err}", resolved.display),
+                        require.path_span,
+                    ));
+                    continue;
+                }
+            },
         };
         let id = sources.add(resolved.display, resolved.disk, text);
-        load_file(sources, id, loaded, out, errors);
+        load_file(sources, id, overrides, loaded, out, errors);
     }
 }
 
@@ -494,5 +534,100 @@ mod tests {
             builtin_names("render system show\nend\n"),
             ["Key", "MouseButton", "Window", "Mouse"]
         );
+    }
+
+    struct TempDir {
+        path: PathBuf,
+    }
+
+    impl TempDir {
+        fn new(tag: &str) -> TempDir {
+            use std::sync::atomic::{AtomicU64, Ordering};
+
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            let n = NEXT.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "midnight-source-test-{tag}-{}-{n}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).expect("create temp dir");
+            TempDir { path }
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    #[test]
+    fn source_map_len_and_file_ids() {
+        let mut sources = SourceMap::new();
+        assert_eq!(sources.len(), 0);
+        assert_eq!(sources.file_ids().collect::<Vec<_>>(), Vec::<FileId>::new());
+
+        let a = sources.add("a.12am".to_string(), PathBuf::from("a.12am"), String::new());
+        let b = sources.add("b.12am".to_string(), PathBuf::from("b.12am"), String::new());
+        assert_eq!(sources.len(), 2);
+        assert_eq!(sources.file_ids().collect::<Vec<_>>(), vec![a, b]);
+    }
+
+    #[test]
+    fn canonical_key_falls_back_on_missing_path() {
+        let missing = PathBuf::from("definitely-nonexistent-midnight-source-file.12am");
+        assert_eq!(canonical_key(&missing), missing);
+
+        let dir = TempDir::new("canonical");
+        let file = dir.path.join("a.12am");
+        std::fs::write(&file, "puts 1\n").unwrap();
+        assert_eq!(canonical_key(&file), std::fs::canonicalize(&file).unwrap());
+    }
+
+    #[test]
+    fn load_with_overrides_reads_required_file_from_memory() {
+        let dir = TempDir::new("overrides");
+        let root_path = dir.path.join("main.12am");
+        let helper_path = dir.path.join("helper.12am");
+        let root_text = "require \"helper\"\nputs helper\n".to_string();
+        std::fs::write(&root_path, &root_text).unwrap();
+        std::fs::write(&helper_path, "def helper -> Int\n  1\nend\n").unwrap();
+
+        let mut disk_sources = SourceMap::new();
+        let disk_root = disk_sources.add(
+            "main.12am".to_string(),
+            root_path.clone(),
+            root_text.clone(),
+        );
+        let disk_prog = load(&mut disk_sources, disk_root).expect("disk load");
+        assert_eq!(disk_sources.len(), 2);
+        assert_eq!(
+            disk_sources.file(FileId(1)).text,
+            "def helper -> Int\n  1\nend\n"
+        );
+        assert_eq!(disk_prog.items.len(), 2);
+
+        let mut overrides = HashMap::new();
+        overrides.insert(
+            canonical_key(&helper_path),
+            "def helper -> Int\n  42\nend\n".to_string(),
+        );
+        let mut mem_sources = SourceMap::new();
+        let mem_root = mem_sources.add("main.12am".to_string(), root_path, root_text);
+        let mem_prog =
+            load_with_overrides(&mut mem_sources, mem_root, &overrides).expect("override load");
+        assert_eq!(mem_sources.len(), 2);
+        assert_eq!(
+            mem_sources.file(FileId(1)).text,
+            "def helper -> Int\n  42\nend\n"
+        );
+        let ast::Item::Def(func) = &mem_prog.items[0] else {
+            panic!("expected def from helper");
+        };
+        let ast::StmtKind::Expr(expr) = &func.body.stmts[0].kind else {
+            panic!("expected return expression");
+        };
+        assert_eq!(expr.kind, ast::ExprKind::Int(42));
     }
 }

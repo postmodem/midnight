@@ -43,6 +43,7 @@ fn draw_form(expr: &ast::Expr) -> Option<(&ast::Expr, &ast::Ident, &[ast::Arg])>
             name,
             args: Some(args),
             block: None,
+            ..
         } if matches!(&recv.kind, ast::ExprKind::Const(owner) if owner == "Draw") => {
             Some((recv, name, args))
         }
@@ -67,6 +68,7 @@ fn window_open(expr: &ast::Expr) -> Option<&[ast::Arg]> {
             name,
             args: Some(args),
             block: None,
+            ..
         } if name.name == "open"
             && matches!(&recv.kind, ast::ExprKind::Const(owner) if owner == "Window") =>
         {
@@ -154,10 +156,11 @@ impl Checker<'_> {
                         recv,
                         name,
                         args,
+                        parens,
                         block: Some(block),
                     },
                     None,
-                ) => self.loop_stmt(recv, name, args.as_deref(), block)?,
+                ) => self.loop_stmt(recv, name, args.as_deref(), *parens, block)?,
                 _ => StmtKind::Expr(self.expr(e, Mode::Stmt, None)?),
             },
             ast::StmtKind::VarDecl { name, ty, value } => self.var_decl(name, ty, value)?,
@@ -165,9 +168,36 @@ impl Checker<'_> {
             ast::StmtKind::Return(value) => self.return_stmt(value.as_ref(), span)?,
             ast::StmtKind::Break => self.jump("break", span).then_some(StmtKind::Break)?,
             ast::StmtKind::Next => self.jump("next", span).then_some(StmtKind::Next)?,
-            ast::StmtKind::Puts(args) => StmtKind::Puts(self.values(args)?),
-            ast::StmtKind::Print(args) => StmtKind::Print(self.values(args)?),
-            ast::StmtKind::Emit(event) => self.emit(event)?,
+            ast::StmtKind::Puts {
+                args,
+                parens,
+                bare_first_arg,
+            } => {
+                if let Some(parens) = *parens {
+                    self.reject_command_parens("puts", parens, args.is_empty(), *bare_first_arg);
+                }
+                StmtKind::Puts(self.values(args)?)
+            }
+            ast::StmtKind::Print {
+                args,
+                parens,
+                bare_first_arg,
+            } => {
+                if let Some(parens) = *parens {
+                    self.reject_command_parens("print", parens, false, *bare_first_arg);
+                }
+                StmtKind::Print(self.values(args)?)
+            }
+            ast::StmtKind::Emit {
+                event,
+                parens,
+                bare_first_arg,
+            } => {
+                if let Some(parens) = *parens {
+                    self.reject_command_parens("emit", parens, false, *bare_first_arg);
+                }
+                self.emit(event)?
+            }
             ast::StmtKind::While { cond, negate, body } => {
                 let cond = self.condition(cond, *negate);
                 let construct = if *negate {
@@ -1231,6 +1261,7 @@ impl Checker<'_> {
         recv: &ast::Expr,
         name: &ast::Ident,
         args: Option<&[ast::Arg]>,
+        parens: Option<Span>,
         block: &ast::DoBlock,
     ) -> Option<StmtKind> {
         let method = name.name.as_str();
@@ -1241,6 +1272,13 @@ impl Checker<'_> {
                 let wanted = usize::from(method != "times");
                 let arity_ok = self.arity(method, wanted, args.len(), name.span);
                 let start = self.store(recv, &Type::Int);
+                if method == "times"
+                    && arity_ok
+                    && start.is_some()
+                    && let Some(parens) = parens
+                {
+                    self.reject_empty_member_parens(recv, name, parens, false);
+                }
                 let bound = if arity_ok && wanted == 1 {
                     self.store(&args[0].value, &Type::Int)
                 } else {
@@ -1303,6 +1341,12 @@ impl Checker<'_> {
                     }
                     None => None,
                 };
+                if arity_ok
+                    && elem.is_some()
+                    && let Some(parens) = parens
+                {
+                    self.reject_empty_member_parens(recv, name, parens, false);
+                }
                 let most = if method == "each" { 1 } else { 2 };
                 let params_ok = self.block_params(method, most, block);
                 let specs = block

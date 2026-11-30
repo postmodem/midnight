@@ -192,6 +192,7 @@ fn color_hex_args(expr: &ast::Expr) -> Option<Option<&[ast::Arg]>> {
         name,
         args,
         block: None,
+        ..
     } = &expr.kind
     else {
         return None;
@@ -977,6 +978,7 @@ impl<'a> Checker<'a> {
                 recv,
                 name,
                 args,
+                parens,
                 block: None,
             } if args.as_ref().is_none_or(Vec::is_empty) => {
                 if let ast::ExprKind::Const(owner) = &recv.kind
@@ -984,15 +986,30 @@ impl<'a> Checker<'a> {
                     && self.image_decls[img_id.0].decl_order < decl_order
                 {
                     let (cols, rows, frames) = self.image_decls[img_id.0].sheet_counts()?;
-                    return match name.name.as_str() {
-                        "frames" => Some(i64::from(frames)),
-                        "columns" => Some(i64::from(cols)),
-                        "rows" => Some(i64::from(rows)),
-                        _ => None,
+                    let value = match name.name.as_str() {
+                        "frames" => i64::from(frames),
+                        "columns" => i64::from(cols),
+                        "rows" => i64::from(rows),
+                        _ => return None,
                     };
+                    if let Some(parens) = *parens {
+                        let full = format!("{owner}.{}", name.name);
+                        self.reject_empty_call_parens(
+                            &full,
+                            &full,
+                            name.span.end,
+                            parens,
+                            false,
+                            Some(&full),
+                        );
+                    }
+                    return Some(value);
                 }
                 if matches!(name.name.as_str(), "width" | "height") {
                     let (w, h) = self.eval_known_image_ast(recv, decl_order)?;
+                    if let Some(parens) = *parens {
+                        self.reject_empty_member_parens(recv, name, parens, false);
+                    }
                     return Some(i64::from(if name.name == "width" { w } else { h }));
                 }
                 None
@@ -1042,6 +1059,7 @@ impl<'a> Checker<'a> {
                 recv,
                 name,
                 args,
+                parens,
                 block: None,
             } if args.as_ref().is_none_or(Vec::is_empty) => match name.name.as_str() {
                 "first" | "last" => {
@@ -1054,12 +1072,34 @@ impl<'a> Checker<'a> {
                     if self.image_decls[img_id.0].decl_order >= decl_order {
                         return None;
                     }
-                    self.image_decls[img_id.0].dims()
+                    let dims = self.image_decls[img_id.0].dims()?;
+                    if let Some(parens) = *parens {
+                        let full = format!("{owner}.{}", name.name);
+                        self.reject_empty_call_parens(
+                            &full,
+                            &full,
+                            name.span.end,
+                            parens,
+                            false,
+                            Some(&full),
+                        );
+                    }
+                    Some(dims)
                 }
-                "flip_x" | "flip_y" | "turn_180" => self.eval_known_image_ast(recv, decl_order),
-                "turn_cw" | "turn_ccw" => self
-                    .eval_known_image_ast(recv, decl_order)
-                    .map(|(w, h)| (h, w)),
+                "flip_x" | "flip_y" | "turn_180" => {
+                    let dims = self.eval_known_image_ast(recv, decl_order)?;
+                    if let Some(parens) = *parens {
+                        self.reject_empty_member_parens(recv, name, parens, false);
+                    }
+                    Some(dims)
+                }
+                "turn_cw" | "turn_ccw" => {
+                    let (w, h) = self.eval_known_image_ast(recv, decl_order)?;
+                    if let Some(parens) = *parens {
+                        self.reject_empty_member_parens(recv, name, parens, false);
+                    }
+                    Some((h, w))
+                }
                 _ => None,
             },
             _ => None,

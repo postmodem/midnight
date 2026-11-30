@@ -104,6 +104,8 @@ pub struct FuncDecl {
     /// `%` or `-@`.
     pub name: Ident,
     pub params: Vec<Param>,
+    /// Span of empty `()` when `params.is_empty()` and parentheses were written.
+    pub empty_parens: Option<Span>,
     pub ret: Option<TypeExpr>,
     pub body: Block,
     /// From `def` to the end of the signature.
@@ -187,9 +189,21 @@ pub enum StmtKind {
     Return(Option<Expr>),
     Break,
     Next,
-    Puts(Vec<Expr>),
-    Print(Vec<Expr>),
-    Emit(Expr),
+    Puts {
+        args: Vec<Expr>,
+        parens: Option<Span>,
+        bare_first_arg: bool,
+    },
+    Print {
+        args: Vec<Expr>,
+        parens: Option<Span>,
+        bare_first_arg: bool,
+    },
+    Emit {
+        event: Expr,
+        parens: Option<Span>,
+        bare_first_arg: bool,
+    },
     /// `while cond` or, with `negate`, `until cond`.
     While {
         cond: Expr,
@@ -263,6 +277,7 @@ pub enum ExprKind {
     Call {
         name: Ident,
         args: Vec<Arg>,
+        parens: Span,
     },
     /// `Type(args)`: a constructor.
     Construct {
@@ -270,11 +285,12 @@ pub enum ExprKind {
         args: Vec<Arg>,
     },
     /// `recv.name`, `recv.name(args)`, and either with a `do` block.
-    /// `args` is `None` when no parentheses were written.
+    /// `args` and `parens` are `None` when no parentheses were written.
     Member {
         recv: Box<Expr>,
         name: Ident,
         args: Option<Vec<Arg>>,
+        parens: Option<Span>,
         block: Option<DoBlock>,
     },
     /// `recv[index]`
@@ -303,7 +319,12 @@ pub enum ExprKind {
         else_: Box<Expr>,
     },
     /// `spawn a, b` or `spawn(a, b)`.
-    Spawn(Vec<Expr>),
+    Spawn {
+        args: Vec<Expr>,
+        parens: Option<Span>,
+        command_root: bool,
+        bare_first_arg: bool,
+    },
     /// `if` or, with `negate`, `unless`.
     If {
         cond: Box<Expr>,

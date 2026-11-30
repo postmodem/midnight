@@ -29,5 +29,5 @@ puts a == b
 srand
 later = rand(10)
 puts later >= 0 && later < 10
-srand()
+srand
 puts rand < 1.0

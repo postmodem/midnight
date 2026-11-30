@@ -130,6 +130,7 @@ pub(super) fn describe(expr: &ast::Expr) -> Option<String> {
             name,
             args: None,
             block: None,
+            ..
         } => Some(format!("{}.{}", describe(recv)?, name.name)),
         ast::ExprKind::Index { recv, index } => {
             let index = match &index.kind {

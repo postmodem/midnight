@@ -114,7 +114,7 @@ fn expr(e: &Expr) -> String {
         ExprKind::List(items) => format!("[{}]", list(items, expr)),
         ExprKind::SelfRef => "self".to_string(),
         ExprKind::Var(name) | ExprKind::Const(name) => name.clone(),
-        ExprKind::Call { name, args: a } | ExprKind::Construct { name, args: a } => {
+        ExprKind::Call { name, args: a, .. } | ExprKind::Construct { name, args: a } => {
             format!("{}({})", name.name, args(a))
         }
         ExprKind::Member {
@@ -122,6 +122,7 @@ fn expr(e: &Expr) -> String {
             name,
             args: a,
             block: b,
+            ..
         } => {
             let mut out = format!("{}.{}", expr(recv), name.name);
             if let Some(a) = a {
@@ -163,7 +164,9 @@ fn expr(e: &Expr) -> String {
         ExprKind::Ternary { cond, then, else_ } => {
             format!("({} ? {} : {})", expr(cond), expr(then), expr(else_))
         }
-        ExprKind::Spawn(components) => format!("spawn({})", list(components, expr)),
+        ExprKind::Spawn {
+            args: components, ..
+        } => format!("spawn({})", list(components, expr)),
         ExprKind::If {
             cond,
             negate,
@@ -229,9 +232,9 @@ fn stmt(s: &Stmt) -> String {
         StmtKind::Return(Some(value)) => format!("return {}", expr(value)),
         StmtKind::Break => "break".to_string(),
         StmtKind::Next => "next".to_string(),
-        StmtKind::Puts(values) => command("puts", values),
-        StmtKind::Print(values) => command("print", values),
-        StmtKind::Emit(event) => format!("emit {}", expr(event)),
+        StmtKind::Puts { args: values, .. } => command("puts", values),
+        StmtKind::Print { args: values, .. } => command("print", values),
+        StmtKind::Emit { event, .. } => format!("emit {}", expr(event)),
         StmtKind::While { cond, negate, body } => {
             let word = if *negate { "until" } else { "while" };
             format!("{word} {} {}", expr(cond), block(body))
@@ -541,7 +544,7 @@ fn interpolation() {
 #[test]
 fn interpolated_expressions_keep_their_place_in_the_file() {
     let text = r##"puts "é#{pos.x} and #{ "in #{n + 1}" }""##;
-    let StmtKind::Puts(values) = first_stmt(text).kind else {
+    let StmtKind::Puts { args: values, .. } = first_stmt(text).kind else {
         panic!("not puts");
     };
     let ExprKind::Str(parts) = &values[0].kind else {
@@ -1898,15 +1901,21 @@ fn comparisons_do_not_chain() {
 fn spawn_and_command_errors() {
     assert_error(
         "x = y + spawn A",
-        "`spawn` with arguments needs parentheses here",
+        "`spawn` with arguments can't appear inside a larger expression",
         "spawn",
-        "write `spawn(…)` inside a larger expression",
+        "bind it on the line before: `e = spawn …`",
     );
     assert_error(
         "foo(spawn Position(0, 0))",
-        "`spawn` with arguments needs parentheses here",
+        "`spawn` with arguments can't appear inside a larger expression",
         "spawn",
-        "write `spawn(…)` inside a larger expression",
+        "bind it on the line before: `e = spawn …`",
+    );
+    assert_error(
+        "puts spawn A",
+        "`spawn` with arguments can't appear inside a larger expression",
+        "spawn",
+        "bind it on the line before: `e = spawn …`",
     );
     assert_error(
         "emit A, B",
@@ -2309,6 +2318,397 @@ fn system_when_guards_and_errors() {
     );
     assert_error(
         "system move when: foo do\nend\nend",
+        "`foo` does not take a `do` block",
+        "foo",
+        "only `times`, `upto`, `downto`, `each` and `each_with_index` take one",
+    );
+}
+
+#[test]
+fn def_empty_parens_metadata() {
+    let text = "def foo()\nend";
+    let Item::Def(def) = &items(text)[0] else {
+        panic!("not a def");
+    };
+    assert_eq!(def.empty_parens.map(|s| marked(text, s)), Some("()"));
+
+    let text = "def foo () -> Int\n  1\nend";
+    let Item::Def(def) = &items(text)[0] else {
+        panic!("not a def");
+    };
+    assert_eq!(def.empty_parens.map(|s| marked(text, s)), Some("()"));
+
+    let text = "struct V\n  def -@() -> V\n    self\n  end\nend";
+    let Item::Record(record) = &items(text)[0] else {
+        panic!("not a record");
+    };
+    assert_eq!(
+        record.methods[0].empty_parens.map(|s| marked(text, s)),
+        Some("()")
+    );
+
+    let Item::Def(def) = &items("def foo\nend")[0] else {
+        panic!("not a def");
+    };
+    assert_eq!(def.empty_parens, None);
+
+    let Item::Def(def) = &items("def foo(x: Int)\nend")[0] else {
+        panic!("not a def");
+    };
+    assert_eq!(def.empty_parens, None);
+}
+
+#[test]
+fn call_and_member_parens_metadata() {
+    let text = "foo()";
+    let ExprKind::Call { args, parens, .. } = first_expr(text).kind else {
+        panic!("not a call");
+    };
+    assert!(args.is_empty());
+    assert_eq!(marked(text, parens), "()");
+
+    let text = "a.b()";
+    let ExprKind::Member {
+        args: Some(args),
+        parens: Some(parens),
+        block: None,
+        ..
+    } = first_expr(text).kind
+    else {
+        panic!("not a member call");
+    };
+    assert!(args.is_empty());
+    assert_eq!(marked(text, parens), "()");
+
+    let text = "a.b";
+    let ExprKind::Member {
+        args: None,
+        parens: None,
+        block: None,
+        ..
+    } = first_expr(text).kind
+    else {
+        panic!("not a bare member");
+    };
+
+    let text = "xs.each() do |x|\nend";
+    let ExprKind::Member {
+        args: Some(args),
+        parens: Some(parens),
+        block: Some(_),
+        ..
+    } = first_expr(text).kind
+    else {
+        panic!("not a member call with block");
+    };
+    assert!(args.is_empty());
+    assert_eq!(marked(text, parens), "()");
+}
+
+#[test]
+fn command_parens_and_bare_first_arg() {
+    let text = "puts()";
+    let StmtKind::Puts { args, parens, .. } = first_stmt(text).kind else {
+        panic!("not puts");
+    };
+    assert!(args.is_empty());
+    assert_eq!(parens.map(|s| marked(text, s)), Some("()"));
+
+    let text = "puts(x)";
+    let StmtKind::Puts {
+        args,
+        parens,
+        bare_first_arg,
+    } = first_stmt(text).kind
+    else {
+        panic!("not puts");
+    };
+    assert_eq!(args.len(), 1);
+    assert_eq!(parens.map(|s| marked(text, s)), Some("(x)"));
+    assert!(bare_first_arg);
+
+    let text = "puts(if c then 1 else 2 end)";
+    let StmtKind::Puts {
+        args,
+        parens,
+        bare_first_arg,
+    } = first_stmt(text).kind
+    else {
+        panic!("not puts");
+    };
+    assert_eq!(args.len(), 1);
+    assert_eq!(
+        parens.map(|s| marked(text, s)),
+        Some("(if c then 1 else 2 end)")
+    );
+    assert!(!bare_first_arg);
+
+    let text = "puts(unless c then 1 else 2 end)";
+    let StmtKind::Puts {
+        parens,
+        bare_first_arg,
+        ..
+    } = first_stmt(text).kind
+    else {
+        panic!("not puts");
+    };
+    assert!(parens.is_some());
+    assert!(!bare_first_arg);
+
+    let text = "puts (1 + 2) * 3";
+    let StmtKind::Puts {
+        args,
+        parens,
+        bare_first_arg,
+    } = first_stmt(text).kind
+    else {
+        panic!("not puts");
+    };
+    assert_eq!(args.len(), 1);
+    assert_eq!(parens, None);
+    assert!(bare_first_arg);
+
+    let text = "print(x)";
+    let StmtKind::Print {
+        args,
+        parens,
+        bare_first_arg,
+    } = first_stmt(text).kind
+    else {
+        panic!("not print");
+    };
+    assert_eq!(args.len(), 1);
+    assert_eq!(parens.map(|s| marked(text, s)), Some("(x)"));
+    assert!(bare_first_arg);
+
+    let text = "emit(E)";
+    let StmtKind::Emit {
+        parens,
+        bare_first_arg,
+        ..
+    } = first_stmt(text).kind
+    else {
+        panic!("not emit");
+    };
+    assert_eq!(parens.map(|s| marked(text, s)), Some("(E)"));
+    assert!(bare_first_arg);
+}
+
+#[test]
+fn spawn_parens_command_root_and_bare_first_arg() {
+    let text = "spawn()";
+    let ExprKind::Spawn {
+        args,
+        parens,
+        command_root,
+        ..
+    } = first_expr(text).kind
+    else {
+        panic!("not spawn");
+    };
+    assert!(args.is_empty());
+    assert_eq!(parens.map(|s| marked(text, s)), Some("()"));
+    assert!(command_root);
+
+    let text = "spawn(A, B)";
+    let ExprKind::Spawn {
+        args,
+        parens,
+        command_root,
+        bare_first_arg,
+    } = first_expr(text).kind
+    else {
+        panic!("not spawn");
+    };
+    assert_eq!(args.len(), 2);
+    assert_eq!(parens.map(|s| marked(text, s)), Some("(A, B)"));
+    assert!(command_root);
+    assert!(bare_first_arg);
+
+    let text = "e = spawn(A, B)";
+    let StmtKind::Assign { value, .. } = first_stmt(text).kind else {
+        panic!("not assign");
+    };
+    let ExprKind::Spawn {
+        parens,
+        command_root,
+        bare_first_arg,
+        ..
+    } = value.kind
+    else {
+        panic!("not spawn");
+    };
+    assert_eq!(parens.map(|s| marked(text, s)), Some("(A, B)"));
+    assert!(command_root);
+    assert!(bare_first_arg);
+
+    let text = "e: Entity = spawn(A, B)";
+    let StmtKind::VarDecl { value, .. } = first_stmt(text).kind else {
+        panic!("not var decl");
+    };
+    let ExprKind::Spawn {
+        parens,
+        command_root,
+        bare_first_arg,
+        ..
+    } = value.kind
+    else {
+        panic!("not spawn");
+    };
+    assert_eq!(parens.map(|s| marked(text, s)), Some("(A, B)"));
+    assert!(command_root);
+    assert!(bare_first_arg);
+
+    let text = "return spawn(A, B)";
+    let StmtKind::Return(Some(value)) = first_stmt(text).kind else {
+        panic!("not return");
+    };
+    let ExprKind::Spawn {
+        parens,
+        command_root,
+        bare_first_arg,
+        ..
+    } = value.kind
+    else {
+        panic!("not spawn");
+    };
+    assert_eq!(parens.map(|s| marked(text, s)), Some("(A, B)"));
+    assert!(command_root);
+    assert!(bare_first_arg);
+
+    // Nested forms keep `command_root == false`.
+    let text = "f(spawn(A))";
+    let ExprKind::Call { args, .. } = first_expr(text).kind else {
+        panic!("not call");
+    };
+    let ExprKind::Spawn {
+        parens,
+        command_root,
+        bare_first_arg,
+        ..
+    } = args[0].value.kind
+    else {
+        panic!("not spawn");
+    };
+    assert_eq!(parens.map(|s| marked(text, s)), Some("(A)"));
+    assert!(!command_root);
+    assert!(bare_first_arg);
+
+    let text = "(spawn(A))";
+    let ExprKind::Spawn {
+        parens,
+        command_root,
+        ..
+    } = first_expr(text).kind
+    else {
+        panic!("not spawn");
+    };
+    assert_eq!(parens.map(|s| marked(text, s)), Some("(A)"));
+    assert!(!command_root);
+
+    let text = "spawn(A).add(B)";
+    let ExprKind::Member { recv, .. } = first_expr(text).kind else {
+        panic!("not member");
+    };
+    let ExprKind::Spawn {
+        parens,
+        command_root,
+        ..
+    } = recv.kind
+    else {
+        panic!("not spawn");
+    };
+    assert_eq!(parens.map(|s| marked(text, s)), Some("(A)"));
+    assert!(!command_root);
+
+    let text = "spawn(A) == e";
+    let ExprKind::Binary { lhs, .. } = first_expr(text).kind else {
+        panic!("not binary");
+    };
+    let ExprKind::Spawn {
+        parens,
+        command_root,
+        ..
+    } = lhs.kind
+    else {
+        panic!("not spawn");
+    };
+    assert_eq!(parens.map(|s| marked(text, s)), Some("(A)"));
+    assert!(!command_root);
+
+    // `bare_first_arg` for parenthesized `spawn`.
+    let text = "spawn((A), B)";
+    let ExprKind::Spawn {
+        parens,
+        command_root,
+        bare_first_arg,
+        ..
+    } = first_expr(text).kind
+    else {
+        panic!("not spawn");
+    };
+    assert_eq!(parens.map(|s| marked(text, s)), Some("((A), B)"));
+    assert!(command_root);
+    assert!(bare_first_arg);
+
+    let text = "spawn(-1)";
+    let ExprKind::Spawn {
+        command_root,
+        bare_first_arg,
+        ..
+    } = first_expr(text).kind
+    else {
+        panic!("not spawn");
+    };
+    assert!(command_root);
+    assert!(!bare_first_arg);
+
+    let text = "spawn(if c then A else B end)";
+    let ExprKind::Spawn {
+        command_root,
+        bare_first_arg,
+        ..
+    } = first_expr(text).kind
+    else {
+        panic!("not spawn");
+    };
+    assert!(command_root);
+    assert!(!bare_first_arg);
+}
+
+#[test]
+fn return_with_bare_spawn() {
+    assert_dumps(&[
+        ("return spawn A, B", "return spawn(A, B)"),
+        ("return spawn A, B if ok", "if ok { return spawn(A, B) }"),
+        (
+            "return spawn A, B unless done",
+            "unless done { return spawn(A, B) }",
+        ),
+        ("return", "return"),
+        ("return if c", "if c { return }"),
+        ("return unless c", "unless c { return }"),
+    ]);
+
+    let StmtKind::Return(Some(value)) = first_stmt("return spawn A, B").kind else {
+        panic!("not return");
+    };
+    let ExprKind::Spawn {
+        args,
+        parens,
+        command_root,
+        bare_first_arg,
+    } = value.kind
+    else {
+        panic!("not spawn");
+    };
+    assert_eq!(args.len(), 2);
+    assert_eq!(parens, None);
+    assert!(command_root);
+    assert!(bare_first_arg);
+
+    assert_error(
+        "return foo do\nend",
         "`foo` does not take a `do` block",
         "foo",
         "only `times`, `upto`, `downto`, `each` and `each_with_index` take one",

@@ -160,6 +160,15 @@ impl CheckedQuery {
     }
 }
 
+/// The member name, optional parenthesized argument list, and full expression span.
+#[derive(Clone, Copy)]
+struct MemberSite<'a> {
+    name: &'a ast::Ident,
+    args: Option<&'a [ast::Arg]>,
+    parens: Option<Span>,
+    span: Span,
+}
+
 impl Checker<'_> {
     /// `recv.name` or `recv.name(args)`.
     pub(super) fn member(
@@ -167,15 +176,22 @@ impl Checker<'_> {
         recv: &ast::Expr,
         name: &ast::Ident,
         args: Option<&[ast::Arg]>,
+        parens: Option<Span>,
         span: Span,
         mode: Mode,
     ) -> Option<Resolved> {
+        let site = MemberSite {
+            name,
+            args,
+            parens,
+            span,
+        };
         if let ast::ExprKind::Const(owner) = &recv.kind {
             match owner.as_str() {
-                "World" => return self.world_member(name, args, span).map(Resolved::Value),
-                "Time" => return self.time_member(name, args, span),
+                "World" => return self.world_member(site).map(Resolved::Value),
+                "Time" => return self.time_member(site),
                 "Math" => return self.math_member(name, args, span).map(Resolved::Value),
-                "Entity" => return self.entity_namespace(name, args, span),
+                "Entity" => return self.entity_namespace(site),
                 "Color" => return self.color_namespace(name, args, span),
                 "Keyboard" if self.builtins.is_some() => {
                     return self.keyboard_member(name, args, span);
@@ -199,14 +215,14 @@ impl Checker<'_> {
             }
             match self.global(owner) {
                 Some(Global::Resource(id)) if owner == "Window" => {
-                    return self.window_member(id, name, args, span);
+                    return self.window_member(id, site);
                 }
                 Some(Global::Resource(id)) if owner == "Mouse" => {
-                    return self.mouse_member(id, name, args, span);
+                    return self.mouse_member(id, site);
                 }
-                Some(Global::Resource(id)) => return self.resource_field(id, name, args, span),
+                Some(Global::Resource(id)) => return self.resource_field(id, site),
                 Some(Global::Sheet(img_id)) => {
-                    return self.sheet_member(img_id, owner, recv.span, name, args, span);
+                    return self.sheet_member(img_id, owner, recv.span, site);
                 }
                 Some(Global::Const(_)) | None => {}
                 Some(Global::Enum(id)) => {
@@ -241,18 +257,18 @@ impl Checker<'_> {
                 self.err("this expression has no value", recv.span);
                 None
             }
-            Type::Record(record) => self.record_member(base, record, name, args, span, mode),
+            Type::Record(record) => self.record_member(base, recv, record, site, mode),
             Type::Entity => self
-                .entity_method(base.into_value(), name, args, span)
+                .entity_method(base.into_value(), recv, site)
                 .map(Resolved::Value),
             Type::List(elem) => self
-                .list_method(base, recv, &elem, name, args, span)
+                .list_method(base, recv, &elem, site)
                 .map(Resolved::Value),
             Type::Image => self
-                .image_method(base.into_value(), recv, name, args, span)
+                .image_method(base.into_value(), recv, site)
                 .map(Resolved::Value),
             _ => self
-                .builtin_method(base.into_value(), name, args, span)
+                .builtin_method(base.into_value(), recv, site)
                 .map(Resolved::Value),
         }
     }
@@ -280,25 +296,40 @@ impl Checker<'_> {
     fn record_member(
         &mut self,
         base: Resolved,
+        recv: &ast::Expr,
         record: RecordId,
-        name: &ast::Ident,
-        args: Option<&[ast::Arg]>,
-        span: Span,
+        site: MemberSite<'_>,
         mode: Mode,
     ) -> Option<Resolved> {
+        let MemberSite {
+            name,
+            args,
+            parens,
+            span,
+        } = site;
         if self.cx.const_use().is_some() {
             self.not_constant(span);
             return None;
         }
         let type_name = self.records[record.0].name.clone();
         if let Some(field) = self.field_index(record, &name.name) {
-            if args.is_some() {
+            if let Some(args) = args {
                 self.err_label(
                     format!("`{}` is a field of `{type_name}`, not a method", name.name),
                     name.span,
                     "read it without parentheses",
                 );
-                return None;
+                if !args.is_empty() {
+                    for arg in args {
+                        self.probe(&arg.value);
+                    }
+                    return None;
+                }
+                if let Some(parens) = parens {
+                    let label = util::describe(recv)
+                        .map_or_else(|| name.name.clone(), |r| format!("{r}.{}", name.name));
+                    self.record_field_empty_parens_tidy(&label, name.span.end, parens);
+                }
             }
             let ty = self.records[record.0].fields[field].ty.clone()?;
             return Some(match base {
@@ -324,6 +355,12 @@ impl Checker<'_> {
             });
         }
         if let Some(func) = self.method(record, &name.name) {
+            if args.is_some_and(<[ast::Arg]>::is_empty)
+                && self.funcs[func.0].params.is_empty()
+                && let Some(parens) = parens
+            {
+                self.reject_empty_member_parens(recv, name, parens, false);
+            }
             let recv = base.into_value();
             return self
                 .call_func(
@@ -338,7 +375,7 @@ impl Checker<'_> {
         }
         if name.name == "to_s" {
             return self
-                .builtin_method(base.into_value(), name, args, span)
+                .builtin_method(base.into_value(), recv, site)
                 .map(Resolved::Value);
         }
         let info = &self.records[record.0];
@@ -367,10 +404,15 @@ impl Checker<'_> {
     fn builtin_method(
         &mut self,
         recv: tir::Expr,
-        name: &ast::Ident,
-        args: Option<&[ast::Arg]>,
-        span: Span,
+        recv_ast: &ast::Expr,
+        site: MemberSite<'_>,
     ) -> Option<tir::Expr> {
+        let MemberSite {
+            name,
+            args,
+            parens,
+            span,
+        } = site;
         if self.cx.const_use().is_some() {
             self.not_constant(span);
             return None;
@@ -383,6 +425,9 @@ impl Checker<'_> {
                 if !self.arity(method, 0, args.len(), span) {
                     return None;
                 }
+                if let Some(parens) = parens {
+                    self.reject_empty_member_parens(recv_ast, name, parens, false);
+                }
                 return Some(if recv.ty == Type::String {
                     recv
                 } else {
@@ -392,6 +437,9 @@ impl Checker<'_> {
             (Type::Int, "to_f") => {
                 if !self.arity(method, 0, args.len(), span) {
                     return None;
+                }
+                if let Some(parens) = parens {
+                    self.reject_empty_member_parens(recv_ast, name, parens, false);
                 }
                 return Some(mk(ExprKind::IntToFloat(Box::new(recv)), Type::Float, span));
             }
@@ -463,6 +511,13 @@ impl Checker<'_> {
             return None;
         };
         let arity_ok = self.arity(method, params.len(), args.len(), span);
+        if arity_ok
+            && params.is_empty()
+            && let Some(parens) = parens
+        {
+            let optional_args = recv.ty == Type::Float && method == "round";
+            self.reject_empty_member_parens(recv_ast, name, parens, optional_args);
+        }
         let mut values = vec![Some(recv)];
         for (i, arg) in args.iter().enumerate() {
             values.push(match params.get(i) {
@@ -495,10 +550,14 @@ impl Checker<'_> {
         base: Resolved,
         recv: &ast::Expr,
         elem: &Type,
-        name: &ast::Ident,
-        args: Option<&[ast::Arg]>,
-        span: Span,
+        site: MemberSite<'_>,
     ) -> Option<tir::Expr> {
+        let MemberSite {
+            name,
+            args,
+            parens,
+            span,
+        } = site;
         if self.cx.const_use().is_some() {
             self.not_constant(span);
             return None;
@@ -532,6 +591,11 @@ impl Checker<'_> {
                 self.probe(&arg.value);
             }
             return None;
+        }
+        if wanted == 0
+            && let Some(parens) = parens
+        {
+            self.reject_empty_member_parens(recv, name, parens, false);
         }
         match method {
             "push" => {
@@ -633,16 +697,27 @@ impl Checker<'_> {
 
     // ----- namespaces -----
 
-    fn world_member(
-        &mut self,
-        name: &ast::Ident,
-        args: Option<&[ast::Arg]>,
-        span: Span,
-    ) -> Option<tir::Expr> {
+    fn world_member(&mut self, site: MemberSite<'_>) -> Option<tir::Expr> {
+        let MemberSite {
+            name,
+            args,
+            parens,
+            span,
+        } = site;
         let args = args.unwrap_or(&[]);
         let kind = match name.name.as_str() {
             "count" => {
                 if args.is_empty() {
+                    if let Some(parens) = parens {
+                        self.reject_empty_call_parens(
+                            "World.count",
+                            "World.count",
+                            name.span.end,
+                            parens,
+                            true,
+                            Some("World.count"),
+                        );
+                    }
                     return Some(mk(ExprKind::WorldCount(None), Type::Int, span));
                 }
                 let query = self.count_query(args, span)?;
@@ -677,15 +752,26 @@ impl Checker<'_> {
         if !self.arity(&method, 0, args.len(), span) {
             return None;
         }
+        if let Some(parens) = parens {
+            self.reject_empty_call_parens(
+                &method,
+                &method,
+                name.span.end,
+                parens,
+                false,
+                Some(&method),
+            );
+        }
         Some(mk(kind, Type::Void, span))
     }
 
-    fn time_member(
-        &mut self,
-        name: &ast::Ident,
-        args: Option<&[ast::Arg]>,
-        span: Span,
-    ) -> Option<Resolved> {
+    fn time_member(&mut self, site: MemberSite<'_>) -> Option<Resolved> {
+        let MemberSite {
+            name,
+            args,
+            parens,
+            span,
+        } = site;
         let (field, ty, readonly) = match name.name.as_str() {
             "tick" => (
                 tir::TimeField::Tick,
@@ -714,13 +800,25 @@ impl Checker<'_> {
                 return None;
             }
         };
-        if args.is_some() {
+        if let Some(args) = args {
             self.err_label(
                 format!("`Time.{}` is a field, not a method", name.name),
                 name.span,
                 "read it without parentheses",
             );
-            return None;
+            if !args.is_empty() {
+                for arg in args {
+                    self.probe(&arg.value);
+                }
+                return None;
+            }
+            if let Some(parens) = parens {
+                self.record_field_empty_parens_tidy(
+                    &format!("Time.{}", name.name),
+                    name.span.end,
+                    parens,
+                );
+            }
         }
         Some(Resolved::Place(PlaceRef {
             place: tir::Place {
@@ -809,12 +907,13 @@ impl Checker<'_> {
     }
 
     /// `Entity.none`.
-    fn entity_namespace(
-        &mut self,
-        name: &ast::Ident,
-        args: Option<&[ast::Arg]>,
-        span: Span,
-    ) -> Option<Resolved> {
+    fn entity_namespace(&mut self, site: MemberSite<'_>) -> Option<Resolved> {
+        let MemberSite {
+            name,
+            args,
+            parens,
+            span,
+        } = site;
         if name.name != "none" {
             self.err_label(
                 format!("unknown method `{}` for the type `Entity`", name.name),
@@ -825,6 +924,16 @@ impl Checker<'_> {
         }
         if !self.arity("Entity.none", 0, args.map_or(0, <[ast::Arg]>::len), span) {
             return None;
+        }
+        if let Some(parens) = parens {
+            self.reject_empty_call_parens(
+                "Entity.none",
+                "Entity.none",
+                name.span.end,
+                parens,
+                false,
+                Some("Entity.none"),
+            );
         }
         Some(Resolved::Value(mk(
             ExprKind::EntityNone,
@@ -868,13 +977,13 @@ impl Checker<'_> {
 
     /// A member of the built-in `Window`: one of its fields, or `open?`.
     /// `Window.open(…)` is a statement and is checked as one.
-    fn window_member(
-        &mut self,
-        id: ResourceId,
-        name: &ast::Ident,
-        args: Option<&[ast::Arg]>,
-        span: Span,
-    ) -> Option<Resolved> {
+    fn window_member(&mut self, id: ResourceId, site: MemberSite<'_>) -> Option<Resolved> {
+        let MemberSite {
+            name,
+            args,
+            parens,
+            span,
+        } = site;
         const FIELDS: [&str; 5] = [
             "width",
             "height",
@@ -916,15 +1025,40 @@ impl Checker<'_> {
                 return None;
             }
         };
-        if name.name.ends_with('?') && args.is_some() {
+        let (pass_args, pass_parens) = if name.name.ends_with('?')
+            && let Some(args) = args
+        {
             self.err_label(
                 format!("`Window.{}` takes no arguments", name.name),
                 name.span,
                 "read it without parentheses",
             );
-            return None;
-        }
-        let mut resolved = self.resource_field(id, &field, args, span)?;
+            if !args.is_empty() {
+                for arg in args {
+                    self.probe(&arg.value);
+                }
+                return None;
+            }
+            if let Some(parens) = parens {
+                self.record_field_empty_parens_tidy(
+                    &format!("Window.{}", name.name),
+                    name.span.end,
+                    parens,
+                );
+            }
+            (None, None)
+        } else {
+            (args, parens)
+        };
+        let mut resolved = self.resource_field(
+            id,
+            MemberSite {
+                name: &field,
+                args: pass_args,
+                parens: pass_parens,
+                span,
+            },
+        )?;
         if let Resolved::Place(place) = &mut resolved
             && name.name != "background"
         {
@@ -993,13 +1127,13 @@ impl Checker<'_> {
 
     /// A member of the built-in `Mouse`: one of its fields, `inside?`, or
     /// one of its three queries.
-    fn mouse_member(
-        &mut self,
-        id: ResourceId,
-        name: &ast::Ident,
-        args: Option<&[ast::Arg]>,
-        span: Span,
-    ) -> Option<Resolved> {
+    fn mouse_member(&mut self, id: ResourceId, site: MemberSite<'_>) -> Option<Resolved> {
+        let MemberSite {
+            name,
+            args,
+            parens,
+            span,
+        } = site;
         const FIELDS: [&str; 4] = ["x", "y", "wheel_x", "wheel_y"];
         let query = match name.name.as_str() {
             "down?" => Some(tir::InputQuery::ButtonDown),
@@ -1034,15 +1168,36 @@ impl Checker<'_> {
                 return None;
             }
         };
-        if name.name == "inside?" && args.is_some() {
+        let (pass_args, pass_parens) = if name.name == "inside?"
+            && let Some(args) = args
+        {
             self.err_label(
                 "`Mouse.inside?` takes no arguments",
                 name.span,
                 "read it without parentheses",
             );
-            return None;
-        }
-        let mut resolved = self.resource_field(id, &field, args, span)?;
+            if !args.is_empty() {
+                for arg in args {
+                    self.probe(&arg.value);
+                }
+                return None;
+            }
+            if let Some(parens) = parens {
+                self.record_field_empty_parens_tidy("Mouse.inside?", name.span.end, parens);
+            }
+            (None, None)
+        } else {
+            (args, parens)
+        };
+        let mut resolved = self.resource_field(
+            id,
+            MemberSite {
+                name: &field,
+                args: pass_args,
+                parens: pass_parens,
+                span,
+            },
+        )?;
         if let Resolved::Place(place) = &mut resolved {
             place.readonly = Some(ReadOnly::MouseField(name.name.clone()));
         }
@@ -1106,13 +1261,13 @@ impl Checker<'_> {
         )))
     }
 
-    fn resource_field(
-        &mut self,
-        id: ResourceId,
-        name: &ast::Ident,
-        args: Option<&[ast::Arg]>,
-        span: Span,
-    ) -> Option<Resolved> {
+    fn resource_field(&mut self, id: ResourceId, site: MemberSite<'_>) -> Option<Resolved> {
+        let MemberSite {
+            name,
+            args,
+            parens,
+            span,
+        } = site;
         let info = &self.resources[id.0];
         let resource = info.name.clone();
         let Some(field) = info.fields.iter().position(|f| f.name == name.name) else {
@@ -1125,15 +1280,27 @@ impl Checker<'_> {
             );
             return None;
         };
-        if args.is_some() {
+        if let Some(args) = args {
             self.err_label(
                 format!("`{resource}.{}` is a field, not a method", name.name),
                 name.span,
                 "read it without parentheses",
             );
-            return None;
+            if !args.is_empty() {
+                for arg in args {
+                    self.probe(&arg.value);
+                }
+                return None;
+            }
+            if let Some(parens) = parens {
+                self.record_field_empty_parens_tidy(
+                    &format!("{resource}.{}", name.name),
+                    name.span.end,
+                    parens,
+                );
+            }
         }
-        let ty = info.fields[field].ty.clone()?;
+        let ty = self.resources[id.0].fields[field].ty.clone()?;
         Some(Resolved::Place(PlaceRef {
             place: tir::Place {
                 kind: tir::PlaceKind::ResourceField(id, field),
@@ -1149,15 +1316,20 @@ impl Checker<'_> {
     fn entity_method(
         &mut self,
         entity: tir::Expr,
-        name: &ast::Ident,
-        args: Option<&[ast::Arg]>,
-        span: Span,
+        recv_ast: &ast::Expr,
+        site: MemberSite<'_>,
     ) -> Option<tir::Expr> {
-        let args = args.unwrap_or(&[]);
-        let method = name.name.as_str();
+        let method = site.name.name.as_str();
         if !matches!(method, "has?" | "add" | "remove" | "despawn" | "alive?") {
-            return self.builtin_method(entity, name, Some(args), span);
+            return self.builtin_method(entity, recv_ast, site);
         }
+        let MemberSite {
+            name,
+            args,
+            parens,
+            span,
+        } = site;
+        let args = args.unwrap_or(&[]);
         if self.cx.const_use().is_some() {
             self.not_constant(span);
             return None;
@@ -1205,6 +1377,9 @@ impl Checker<'_> {
             _ => {
                 if !self.arity(method, 0, args.len(), span) {
                     return None;
+                }
+                if let Some(parens) = parens {
+                    self.reject_empty_member_parens(recv_ast, name, parens, false);
                 }
                 Some(if method == "despawn" {
                     mk(ExprKind::Despawn(entity), Type::Void, span)
@@ -1365,10 +1540,14 @@ impl Checker<'_> {
         img_id: ImageId,
         owner: &str,
         recv_span: Span,
-        name: &ast::Ident,
-        args: Option<&[ast::Arg]>,
-        span: Span,
+        site: MemberSite<'_>,
     ) -> Option<Resolved> {
+        let MemberSite {
+            name,
+            args,
+            parens,
+            span,
+        } = site;
         if let Some(ConstUse::Constant(current)) = self.cx.const_use()
             && self.image_decls[img_id.0].decl_order >= self.consts[current.0].decl_order
         {
@@ -1397,6 +1576,16 @@ impl Checker<'_> {
                     }
                     return None;
                 }
+                if let Some(parens) = parens {
+                    self.reject_empty_call_parens(
+                        &full,
+                        &full,
+                        name.span.end,
+                        parens,
+                        false,
+                        Some(&full),
+                    );
+                }
                 let frame = if member == "first" { 0 } else { frames - 1 };
                 Some(Resolved::Value(mk(
                     ExprKind::SheetFrame {
@@ -1414,6 +1603,16 @@ impl Checker<'_> {
                         self.probe(&arg.value);
                     }
                     return None;
+                }
+                if let Some(parens) = parens {
+                    self.reject_empty_call_parens(
+                        &full,
+                        &full,
+                        name.span.end,
+                        parens,
+                        false,
+                        Some(&full),
+                    );
                 }
                 let value = match member {
                     "frames" => frames,
@@ -1575,14 +1774,20 @@ impl Checker<'_> {
         &mut self,
         recv: tir::Expr,
         recv_ast: &ast::Expr,
-        name: &ast::Ident,
-        args: Option<&[ast::Arg]>,
-        span: Span,
+        site: MemberSite<'_>,
     ) -> Option<tir::Expr> {
+        let method = site.name.name.as_str();
+        if method == "to_s" {
+            return self.builtin_method(recv, recv_ast, site);
+        }
+        let MemberSite {
+            name,
+            args,
+            parens,
+            span,
+        } = site;
         let args = args.unwrap_or(&[]);
-        let method = name.name.as_str();
         match method {
-            "to_s" => self.builtin_method(recv, name, Some(args), span),
             "flip_x" | "flip_y" | "turn_cw" | "turn_ccw" | "turn_180" => {
                 self.no_keywords(method, args);
                 if !self.arity(method, 0, args.len(), span) {
@@ -1590,6 +1795,9 @@ impl Checker<'_> {
                         self.probe(&arg.value);
                     }
                     return None;
+                }
+                if let Some(parens) = parens {
+                    self.reject_empty_member_parens(recv_ast, name, parens, false);
                 }
                 let op = match method {
                     "flip_x" => Builtin::ImageFlipX,
@@ -1609,6 +1817,9 @@ impl Checker<'_> {
                     return None;
                 }
                 if let Some((w, h, has_side_effect)) = self.known_image_size(&recv) {
+                    if let Some(parens) = parens {
+                        self.reject_empty_member_parens(recv_ast, name, parens, false);
+                    }
                     let dim = i64::from(if method == "width" { w } else { h });
                     let dim_expr = mk(ExprKind::Int(dim), Type::Int, span);
                     if !has_side_effect {
@@ -1630,6 +1841,9 @@ impl Checker<'_> {
                 if self.cx.const_use().is_some() {
                     self.not_constant(span);
                     return None;
+                }
+                if let Some(parens) = parens {
+                    self.reject_empty_member_parens(recv_ast, name, parens, false);
                 }
                 let op = if method == "width" {
                     Builtin::ImageWidth

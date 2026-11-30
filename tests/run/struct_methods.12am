@@ -41,7 +41,7 @@ end
 v = Vec2(3, 4)
 puts v.length_squared
 puts v.length
-puts v.length()
+puts v.length
 puts v.scaled(2)
 puts v
 w = v.with_x(10)

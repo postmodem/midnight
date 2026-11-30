@@ -18,6 +18,7 @@ mod plan;
 mod png;
 mod session;
 mod source;
+mod tidy;
 mod tir;
 
 use std::io::IsTerminal;
@@ -32,6 +33,7 @@ Usage:
   midnight build FILE [-o OUT] [--debug]   compile to an executable
   midnight run FILE [--debug]              compile to a temporary directory and run
   midnight check FILE                      report errors without generating code
+  midnight tidy FILE [--check]             fix redundant parentheses in place
   midnight plan FILE                       print the CPU-GPU transfers of one tick
   midnight loops FILE                      print where each loop runs
   midnight assets FILE [--write DIR [--scale N]]
@@ -47,7 +49,7 @@ Usage:
                                            `-` each line of standard input
   midnight --version | --help
 
-Options of build, run, check, plan, loops, assets, session and drive:
+Options of build, run, check, tidy, plan, loops, assets, session and drive:
   --format text|json   write diagnostics and output as text (the default) or
                        as JSON lines; `run --format json` and
                        `session start --format json` also set
@@ -73,6 +75,8 @@ struct Args {
     file: PathBuf,
     out: Option<PathBuf>,
     debug: bool,
+    /// Inspect without writing, for `tidy`.
+    check: bool,
     /// The format given with `--format`, if any.
     format: Option<Format>,
     /// The directory given with `--write`, for `assets`.
@@ -124,19 +128,26 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
     let command = iter.next().ok_or("no command given")?.clone();
     if !matches!(
         command.as_str(),
-        "build" | "run" | "check" | "plan" | "loops" | "assets" | "emit-c" | "emit-wgsl"
+        "build" | "run" | "check" | "tidy" | "plan" | "loops" | "assets" | "emit-c" | "emit-wgsl"
     ) {
         return Err(format!("unknown command `{command}`"));
     }
     let mut file = None;
     let mut out = None;
     let mut debug = false;
+    let mut check = false;
     let mut format = None;
     let mut write = None;
     let mut scale = None;
     while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--debug" if matches!(command.as_str(), "build" | "run") => debug = true,
+            "--check" if command == "tidy" => {
+                if check {
+                    return Err("`--check` is given twice".to_string());
+                }
+                check = true;
+            }
             "-o" if command == "build" => {
                 let path = iter.next().ok_or("`-o` needs a path")?;
                 out = Some(PathBuf::from(path));
@@ -167,7 +178,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             "--format"
                 if matches!(
                     command.as_str(),
-                    "build" | "run" | "check" | "plan" | "loops" | "assets"
+                    "build" | "run" | "check" | "tidy" | "plan" | "loops" | "assets"
                 ) =>
             {
                 if format.is_some() {
@@ -198,6 +209,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
         file,
         out,
         debug,
+        check,
         format,
         write,
         scale,
@@ -207,6 +219,9 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
 fn run(args: &Args) -> u8 {
     let format = args.format();
     let json = format == Format::Json;
+    if args.command == "tidy" {
+        return tidy::run(&args.file, args.check, format);
+    }
     if matches!(args.command.as_str(), "plan" | "loops" | "assets") {
         if json {
             print!("{}", json::first_line());
@@ -418,5 +433,34 @@ mod tests {
         // --write and --scale are rejected on other commands.
         assert!(parse(&["check", "moths.12am", "--write", "out"]).is_err());
         assert!(parse(&["build", "moths.12am", "--scale", "2"]).is_err());
+    }
+
+    #[test]
+    fn tidy_cli_options() {
+        let a = parse(&["tidy", "move.12am"]).unwrap();
+        assert_eq!(a.command, "tidy");
+        assert_eq!(a.file, PathBuf::from("move.12am"));
+        assert!(!a.check);
+        assert_eq!(a.format, None);
+
+        let a = parse(&["tidy", "move.12am", "--check"]).unwrap();
+        assert!(a.check);
+        assert_eq!(a.format, None);
+
+        let a = parse(&["tidy", "--check", "move.12am", "--format", "json"]).unwrap();
+        assert!(a.check);
+        assert_eq!(a.format, Some(Format::Json));
+
+        let a = parse(&["tidy", "move.12am", "--format", "text"]).unwrap();
+        assert!(!a.check);
+        assert_eq!(a.format, Some(Format::Text));
+
+        // Duplicate flags, wrong command, missing or extra arguments, unknown flags.
+        assert!(parse(&["tidy", "move.12am", "--check", "--check"]).is_err());
+        assert!(parse(&["tidy", "move.12am", "--format", "json", "--format", "text"]).is_err());
+        assert!(parse(&["check", "move.12am", "--check"]).is_err());
+        assert!(parse(&["tidy"]).is_err());
+        assert!(parse(&["tidy", "a.12am", "b.12am"]).is_err());
+        assert!(parse(&["tidy", "a.12am", "--unknown"]).is_err());
     }
 }

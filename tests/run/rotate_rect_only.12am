@@ -54,8 +54,8 @@ strict gpu render system draw_gpu
   end
 end
 
-spawn(Box(x: 24.0, y: 120.0, w: 48.0, h: 14.0, a: 0.35))
-spawn(Box(x: 110.0, y: 126.0, w: 40.0, h: 18.0, a: -1.1))
+spawn Box(x: 24.0, y: 120.0, w: 48.0, h: 14.0, a: 0.35)
+spawn Box(x: 110.0, y: 126.0, w: 40.0, h: 18.0, a: -1.1)
 Window.background = Color(18, 22, 30)
 Window.open("RotateRectOnly", 300, 200)
 World.tick

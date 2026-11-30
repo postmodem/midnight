@@ -181,10 +181,10 @@ def deferred
   victim = spawn Label("victim", ["v1", "v2"])
   made: [Entity] = []
   every Entity, Label, with: Host do |e, label|
-    kept = spawn(Label(label.text + " child", label.history + ["born"]))
+    kept = spawn Label(label.text + " child", label.history + ["born"])
     kept.add(Inventory([Note("gift", ["new"])]))
     made.push(kept)
-    dropped = spawn(Label("dropped", ["never", "seen"]), Inventory([Note("lost")]))
+    dropped = spawn Label("dropped", ["never", "seen"]), Inventory([Note("lost")])
     dropped.add(Label("dropped again", ["x"]))
     dropped.despawn
     made.push(dropped)

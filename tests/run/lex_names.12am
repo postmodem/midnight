@@ -48,7 +48,7 @@ Tally.hits = 5
 reset!
 puts Tally.hits
 Tally.hits = 6
-reset!()
+reset!
 puts Tally.hits
 puts ready? ? "go" : "wait"
 puts even?(3) ? "even" : "odd"

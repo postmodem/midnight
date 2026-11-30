@@ -22,7 +22,7 @@ system measure
   end
 end
 
-def show()
+def show
   every Spot do |spot|
     puts "tick #{Time.tick}: spot at #{spot.x}: #{spot.w}"
   end

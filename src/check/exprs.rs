@@ -217,7 +217,9 @@ impl Checker<'_> {
             | ast::ExprKind::Const(_)
             | ast::ExprKind::Member { .. }
             | ast::ExprKind::Index { .. } => self.resolve(e, mode).map(Resolved::into_value),
-            ast::ExprKind::Call { name, args } => self.call(name, args, span, mode),
+            ast::ExprKind::Call { name, args, parens } => {
+                self.call(name, args, *parens, span, mode)
+            }
             ast::ExprKind::Construct { name, args } => self.construct(name, args, span),
             ast::ExprKind::Path { recv, name } => self.path(recv, name, span),
             ast::ExprKind::Unary { op, expr } => self.unary(*op, expr, span),
@@ -225,7 +227,29 @@ impl Checker<'_> {
             ast::ExprKind::Ternary { cond, then, else_ } => {
                 self.ternary(cond, then, else_, mode, expected, span)
             }
-            ast::ExprKind::Spawn(args) => {
+            ast::ExprKind::Spawn {
+                args,
+                parens,
+                command_root,
+                bare_first_arg,
+            } => {
+                if args.is_empty() {
+                    if let Some(parens) = *parens {
+                        self.reject_command_parens("spawn", parens, true, true);
+                    }
+                    return Some(mk(ExprKind::Spawn(Vec::new()), Type::Entity, span));
+                }
+                if let Some(parens) = *parens {
+                    if *command_root {
+                        self.reject_command_parens("spawn", parens, false, *bare_first_arg);
+                    } else {
+                        self.err_label(
+                            "`spawn` with arguments can't appear inside a larger expression",
+                            span,
+                            "bind it on the line before: `e = spawn …`",
+                        );
+                    }
+                }
                 let components = self.component_inits(args.iter())?;
                 Some(mk(ExprKind::Spawn(components), Type::Entity, span))
             }
@@ -262,13 +286,14 @@ impl Checker<'_> {
                 recv,
                 name,
                 args,
+                parens,
                 block,
             } => {
                 if block.is_some() {
                     self.stray_block(name);
                     return None;
                 }
-                self.member(recv, name, args.as_deref(), span, mode)
+                self.member(recv, name, args.as_deref(), *parens, span, mode)
             }
             ast::ExprKind::Index { recv, index } => self.index(recv, index, span),
             _ => self.expr(e, mode, None).map(Resolved::Value),
@@ -838,11 +863,81 @@ impl Checker<'_> {
         &mut self,
         name: &ast::Ident,
         args: &[ast::Arg],
+        parens: Span,
         span: Span,
         mode: Mode,
     ) -> Option<tir::Expr> {
+        let zero_arg_callee = args.is_empty()
+            && match self.fn_names.get(&name.name).map(|(sym, _)| *sym) {
+                Some(FnSym::Func(func)) => self.funcs[func.0].params.is_empty(),
+                Some(FnSym::System) => false,
+                None => matches!(name.name.as_str(), "rand" | "srand" | "clock" | "exit"),
+            };
+
+        if zero_arg_callee {
+            if let Some(local) = self.cx.lookup(&name.name) {
+                let def_span = self.cx.meta[local.0].span;
+                self.error(
+                    Diagnostic::new(
+                        format!("`{}` is shadowed by a local variable", name.name),
+                        span,
+                    )
+                    .label(format!(
+                        "rename the local to call `{0}`, or write `{0}` for the variable",
+                        name.name
+                    ))
+                    .note(format!("`{}` is defined here", name.name), def_span),
+                );
+                return None;
+            }
+            if let Some((_, record)) = self.cx.self_ {
+                if let Some(field) = self.field_index(record, &name.name) {
+                    let def_span = self.records[record.0].fields[field].span;
+                    self.error(
+                        Diagnostic::new(
+                            format!("`{}` is shadowed by a field of `self`", name.name),
+                            span,
+                        )
+                        .label(format!(
+                            "write `{0}` for the field, or rename the function to call it here",
+                            name.name
+                        ))
+                        .note(format!("`{}` is defined here", name.name), def_span),
+                    );
+                    return None;
+                }
+                if let Some(func) = self.method(record, &name.name)
+                    && self.funcs[func.0].params.is_empty()
+                {
+                    let def_span = self.funcs[func.0].span;
+                    self.error(
+                        Diagnostic::new(
+                            format!("`{}` is shadowed by a method of `self`", name.name),
+                            span,
+                        )
+                        .label(format!(
+                            "write `self.{0}` for the method, or rename it to call top-level `{0}`",
+                            name.name
+                        ))
+                        .note(format!("`{}` is defined here", name.name), def_span),
+                    );
+                    return None;
+                }
+            }
+        }
+
         match self.fn_names.get(&name.name).map(|(sym, _)| *sym) {
             Some(FnSym::Func(func)) => {
+                if args.is_empty() && self.funcs[func.0].params.is_empty() {
+                    self.reject_empty_call_parens(
+                        &name.name,
+                        &name.name,
+                        name.span.end,
+                        parens,
+                        false,
+                        Some(&name.name),
+                    );
+                }
                 return self.call_func(func, None, &name.name, args, span, mode);
             }
             Some(FnSym::System) => {
@@ -852,6 +947,27 @@ impl Checker<'_> {
             None => {}
         }
         if BUILTIN_FUNCTIONS.contains(&name.name.as_str()) {
+            if args.is_empty() {
+                match name.name.as_str() {
+                    "clock" => self.reject_empty_call_parens(
+                        "clock",
+                        "clock",
+                        name.span.end,
+                        parens,
+                        false,
+                        Some("clock"),
+                    ),
+                    "rand" | "srand" | "exit" => self.reject_empty_call_parens(
+                        &name.name,
+                        &name.name,
+                        name.span.end,
+                        parens,
+                        true,
+                        Some(&name.name),
+                    ),
+                    _ => {}
+                }
+            }
             return self.builtin_call(&name.name, args, span);
         }
         let candidates = self.function_names();
@@ -863,12 +979,19 @@ impl Checker<'_> {
                 name.name
             ));
         } else if let Some((_, record)) = self.cx.self_
-            && self.method(record, &name.name).is_some()
+            && let Some(func) = self.method(record, &name.name)
         {
-            diagnostic = diagnostic.label(format!(
-                "`{0}(…)` is always a function call; the method is `self.{0}(…)`",
-                name.name
-            ));
+            if self.funcs[func.0].params.is_empty() {
+                diagnostic = diagnostic.label(format!(
+                    "`{0}(…)` is always a function call; the method is `self.{0}`",
+                    name.name
+                ));
+            } else {
+                diagnostic = diagnostic.label(format!(
+                    "`{0}(…)` is always a function call; the method is `self.{0}(…)`",
+                    name.name
+                ));
+            }
         } else if let Some(hint) = super::draw_hint(&name.name) {
             diagnostic = diagnostic.label(hint);
         } else if let Some(close) = util::closest(&name.name, candidates.iter().map(String::as_str))

@@ -411,6 +411,9 @@ impl<'a> Checker<'a> {
     }
 
     fn signature(&mut self, decl: &ast::FuncDecl) -> (Vec<ParamInfo>, RetState) {
+        if let Some(parens) = decl.empty_parens {
+            self.reject_empty_def_parens(&decl.name, parens);
+        }
         let mut params: Vec<ParamInfo> = Vec::new();
         for param in &decl.params {
             if let Some(first) = params.iter().find(|p| p.name == param.name.name) {

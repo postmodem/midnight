@@ -23,9 +23,9 @@ every Entity, Health do |e, h|
   e.remove(Marked)
   # an entity spawned in the batch can be given more components, or be
   # despawned, later in the same batch
-  kept = spawn(Health(7))
+  kept = spawn Health(7)
   kept.add(Armor(3))
-  dropped = spawn(Health(8))
+  dropped = spawn Health(8)
   dropped.despawn
   made.push(kept)
   made.push(dropped)

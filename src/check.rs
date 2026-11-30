@@ -36,6 +36,7 @@ use std::collections::{HashMap, HashSet};
 use crate::ast;
 use crate::diag::Diagnostic;
 use crate::source::{FileId, SourceMap, Span};
+use crate::tidy::{TextEdit, TidyChange};
 use crate::tir::{self, ComponentId, ConstId, EnumId, FuncId, LocalId, RecordId, ResourceId, Type};
 
 /// Checks a whole program. Reports every independent error, in source
@@ -47,6 +48,17 @@ pub fn check(program: &ast::Program, sources: &SourceMap) -> Result<tir::Program
     checker.check_constants();
     checker.check_bodies();
     checker.finish()
+}
+
+/// Checks a whole program and returns verified tidy edits without failing on
+/// checker errors.
+pub fn check_for_tidy(program: &ast::Program, sources: &SourceMap) -> Vec<TidyChange> {
+    let mut checker = Checker::new(sources);
+    checker.declare(program);
+    checker.resolve_signatures();
+    checker.check_constants();
+    checker.check_bodies();
+    checker.tidy
 }
 
 /// Names that are built in and can't be redefined.
@@ -478,6 +490,7 @@ impl FnCtx {
 struct Checker<'a> {
     sources: &'a SourceMap,
     errors: Vec<Diagnostic>,
+    tidy: Vec<TidyChange>,
     globals: HashMap<String, (Global, Span)>,
     fn_names: HashMap<String, (FnSym, Span)>,
     records: Vec<RecordInfo<'a>>,
@@ -595,6 +608,7 @@ impl<'a> Checker<'a> {
         Checker {
             sources,
             errors: Vec::new(),
+            tidy: Vec::new(),
             globals: HashMap::new(),
             fn_names: HashMap::new(),
             records: Vec::new(),
@@ -669,6 +683,223 @@ impl<'a> Checker<'a> {
 
     fn err_label(&mut self, message: impl Into<String>, span: Span, label: impl Into<String>) {
         self.error(Diagnostic::new(message, span).label(label));
+    }
+
+    /// Builds a deletion edit for empty `()` (and any immediately preceding
+    /// ASCII horizontal whitespace back to `before_end`). Skips built-in files
+    /// and empty parentheses containing a `#` comment.
+    fn empty_parens_edit(&self, before_end: u32, parens: Span) -> Option<TextEdit> {
+        if self.is_builtin(parens) {
+            return None;
+        }
+        let bytes = self.sources.file(parens.file).text.as_bytes();
+        let start = parens.start as usize;
+        let end = parens.end as usize;
+        if start + 2 > end || end > bytes.len() {
+            return None;
+        }
+        if bytes[start + 1..end - 1].contains(&b'#') {
+            return None;
+        }
+        let before = before_end as usize;
+        let delete_start = if before <= start
+            && bytes[before..start]
+                .iter()
+                .all(|b| matches!(b, b' ' | b'\t'))
+        {
+            before_end
+        } else {
+            parens.start
+        };
+        Some(TextEdit {
+            file: parens.file,
+            start: delete_start,
+            end: parens.end,
+            replacement: String::new(),
+        })
+    }
+
+    /// Rejects empty `()` on a zero-parameter `def` and records a `def_parens`
+    /// tidy change when safe.
+    pub(super) fn reject_empty_def_parens(&mut self, name: &ast::Ident, parens: Span) {
+        self.err_label(
+            format!("`{}` takes no parameters", name.name),
+            parens,
+            format!("write `def {}` without parentheses", name.name),
+        );
+        if let Some(edit) = self.empty_parens_edit(name.span.end, parens) {
+            self.tidy.push(TidyChange {
+                rule: "def_parens",
+                message: format!("removed `()` on `def {}`", name.name),
+                place: parens,
+                edits: vec![edit],
+            });
+        }
+    }
+
+    /// Rejects empty `()` on a resolved zero-argument call or member and
+    /// records a `call_parens` tidy change when safe.
+    pub(super) fn reject_empty_call_parens(
+        &mut self,
+        callee_label: &str,
+        tidy_label: &str,
+        callee_end: u32,
+        parens: Span,
+        optional_args: bool,
+        bare_hint: Option<&str>,
+    ) {
+        let message = if optional_args {
+            format!("`{callee_label}` with no arguments takes no parentheses")
+        } else {
+            format!("`{callee_label}` takes no arguments")
+        };
+        let label = match bare_hint {
+            Some(hint) => format!("write `{hint}` without parentheses"),
+            None => "call it without parentheses".to_string(),
+        };
+        self.err_label(message, parens, label);
+        if let Some(edit) = self.empty_parens_edit(callee_end, parens) {
+            self.tidy.push(TidyChange {
+                rule: "call_parens",
+                message: format!("removed `()` on `{tidy_label}`"),
+                place: parens,
+                edits: vec![edit],
+            });
+        }
+    }
+
+    /// Rejects empty `()` on a resolved zero-argument method or `do`-block loop
+    /// using `util::describe(recv)` for the bare hint and tidy label when
+    /// available.
+    pub(super) fn reject_empty_member_parens(
+        &mut self,
+        recv: &ast::Expr,
+        name: &ast::Ident,
+        parens: Span,
+        optional_args: bool,
+    ) {
+        let described = util::describe(recv).map(|r| format!("{r}.{}", name.name));
+        let tidy_label = described.as_deref().unwrap_or(&name.name);
+        self.reject_empty_call_parens(
+            &name.name,
+            tidy_label,
+            name.span.end,
+            parens,
+            optional_args,
+            described.as_deref(),
+        );
+    }
+
+    /// Records a `call_parens` tidy change for a field or query called with
+    /// empty `()` (its existing diagnostic was already reported by the caller).
+    pub(super) fn record_field_empty_parens_tidy(
+        &mut self,
+        label: &str,
+        name_end: u32,
+        parens: Span,
+    ) {
+        if let Some(edit) = self.empty_parens_edit(name_end, parens) {
+            self.tidy.push(TidyChange {
+                rule: "call_parens",
+                message: format!("removed `()` on `{label}`"),
+                place: parens,
+                edits: vec![edit],
+            });
+        }
+    }
+
+    /// Rejects command parentheses on `puts`, `print`, `emit`, or `spawn`, and
+    /// records a `command_parens` tidy change when safe.
+    pub(super) fn reject_command_parens(
+        &mut self,
+        keyword: &str,
+        parens: Span,
+        empty: bool,
+        bare_first_arg: bool,
+    ) {
+        let (message, label) = if empty {
+            let msg = if keyword == "spawn" {
+                "`spawn` with no arguments takes no parentheses".to_string()
+            } else {
+                format!("`{keyword}` takes no parentheses")
+            };
+            (msg, format!("write `{keyword}` without parentheses"))
+        } else {
+            let label = if bare_first_arg {
+                format!("write `{keyword} …` without parentheses")
+            } else {
+                format!("write `{keyword} (…)` with a space or bind the value first")
+            };
+            (format!("`{keyword}` takes no parentheses"), label)
+        };
+        self.err_label(message, parens, label);
+
+        if self.is_builtin(parens) {
+            return;
+        }
+        let bytes = self.sources.file(parens.file).text.as_bytes();
+        let start = parens.start as usize;
+        let end = parens.end as usize;
+        if start + 2 > end || end > bytes.len() {
+            return;
+        }
+        if empty {
+            if bytes[start + 1..end - 1].contains(&b'#') {
+                return;
+            }
+            if keyword == "spawn" {
+                let after = &bytes[end..];
+                let ws = after
+                    .iter()
+                    .take_while(|b| matches!(b, b' ' | b'\t'))
+                    .count();
+                if ws > 0 && after.get(ws) == Some(&b'[') {
+                    return;
+                }
+            }
+            self.tidy.push(TidyChange {
+                rule: "command_parens",
+                message: format!("removed `()` on `{keyword}`"),
+                place: parens,
+                edits: vec![TextEdit {
+                    file: parens.file,
+                    start: parens.start,
+                    end: parens.end,
+                    replacement: String::new(),
+                }],
+            });
+            return;
+        }
+        if !bare_first_arg || bytes[start..end].iter().any(|b| matches!(b, b'\n' | b'\r')) {
+            return;
+        }
+        let mut arg_start = start + 1;
+        while arg_start < end - 1 && matches!(bytes[arg_start], b' ' | b'\t') {
+            arg_start += 1;
+        }
+        let mut arg_end = end - 1;
+        while arg_end > arg_start && matches!(bytes[arg_end - 1], b' ' | b'\t') {
+            arg_end -= 1;
+        }
+        self.tidy.push(TidyChange {
+            rule: "command_parens",
+            message: format!("removed parentheses on `{keyword}`"),
+            place: parens,
+            edits: vec![
+                TextEdit {
+                    file: parens.file,
+                    start: parens.start,
+                    end: arg_start as u32,
+                    replacement: " ".to_string(),
+                },
+                TextEdit {
+                    file: parens.file,
+                    start: arg_end as u32,
+                    end: parens.end,
+                    replacement: String::new(),
+                },
+            ],
+        });
     }
 
     /// Reports an unknown name, suggesting the closest candidate.

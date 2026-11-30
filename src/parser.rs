@@ -886,6 +886,7 @@ impl<'a> Parser<'a> {
         };
         self.advance();
         let mut params = Vec::new();
+        let mut empty_parens = None;
         if self.at(T::LParen) {
             let open = self.advance().span;
             if !self.at(T::RParen) {
@@ -899,7 +900,10 @@ impl<'a> Parser<'a> {
                     }
                 }
             }
-            self.close(open, T::RParen, "expected `,` or `)`")?;
+            let close = self.close(open, T::RParen, "expected `,` or `)`")?.span;
+            if params.is_empty() {
+                empty_parens = Some(open.to(close));
+            }
         }
         let ret = if self.eat(T::Arrow) {
             Some(self.type_expr()?)
@@ -917,6 +921,7 @@ impl<'a> Parser<'a> {
         Ok(FuncDecl {
             name,
             params,
+            empty_parens,
             ret,
             body,
             span,
@@ -1090,7 +1095,9 @@ impl<'a> Parser<'a> {
                 if self.at_statement_end() {
                     Ok(StmtKind::Return(None))
                 } else {
-                    Ok(StmtKind::Return(Some(self.expr()?)))
+                    let value = self.command_expr()?;
+                    self.check_no_do_block(&value)?;
+                    Ok(StmtKind::Return(Some(value)))
                 }
             }
             (T::Kw(Kw::Break), _) => {
@@ -1103,22 +1110,31 @@ impl<'a> Parser<'a> {
             }
             (T::Kw(Kw::Puts), _) => {
                 self.advance();
-                Ok(StmtKind::Puts(self.command_args()?))
+                let (args, parens, bare_first_arg) = self.command_args()?;
+                Ok(StmtKind::Puts {
+                    args,
+                    parens,
+                    bare_first_arg,
+                })
             }
             (T::Kw(Kw::Print), _) => {
                 self.advance();
-                let args = self.command_args()?;
+                let (args, parens, bare_first_arg) = self.command_args()?;
                 if args.is_empty() {
                     return Err(
                         Diagnostic::new("`print` needs at least one argument", token.span)
                             .label("`puts` alone writes an empty line"),
                     );
                 }
-                Ok(StmtKind::Print(args))
+                Ok(StmtKind::Print {
+                    args,
+                    parens,
+                    bare_first_arg,
+                })
             }
             (T::Kw(Kw::Emit), _) => {
                 self.advance();
-                let mut args = self.command_args()?;
+                let (mut args, parens, bare_first_arg) = self.command_args()?;
                 if args.len() != 1 {
                     let label = if args.is_empty() {
                         "expected an event after `emit`"
@@ -1130,7 +1146,11 @@ impl<'a> Parser<'a> {
                         Diagnostic::new("`emit` takes exactly one event", span).label(label)
                     );
                 }
-                Ok(StmtKind::Emit(args.remove(0)))
+                Ok(StmtKind::Emit {
+                    event: args.remove(0),
+                    parens,
+                    bare_first_arg,
+                })
             }
             _ => {
                 let target = self.command_expr()?;
@@ -1175,7 +1195,7 @@ impl<'a> Parser<'a> {
             ExprKind::Member { .. }
             | ExprKind::Call { .. }
             | ExprKind::Construct { .. }
-            | ExprKind::Spawn(_) => "the result of a call is a value, not a place",
+            | ExprKind::Spawn { .. } => "the result of a call is a value, not a place",
             ExprKind::Int(_)
             | ExprKind::Float(_)
             | ExprKind::Bool(_)
@@ -1189,43 +1209,62 @@ impl<'a> Parser<'a> {
     /// The arguments of `puts`, `print` or `emit`: a parenthesized list when
     /// a `(` directly follows the keyword, otherwise the expressions up to
     /// the end of the statement.
-    fn command_args(&mut self) -> Parse<Vec<Expr>> {
+    fn command_args(&mut self) -> Parse<(Vec<Expr>, Option<Span>, bool)> {
         let next = self.peek();
         if next.kind == T::LParen && !next.space_before {
+            let open = next.span;
             self.advance();
-            return self.expr_list(next.span, T::RParen, "expected `,` or `)`");
+            let bare_first_arg = !matches!(self.peek().kind, T::Kw(Kw::If | Kw::Unless));
+            let (args, parens) = self.expr_list(open, T::RParen, "expected `,` or `)`")?;
+            return Ok((args, Some(parens), bare_first_arg));
         }
         let mut args = Vec::new();
         if self.at_statement_end() {
-            return Ok(args);
+            return Ok((args, None, true));
         }
         loop {
             args.push(self.expr()?);
             if !self.eat(T::Comma) {
-                return Ok(args);
+                return Ok((args, None, true));
             }
         }
     }
 
     /// An expression in a position where `spawn` may take its arguments
     /// without parentheses: at the start of a statement, or as the whole
-    /// right-hand side of an assignment.
+    /// right-hand side of a variable declaration, assignment or `return`.
     fn command_expr(&mut self) -> Parse<Expr> {
-        if !self.at_kw(Kw::Spawn) || !Self::starts_spawn_args(self.peek_at(1)) {
-            return self.expr();
-        }
-        let keyword = self.advance().span;
-        let mut args = Vec::new();
-        loop {
-            args.push(self.expr()?);
-            if !self.eat(T::Comma) {
-                break;
+        if self.at_kw(Kw::Spawn) && Self::starts_spawn_args(self.peek_at(1)) {
+            let keyword = self.advance().span;
+            let mut args = Vec::new();
+            loop {
+                args.push(self.expr()?);
+                if !self.eat(T::Comma) {
+                    break;
+                }
             }
+            return Ok(Expr {
+                kind: ExprKind::Spawn {
+                    args,
+                    parens: None,
+                    command_root: true,
+                    bare_first_arg: true,
+                },
+                span: self.span_from(keyword),
+            });
         }
-        Ok(Expr {
-            kind: ExprKind::Spawn(args),
-            span: self.span_from(keyword),
-        })
+        let at_spawn = self.at_kw(Kw::Spawn);
+        let mut expr = self.expr()?;
+        if at_spawn
+            && let ExprKind::Spawn {
+                parens: Some(_),
+                command_root,
+                ..
+            } = &mut expr.kind
+        {
+            *command_root = true;
+        }
+        Ok(expr)
     }
 
     /// Whether `token`, coming after `spawn`, begins an argument written
@@ -1241,6 +1280,12 @@ impl<'a> Parser<'a> {
             T::LParen | T::LBracket => token.space_before,
             _ => false,
         }
+    }
+
+    /// Whether `token` would satisfy [`Self::starts_spawn_args`] if preceded
+    /// by a space.
+    fn starts_spawn_args_after_space(token: &Token) -> bool {
+        matches!(token.kind, T::LParen | T::LBracket) || Self::starts_spawn_args(token)
     }
 
     /// `while cond … end` or `until cond … end`
@@ -1545,10 +1590,11 @@ impl<'a> Parser<'a> {
                         span: token.span,
                     };
                     self.advance();
-                    let args = if self.at(T::LParen) {
-                        Some(self.args()?)
+                    let (args, parens) = if self.at(T::LParen) {
+                        let (args, parens) = self.args()?;
+                        (Some(args), Some(parens))
                     } else {
-                        None
+                        (None, None)
                     };
                     let block = if self.at_kw(Kw::Do) {
                         Some(self.do_block()?)
@@ -1565,6 +1611,7 @@ impl<'a> Parser<'a> {
                         recv: Box::new(expr),
                         name,
                         args,
+                        parens,
                         block,
                     }
                 }
@@ -1594,8 +1641,9 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// `(arg, name: arg)`, from the `(`.
-    fn args(&mut self) -> Parse<Vec<Arg>> {
+    /// `(arg, name: arg)`, from the `(`, returning the arguments and the span
+    /// from `(` through `)`.
+    fn args(&mut self) -> Parse<(Vec<Arg>, Span)> {
         let open = self.open_bracket();
         let mut args = Vec::new();
         if !self.at(T::RParen) {
@@ -1619,13 +1667,16 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        self.close_bracket(open, T::RParen, "expected `,` or `)`")?;
-        Ok(args)
+        let close = self
+            .close_bracket(open, T::RParen, "expected `,` or `)`")?
+            .span;
+        Ok((args, open.to(close)))
     }
 
     /// Comma-separated expressions up to the bracket `close`, whose opening
-    /// bracket at `open` has been consumed.
-    fn expr_list(&mut self, open: Span, close: T, label: &str) -> Parse<Vec<Expr>> {
+    /// bracket at `open` has been consumed, returning the items and the span
+    /// from `open` through `close`.
+    fn expr_list(&mut self, open: Span, close: T, label: &str) -> Parse<(Vec<Expr>, Span)> {
         self.enclosed += 1;
         let mut items = Vec::new();
         if self.peek().kind != close {
@@ -1636,8 +1687,8 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        self.close_bracket(open, close, label)?;
-        Ok(items)
+        let close = self.close_bracket(open, close, label)?.span;
+        Ok((items, open.to(close)))
     }
 
     fn primary(&mut self) -> Parse<Expr> {
@@ -1678,14 +1729,14 @@ impl<'a> Parser<'a> {
                     span: token.span,
                 };
                 match (self.at(T::LParen), lowercase) {
-                    (true, true) => ExprKind::Call {
-                        name,
-                        args: self.args()?,
-                    },
-                    (true, false) => ExprKind::Construct {
-                        name,
-                        args: self.args()?,
-                    },
+                    (true, true) => {
+                        let (args, parens) = self.args()?;
+                        ExprKind::Call { name, args, parens }
+                    }
+                    (true, false) => {
+                        let (args, _) = self.args()?;
+                        ExprKind::Construct { name, args }
+                    }
                     (false, true) => {
                         if let Some(error) = self.bare_argument(token.span) {
                             return Err(error);
@@ -1699,21 +1750,35 @@ impl<'a> Parser<'a> {
                 self.advance();
                 let next = self.peek();
                 if next.kind == T::LParen && !next.space_before {
+                    let open = next.span;
                     self.advance();
-                    ExprKind::Spawn(self.expr_list(next.span, T::RParen, "expected `,` or `)`")?)
+                    let bare_first_arg = Self::starts_spawn_args_after_space(self.peek());
+                    let (args, parens) = self.expr_list(open, T::RParen, "expected `,` or `)`")?;
+                    ExprKind::Spawn {
+                        args,
+                        parens: Some(parens),
+                        command_root: false,
+                        bare_first_arg,
+                    }
                 } else if Self::starts_spawn_args(next) {
                     return Err(Diagnostic::new(
-                        "`spawn` with arguments needs parentheses here",
+                        "`spawn` with arguments can't appear inside a larger expression",
                         token.span,
                     )
-                    .label("write `spawn(…)` inside a larger expression"));
+                    .label("bind it on the line before: `e = spawn …`"));
                 } else {
-                    ExprKind::Spawn(Vec::new())
+                    ExprKind::Spawn {
+                        args: Vec::new(),
+                        parens: None,
+                        command_root: false,
+                        bare_first_arg: false,
+                    }
                 }
             }
             T::LBracket => {
                 self.advance();
-                ExprKind::List(self.expr_list(token.span, T::RBracket, "expected `,` or `]`")?)
+                let (items, _) = self.expr_list(token.span, T::RBracket, "expected `,` or `]`")?;
+                ExprKind::List(items)
             }
             T::LParen => {
                 self.open_bracket();

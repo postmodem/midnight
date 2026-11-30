@@ -53,13 +53,17 @@ end
 units: [Entity] = []
 24000.times do |i|
   if i >= 23000 && i % 2 == 1
-    units.push(spawn(Unit(i, Entity.none), Odd, Late))
+    u = spawn Unit(i, Entity.none), Odd, Late
+    units.push(u)
   elsif i >= 23000
-    units.push(spawn(Unit(i, Entity.none), Late))
+    u = spawn Unit(i, Entity.none), Late
+    units.push(u)
   elsif i % 2 == 1
-    units.push(spawn(Unit(i, Entity.none), Odd))
+    u = spawn Unit(i, Entity.none), Odd
+    units.push(u)
   else
-    units.push(spawn(Unit(i, Entity.none)))
+    u = spawn Unit(i, Entity.none)
+    units.push(u)
   end
 end
 24000.times do |i|

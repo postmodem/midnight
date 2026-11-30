@@ -1,7 +1,7 @@
 # expect: `Window.open` is not allowed in a GPU system, directly or through a function
 # at: line 9, the call in the block; line 4, the call in `start` called from it
 
-def start()
+def start
   Window.open("x", 10, 10)
 end
 

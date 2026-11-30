@@ -1,6 +1,5 @@
-# Function names ending in `?` and `!`: called with and without arguments
-# and parentheses, after `!`, as a condition, and before the conditional
-# operator.
+# Function names ending in `?` and `!`: bare zero-argument calls, calls with
+# arguments, after `!`, as a condition, and before the conditional operator.
 
 resource Door
   open: Bool = false
@@ -30,8 +29,8 @@ puts open?
 puts "it is open" if open?
 slam!(2)
 puts !open?
-puts open?()
-open!()
+puts open?
+open!
 puts open? ? "open" : "shut"
 puts big?(500) && !big?(5)
 puts Door.slams

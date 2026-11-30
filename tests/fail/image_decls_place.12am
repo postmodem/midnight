@@ -14,7 +14,7 @@ system show
   xs = [Image("art/ok.png")]
 end
 
-def load_all()
+def load_all
   puts Image("art/ok.png")
   puts Image(1, 1, [Color(255, 255, 255)], ["0"])
   puts Sheet("art/sheet.png", 4, 2)

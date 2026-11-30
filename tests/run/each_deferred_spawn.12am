@@ -17,7 +17,7 @@ count_inside = 0
 children: [Entity] = []
 every Cell do |cell|
   visits += 1
-  child = spawn(Cell(cell.gen + 1), Fresh)
+  child = spawn Cell(cell.gen + 1), Fresh
   children.push(child)
   alive_inside += 1 if child.alive?
   has_inside += 1 if child.has?(Cell) || child.has?(Fresh)

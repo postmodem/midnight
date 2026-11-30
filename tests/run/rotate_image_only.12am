@@ -83,8 +83,8 @@ strict gpu render system draw_gpu
   end
 end
 
-spawn(Sprite(x: 40.0, y: 132.0, a: 0.7, turned: false))
-spawn(Sprite(x: 120.0, y: 126.0, a: -0.85, turned: true))
+spawn Sprite(x: 40.0, y: 132.0, a: 0.7, turned: false)
+spawn Sprite(x: 120.0, y: 126.0, a: -0.85, turned: true)
 Window.background = Color(16, 20, 28)
 Window.open("RotateImageOnly", 260, 180)
 World.tick

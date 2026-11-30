@@ -57,7 +57,8 @@ end
 
 hunters: [Entity] = []
 40.times do |i|
-  hunters.push(spawn(Position(place(i), place(i + 9)), Hunter))
+  h = spawn Position(place(i), place(i + 9)), Hunter
+  hunters.push(h)
 end
 gone = spawn Position(0.0, 0.0)
 1500.times do |i|

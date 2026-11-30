@@ -7,7 +7,7 @@ floats_ok = true
   floats_ok = false if r < 0.0 || r >= 1.0
 end
 puts floats_ok
-puts rand() < 1.0
+puts rand < 1.0
 
 ints_ok = true
 500.times do

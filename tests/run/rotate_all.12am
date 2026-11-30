@@ -37,8 +37,8 @@ strict gpu render system draw_racers
   end
 end
 
-spawn(Racer(x: 34.0, y: 74.0, angle: 0.55))
-spawn(Racer(x: 112.0, y: 76.0, angle: -1.25))
+spawn Racer(x: 34.0, y: 74.0, angle: 0.55)
+spawn Racer(x: 112.0, y: 76.0, angle: -1.25)
 Window.background = Color(24, 30, 40)
 Window.open("RotateAll", 200, 120)
 World.tick
