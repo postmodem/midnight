@@ -1,0 +1,73 @@
+# Exercises system `when:` guards on CPU systems:
+# - constant guards (`true`, `false`) and empty guarded systems
+# - same-tick immediate visibility (system before vs. after transition)
+# - helper `def` called only from `when:` (zero unused warnings, refcount cleanup
+#   of temporary strings/lists and `case` expressions under `--debug`)
+# - `on` events in a skipped system follow the standard two-tick lifetime
+
+enum Mode
+  Title
+  Playing
+  Paused
+end
+
+resource Game
+  mode: Mode = Mode::Title
+  tag_name: String = "play"
+  count: Int = 0
+end
+
+event Ping
+  n: Int
+end
+
+def guard_only_helper(label: String) -> Bool
+  parts: [String] = [label, "!"]
+  joined = parts[0] + parts[1]
+  expected = case Game.mode
+    when Mode::Title then "title!"
+    when Mode::Playing then "play!"
+    when Mode::Paused then "pause!"
+  end
+  joined == expected
+end
+
+system empty_never when: false
+end
+
+system always_on when: true
+  Game.count += 1
+end
+
+# Appears BEFORE `transition`, so it sees the old mode on the transition tick.
+system before_switch when: Game.mode == Mode::Playing
+  puts "before tick=#{Time.tick}"
+end
+
+system transition
+  if Time.tick == 0
+    emit Ping(10)
+  elsif Time.tick == 1
+    emit Ping(20)
+    Game.mode = Mode::Playing
+  elsif Time.tick == 2
+    Game.mode = Mode::Paused
+  elsif Time.tick == 3
+    emit Ping(30)
+  elsif Time.tick == 4
+    Game.mode = Mode::Playing
+  end
+end
+
+# Appears AFTER `transition`, so it sees Mode::Playing on tick 1 immediately.
+system after_switch when: guard_only_helper(Game.tag_name)
+  puts "after tick=#{Time.tick}"
+  on Ping do |p|
+    puts "ping=#{p.n} at tick=#{Time.tick}"
+  end
+end
+
+6.times do
+  World.tick
+end
+puts "count=#{Game.count}"

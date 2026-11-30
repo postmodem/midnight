@@ -1,0 +1,16 @@
+tick
+render 0.25
+draws
+capture title_low.png
+render 0.75
+draws
+capture title_high.png
+tick
+render 0.25
+draws
+capture play_low.png
+render 0.75
+draws
+capture play_high.png
+close
+tick

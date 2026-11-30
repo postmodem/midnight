@@ -1,0 +1,54 @@
+# Exercises `when:` on `render system`, `gpu render system`, and `strict gpu render system`:
+# - mode switching between Title and Playing render systems via MIDNIGHT_DRIVE
+# - `Time.alpha` in a render system's `when:` (direct and via helper `def`)
+
+enum Mode
+  Title
+  Playing
+end
+
+component Box
+  x: Float32 = 0.0
+end
+
+resource Game
+  mode: Mode = Mode::Title
+end
+
+def high_alpha
+  Time.alpha >= 0.5
+end
+
+system advance
+  if Time.tick == 1
+    Game.mode = Mode::Playing
+  end
+end
+
+render system empty_render when: false
+end
+
+render system draw_title when: Game.mode == Mode::Title
+  Draw.rect(2, 2, 10, 10, Color(255, 0, 0))
+end
+
+gpu render system draw_boxes when: Game.mode == Mode::Playing
+  every Box do |b|
+    Draw.rect(b.x, 4, 6, 6, Color(0, 255, 0))
+  end
+end
+
+strict gpu render system draw_strict when: Game.mode == Mode::Playing && Time.alpha >= 0.5
+  every Box do |b|
+    Draw.rect(b.x, 14, 4, 4, Color(0, 0, 255))
+  end
+end
+
+render system draw_alpha_helper when: high_alpha
+  Draw.circle(24, 24, 3, Color(255, 255, 0))
+end
+
+spawn Box(8.0)
+Window.open("WhenRender", 32, 32)
+World.run
+puts "done"

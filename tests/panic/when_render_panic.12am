@@ -1,0 +1,17 @@
+# A failing render-system `when:` guard does not panic during lazy headless
+# `tick`, and stops at the guard line with status 1 when `draws` runs.
+
+resource Calc
+  denom: Int = 0
+end
+
+system step
+  puts "tick=#{Time.tick}"
+end
+
+render system show when: 10 / Calc.denom > 1
+  Draw.rect(0, 0, 4, 4, Color(255, 255, 255))
+end
+
+Window.open("WhenRenderPanic", 32, 32)
+World.run

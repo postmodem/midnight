@@ -1,0 +1,15 @@
+draws: 1 tick, 32x32, 1 draw
+  Window.background = Color(0, 0, 0, 255)
+  Draw.rect(2.0, 2.0, 10.0, 10.0, Color(255, 0, 0, 255))
+draws: 1 tick, 32x32, 2 draws
+  Window.background = Color(0, 0, 0, 255)
+  Draw.rect(2.0, 2.0, 10.0, 10.0, Color(255, 0, 0, 255))
+  Draw.circle(24.0, 24.0, 3.0, Color(255, 255, 0, 255))
+draws: 2 ticks, 32x32, 1 draw
+  Window.background = Color(0, 0, 0, 255)
+  Draw.rect(8.0, 4.0, 6.0, 6.0, Color(0, 255, 0, 255))
+draws: 2 ticks, 32x32, 3 draws
+  Window.background = Color(0, 0, 0, 255)
+  Draw.rect(8.0, 4.0, 6.0, 6.0, Color(0, 255, 0, 255))
+  Draw.rect(8.0, 14.0, 4.0, 4.0, Color(0, 0, 255, 255))
+  Draw.circle(24.0, 24.0, 3.0, Color(255, 255, 0, 255))

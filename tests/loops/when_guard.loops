@@ -1,0 +1,3 @@
+tests/loops/when_guard.12am:13  def any_positive  every P  cores
+tests/loops/when_guard.12am:21  gpu system sim    every P  cores
+tests/loops/when_guard.12am:28  gpu system sim    every G  gpu

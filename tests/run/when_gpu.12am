@@ -1,0 +1,79 @@
+# Exercises `when:` on `gpu system` and `strict gpu system`:
+# - CPU-only guard expressions (`World.count`, `String`, `Math.sin`)
+# - helper `def` shared between 64-bit CPU `when:` and 32-bit GPU body
+# - skipped GPU systems record 0 dispatches/uploads/downloads in MIDNIGHT_GPU=stats
+# - unguarded GPU system A -> skipped GPU system B -> CPU system C preserves
+#   `mn_gpu_submit()` flushing of A before C reads A's output
+# - guarded GPU system whose `when:` reads a GPU-named component via `e[C]`
+
+component Pos
+  x: Float32 = 0.0
+end
+
+component Flag
+  v: Int32 = 0
+end
+
+resource Sim
+  run_b: Bool = false
+  run_strict: Bool = false
+  run_row: Bool = false
+  phase: String = "go"
+  target: Entity = Entity.none
+end
+
+def double_val(x: Float) -> Float
+  x * 2.0
+end
+
+gpu system step_a when: World.count(Pos) > 0 && Sim.phase == "go" && Math.sin(1.0) > 0.0
+  every Pos do |p|
+    p.x += double_val(1.0)
+  end
+end
+
+gpu system step_b when: Sim.run_b && double_val(1.0) == 2.0
+  every Pos do |p|
+    p.x += 10.0
+  end
+end
+
+strict gpu system step_strict when: Sim.run_strict
+  every Flag do |f|
+    f.v += 5
+  end
+end
+
+gpu system step_row when: Sim.run_row && Sim.target.alive? && Sim.target[Pos].x >= 14.0
+  every Flag do |f|
+    f.v += 100
+  end
+end
+
+system controller
+  if Time.tick == 0
+    # After tick 0: step_a ran (+2), step_b skipped, step_strict skipped, step_row skipped
+    Sim.run_b = true
+    Sim.run_strict = true
+  elsif Time.tick == 1
+    # After tick 1: step_a (+2 -> 4), step_b (+10 -> 14), step_strict (+5 -> 5)
+    Sim.run_b = false
+    Sim.run_strict = false
+    Sim.run_row = true
+  elsif Time.tick == 2
+    # After tick 2: step_a (+2 -> 16), step_row sees target[Pos].x >= 14 -> Flag.v += 100 (105)
+    Sim.run_row = false
+    Sim.phase = "stop"
+  end
+  # Reading Pos on CPU after step_a + skipped step_b verifies mn_gpu_submit() flush.
+  if Time.tick == 0 || Time.tick == 2
+    puts "tick=#{Time.tick} x=#{Sim.target[Pos].x}"
+  end
+end
+
+Sim.target = spawn Pos(0.0)
+f = spawn Flag(0)
+5.times do
+  World.tick
+end
+puts "final x=#{Sim.target[Pos].x} v=#{f[Flag].v}"

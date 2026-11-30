@@ -1,0 +1,1 @@
+tests/panic/when_render_panic.12am:12: runtime error: division by zero

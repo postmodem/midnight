@@ -2343,3 +2343,85 @@ puts f(1.0)
         "expected `sin` to be evaluated once:\n{body}"
     );
 }
+
+#[test]
+fn guarded_systems_emit_guard_functions_submit_and_alpha_flag() {
+    let compile = |text: &str| {
+        let mut sources = SourceMap::new();
+        let file = sources.add(
+            "test.12am".to_string(),
+            std::path::PathBuf::from("test.12am"),
+            text.to_string(),
+        );
+        let items = crate::parser::parse(file, text).expect("parse");
+        let prog = crate::source::with_builtins(&mut sources, items);
+        let prog = crate::check::check(&prog, &sources).expect("check");
+        let c = crate::emit::emit(&prog, &sources);
+        (prog, c)
+    };
+
+    // Guarded GPU system followed by CPU system: mn_gpu_submit() stays outside `if (SG_b())`.
+    let (_, c) = compile(
+        "\
+component P
+  x: Float32
+end
+resource Game
+  active: Bool = false
+end
+gpu system a
+  every P do |p|
+    p.x += 1.0
+  end
+end
+gpu system b when: Game.active
+  every P do |p|
+    p.x += 2.0
+  end
+end
+system c
+  every P do |p|
+    puts p.x
+  end
+end
+",
+    );
+    assert_lacks(&c, "SG_a");
+    assert_has(&c, "static bool SG_b(void);");
+    let sb = function_text(&c, "static void S_b(void)");
+    assert_seq(
+        sb,
+        &[
+            "if (SG_b()) {",
+            "mn_gpu_run(&Gb1);",
+            "}",
+            "mn_gpu_submit();",
+        ],
+    );
+
+    // Render guard reading Time.alpha sets render_uses_alpha = true in MnProgram.
+    let (prog_alpha, c_alpha) = compile(
+        "\
+def high_alpha
+  Time.alpha >= 0.5
+end
+render system show when: high_alpha
+  Draw.rect(0, 0, 2, 2, Color(255, 255, 255))
+end
+Window.open(\"T\", 32, 32)
+",
+    );
+    assert!(prog_alpha.capabilities.render_uses_alpha);
+    assert_has(&c_alpha, "render_systems, 1,\n    true,");
+
+    let (prog_no_alpha, c_no_alpha) = compile(
+        "\
+render system show when: Time.tick > 0
+  Draw.rect(0, 0, 2, 2, Color(255, 255, 255))
+end
+Window.open(\"T\", 32, 32)
+",
+    );
+    assert!(!prog_no_alpha.capabilities.render_uses_alpha);
+    assert_has(&c_no_alpha, "render_systems, 1,\n    false,");
+}

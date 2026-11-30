@@ -9,6 +9,7 @@
 //! | function `alive?`, `go!` | `Fq_alive`, `Fb_go`                      |
 //! | method (function id 7)   | `M7_Vec2_length`                         |
 //! | system `move`            | `S_move`                                 |
+//! | system guard `move`      | `SG_move`                                |
 //! | constant `GRAVITY`       | `C_GRAVITY`                              |
 //! | resource `Score`         | `R_Score`                                |
 //! | local `pos` (local id 3) | `pos_3`                                  |
@@ -124,6 +125,10 @@ pub fn enum_(name: &str) -> String {
 
 pub fn system(name: &str) -> String {
     format!("S_{}", sanitize(name))
+}
+
+pub fn guard(name: &str) -> String {
+    format!("SG_{}", sanitize(name))
 }
 
 pub fn constant(name: &str) -> String {

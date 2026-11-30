@@ -1,0 +1,19 @@
+# Runtime error on the second line of a multi-line `when:` guard reports the
+# failing expression's line (line 13), not the `system` header line (line 12).
+
+component Health
+  hp: Int = 10
+end
+
+resource Target
+  who: Entity = Entity.none
+end
+
+system check_target when: Time.tick == 0 &&
+  Target.who[Health].hp > 0
+  puts "unreachable"
+end
+
+Target.who = spawn Health(10)
+Target.who.despawn
+World.tick

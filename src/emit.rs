@@ -367,16 +367,39 @@ impl<'a> Cx<'a> {
         }
         let lowered = gpu::lower(prog, &self.folded, self.gpu.wide.clone());
         for (index, system) in prog.systems.iter().enumerate() {
+            let guard_name = if let Some(guard) = &system.guard {
+                let guard_name = names::guard(&system.name);
+                let guard_header = format!("static bool {guard_name}(void)");
+                let guard_body = FnCx::new(&mut self, guard, Type::Bool).function(guard);
+                protos.push((guard_header.clone(), None));
+                let guard_span = guard.block.value.as_ref().map_or(system.span, |v| v.span);
+                let guard_line = self.line_directive(guard_span);
+                let _ = writeln!(defs, "{guard_line}\n{guard_header} {{\n{guard_body}}}\n");
+                Some(guard_name)
+            } else {
+                None
+            };
             let header = format!("static void {}(void)", names::system(&system.name));
             let body = if system.gpu {
                 // A GPU system runs its blocks in order, and hands them to
                 // the device when an ordinary system follows it.
-                let mut body: String = lowered
+                let indent = if guard_name.is_some() {
+                    "        "
+                } else {
+                    "    "
+                };
+                let runs: String = lowered
                     .blocks
                     .iter()
                     .filter(|block| std::ptr::eq(block.system, system.name.as_str()))
-                    .map(|block| format!("    mn_gpu_run(&{});\n", gpu::c::block_name(block.id)))
+                    .map(|block| {
+                        format!("{indent}mn_gpu_run(&{});\n", gpu::c::block_name(block.id))
+                    })
                     .collect();
+                let mut body = match &guard_name {
+                    Some(guard_name) => format!("    if ({guard_name}()) {{\n{runs}    }}\n"),
+                    None => runs,
+                };
                 let next_in_phase = prog.systems[index + 1..]
                     .iter()
                     .find(|next| next.render == system.render);
@@ -385,7 +408,11 @@ impl<'a> Cx<'a> {
                 }
                 body
             } else {
-                FnCx::new(&mut self, &system.body, Type::Void).function(&system.body)
+                let inner = FnCx::new(&mut self, &system.body, Type::Void).function(&system.body);
+                match &guard_name {
+                    Some(guard_name) => format!("    if (!{guard_name}()) return;\n{inner}"),
+                    None => inner,
+                }
             };
             protos.push((header.clone(), None));
             let line = self.line_directive(system.span);

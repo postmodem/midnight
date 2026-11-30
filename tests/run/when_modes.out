@@ -1,0 +1,9 @@
+after tick=1
+ping=10 at tick=1
+ping=20 at tick=1
+before tick=2
+after tick=4
+ping=30 at tick=4
+before tick=5
+after tick=5
+count=6

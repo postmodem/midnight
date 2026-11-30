@@ -1,0 +1,26 @@
+# expect: guarded GPU systems reading only resources add no transfers, reading a GPU component via `e[C]` downloads `rows`, and guarded render systems report `render show`
+
+component Pos
+  x: Float32
+end
+
+resource Focus
+  active: Bool = true
+  target: Entity = Entity.none
+end
+
+gpu system sim when: Focus.active
+  every Pos do |p|
+    p.x += 1.0
+  end
+end
+
+gpu render system show when: Focus.target.alive? && Focus.target[Pos].x > 0.0
+  every Pos do |p|
+    Draw.rect(p.x, 0, 2, 2, Color(255, 255, 255))
+  end
+end
+
+Window.open("Plan", 32, 32)
+Focus.target = spawn Pos(1.0)
+World.run

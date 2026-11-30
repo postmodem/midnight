@@ -1,0 +1,27 @@
+# Skipped `gpu render system` records zero GPU render dispatches in MIDNIGHT_GPU=stats,
+# and dispatches when its `when:` guard flips to `true`.
+
+component Dot
+  x: Float32
+end
+
+resource View
+  show: Bool = false
+end
+
+system toggle
+  if Time.tick == 1
+    View.show = true
+  end
+end
+
+gpu render system show_dots when: View.show
+  every Dot do |d|
+    Draw.rect(d.x, 4, 4, 4, Color(255, 255, 255))
+  end
+end
+
+spawn Dot(4.0)
+Window.open("WhenGpuRenderStats", 32, 32)
+World.run
+puts "done"

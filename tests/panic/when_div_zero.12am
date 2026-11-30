@@ -1,0 +1,11 @@
+# Division by zero in a simulation `when:` guard stops cleanly at the guard line.
+
+resource Calc
+  denom: Int = 0
+end
+
+system guarded when: 10 / Calc.denom > 1
+  puts "unreachable"
+end
+
+World.tick
