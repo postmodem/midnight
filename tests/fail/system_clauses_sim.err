@@ -1,0 +1,23 @@
+error: `layer:` can only appear on a `render system`
+ --> tests/fail/system_clauses_sim.12am:8:11
+  |
+8 | system a, layer: 1
+  |           ^^^^^^ simulation systems accept only `when:`
+
+error: `camera:` can only appear on a `render system`
+  --> tests/fail/system_clauses_sim.12am:11:11
+   |
+11 | system b, camera: Camera2D()
+   |           ^^^^^^^ simulation systems accept only `when:`
+
+error: `filter:` can only appear on a `render system`
+  --> tests/fail/system_clauses_sim.12am:14:11
+   |
+14 | system c, filter: Filter::Pixel
+   |           ^^^^^^^ simulation systems accept only `when:`
+
+error: `layer:` can only appear on a `render system`
+  --> tests/fail/system_clauses_sim.12am:17:15
+   |
+17 | gpu system d, layer: 2
+   |               ^^^^^^ simulation systems accept only `when:`

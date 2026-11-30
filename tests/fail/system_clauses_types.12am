@@ -1,0 +1,29 @@
+# expect: `layer:`, `camera:`, and `filter:` type checks, `return` in clauses, and `Draw.camera`/`Draw.layer`/`Draw.filter` hints
+# at: lines 6, 9, 12, 15, 19, 26-28
+
+Window.open("Clauses", 64, 64)
+
+render system bad_layer_float, layer: 1.5
+end
+
+render system bad_layer_str, layer: "top"
+end
+
+render system bad_cam, camera: 42
+end
+
+render system bad_filter, filter: 1
+end
+
+render system return_in_cam, camera: if true
+  return
+else
+  Camera2D()
+end
+end
+
+render system bad_draw_members
+  Draw.camera(Camera2D())
+  Draw.layer(1)
+  Draw.filter(Filter::Pixel)
+end

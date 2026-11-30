@@ -7,7 +7,7 @@ end
 
 tag Tag
 
-system s when: spawn(Pos(1)).alive?
+system s, when: spawn(Pos(1)).alive?
 end
 
 units: [Entity] = []

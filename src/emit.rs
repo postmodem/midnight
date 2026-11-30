@@ -382,6 +382,90 @@ impl<'a> Cx<'a> {
             } else {
                 None
             };
+            let layer_name = if let Some(layer) = &system.layer {
+                let layer_name = names::clause_layer(&system.name);
+                let layer_header = format!("static int64_t {layer_name}(void)");
+                let layer_body = FnCx::new(&mut self, layer, Type::Int).function(layer);
+                protos.push((layer_header.clone(), None));
+                let layer_span = layer.block.value.as_ref().map_or(system.span, |v| v.span);
+                let layer_line = self.line_directive(layer_span);
+                let _ = writeln!(defs, "{layer_line}\n{layer_header} {{\n{layer_body}}}\n");
+                Some(layer_name)
+            } else {
+                None
+            };
+            let camera_name = if let Some(camera) = &system.camera {
+                let cam_id = prog.camera2d.expect("camera clause injects Camera2D");
+                let cam_ty = Type::Record(cam_id);
+                let cam_cty = self.cty(&cam_ty);
+                let camera_name = names::clause_camera(&system.name);
+                let camera_header = format!("static {cam_cty} {camera_name}(void)");
+                let camera_body = FnCx::new(&mut self, camera, cam_ty).function(camera);
+                protos.push((camera_header.clone(), None));
+                let camera_span = camera.block.value.as_ref().map_or(system.span, |v| v.span);
+                let camera_line = self.line_directive(camera_span);
+                let _ = writeln!(defs, "{camera_line}\n{camera_header} {{\n{camera_body}}}\n");
+                Some((camera_name, cam_cty))
+            } else {
+                None
+            };
+            let filter_name = if let Some(filter) = &system.filter {
+                let filter_id = prog.window.expect("render system has window").filter;
+                let filter_ty = Type::Enum(filter_id);
+                let filter_cty = self.cty(&filter_ty);
+                let filter_name = names::clause_filter(&system.name);
+                let filter_header = format!("static {filter_cty} {filter_name}(void)");
+                let filter_body = FnCx::new(&mut self, filter, filter_ty).function(filter);
+                protos.push((filter_header.clone(), None));
+                let filter_span = filter.block.value.as_ref().map_or(system.span, |v| v.span);
+                let filter_line = self.line_directive(filter_span);
+                let _ = writeln!(defs, "{filter_line}\n{filter_header} {{\n{filter_body}}}\n");
+                Some(filter_name)
+            } else {
+                None
+            };
+            let has_view_clauses =
+                layer_name.is_some() || camera_name.is_some() || filter_name.is_some();
+            let view_setup = |indent: &str| -> String {
+                if !has_view_clauses {
+                    return String::new();
+                }
+                let mut setup = String::new();
+                let _ = writeln!(setup, "{indent}int64_t mn_layer = 0;");
+                let _ = writeln!(setup, "{indent}MnCamera2D mn_cam = {{0}};");
+                let _ = writeln!(setup, "{indent}bool mn_has_cam = false;");
+                let _ = writeln!(setup, "{indent}uint8_t mn_filter = MN_FILTER_DEFAULT;");
+                for &kind in &system.clause_order {
+                    match kind {
+                        tir::SystemClauseKind::When => {}
+                        tir::SystemClauseKind::Layer => {
+                            if let Some(name) = &layer_name {
+                                let _ = writeln!(setup, "{indent}mn_layer = {name}();");
+                            }
+                        }
+                        tir::SystemClauseKind::Camera => {
+                            if let Some((name, cty)) = &camera_name {
+                                let _ = writeln!(setup, "{indent}{cty} mn_cam_v = {name}();");
+                                let _ = writeln!(
+                                    setup,
+                                    "{indent}memcpy(&mn_cam, &mn_cam_v, sizeof mn_cam);"
+                                );
+                                let _ = writeln!(setup, "{indent}mn_has_cam = true;");
+                            }
+                        }
+                        tir::SystemClauseKind::Filter => {
+                            if let Some(name) = &filter_name {
+                                let _ = writeln!(setup, "{indent}mn_filter = (uint8_t){name}();");
+                            }
+                        }
+                    }
+                }
+                let _ = writeln!(
+                    setup,
+                    "{indent}mn_window_render_state(mn_layer, mn_has_cam, mn_cam, mn_filter);"
+                );
+                setup
+            };
             let header = format!("static void {}(void)", names::system(&system.name));
             let body = if system.gpu {
                 // A GPU system runs its blocks in order, and hands them to
@@ -391,6 +475,7 @@ impl<'a> Cx<'a> {
                 } else {
                     "    "
                 };
+                let setup = view_setup(indent);
                 let runs: String = lowered
                     .blocks
                     .iter()
@@ -400,8 +485,10 @@ impl<'a> Cx<'a> {
                     })
                     .collect();
                 let mut body = match &guard_name {
-                    Some(guard_name) => format!("    if ({guard_name}()) {{\n{runs}    }}\n"),
-                    None => runs,
+                    Some(guard_name) => {
+                        format!("    if ({guard_name}()) {{\n{setup}{runs}    }}\n")
+                    }
+                    None => format!("{setup}{runs}"),
                 };
                 let next_in_phase = prog.systems[index + 1..]
                     .iter()
@@ -411,10 +498,13 @@ impl<'a> Cx<'a> {
                 }
                 body
             } else {
+                let setup = view_setup("    ");
                 let inner = FnCx::new(&mut self, &system.body, Type::Void).function(&system.body);
                 match &guard_name {
-                    Some(guard_name) => format!("    if (!{guard_name}()) return;\n{inner}"),
-                    None => inner,
+                    Some(guard_name) => {
+                        format!("    if (!{guard_name}()) return;\n{setup}{inner}")
+                    }
+                    None => format!("{setup}{inner}"),
                 }
             };
             protos.push((header.clone(), None));

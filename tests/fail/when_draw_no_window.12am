@@ -1,7 +1,7 @@
 # expect: `Draw.*` directly in a `when:` guard reports the guard diagnostic even without `Window.open`
 # at: line 5
 
-system sim when: if true
+system sim, when: if true
   Draw.rect(0, 0, 2, 2, Color(255, 255, 255))
   true
 else

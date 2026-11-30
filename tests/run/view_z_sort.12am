@@ -1,0 +1,59 @@
+# Per-draw `z:` sorting across all 6 shapes, special float keys (-Inf, -0.0, +0.0,
+# +Inf, NaN), stable ties, > 64 draws (4-pass stable LSD radix sort + paginated
+# `draws from 100`), non-finite camera in JSON, and `View.reset` with non-crisp filter.
+
+DOT = Image(2, 2, [Color(255, 255, 255)], ["00", "00"])
+
+resource Phase
+  step: Int = 0
+end
+
+system advance
+  if Time.tick == 1
+    View.reset
+    View.filter = Filter::Smooth
+    Phase.step = 1
+  end
+end
+
+render system specials, when: Phase.step == 0, layer: 0
+  w = Color(255, 255, 255)
+  nan_z = 0.0 / 0.0
+  pinf = 1.0 / 0.0
+  ninf = -1.0 / 0.0
+  neg_zero = -0.0
+
+  Draw.rect(1, 0, 2, 2, w, z: nan_z)
+  Draw.circle(2, 0, 2, w, z: pinf)
+  Draw.line(3, 0, 4, 0, 1, w, z: 10.0)
+  Draw.triangle(4, 0, 5, 0, 4, 1, w, z: 0.0)
+  Draw.text(5, 0, "A", 8, w, z: neg_zero)
+  Draw.image(6, 0, DOT, 1, w)
+  Draw.image(7, 0, DOT, 1, w, z: -5.0, angle: 0.25)
+  Draw.rect(8, 0, 2, 2, w, angle: 0.5, z: -5.0)
+  Draw.circle(9, 0, 2, w, z: ninf)
+  Draw.text(10, 0, "B", 8, w, z: nan_z)
+end
+
+render system radix_batch, when: Phase.step == 0, layer: 1
+  w = Color(100, 200, 255)
+  # 105 draws on layer 1 -> triggers 4-pass LSD radix sort (> 64) and crosses
+  # the 100-draw pagination boundary into `draws from 100`.
+  105.times do |i|
+    key = 104 - i
+    Draw.rect(i, 1, 1, 1, w, z: key)
+  end
+end
+
+render system nonfinite_cam, when: Phase.step == 0, layer: 2, camera: Camera2D(x: 0.0 / 0.0, y: 1.0 / 0.0, zoom: 1.0, angle: -1.0 / 0.0)
+  Draw.rect(0, 0, 1, 1, Color(1, 2, 3))
+end
+
+render system window_mode_smooth, when: Phase.step == 1
+  Draw.rect(0, 0, 4, 4, Color(10, 20, 30))
+end
+
+View.expand(320, 200)
+Window.open("ZSort", 320, 200)
+World.run
+puts "ok"

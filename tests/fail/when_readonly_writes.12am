@@ -33,7 +33,7 @@ def wrap_mutate -> Bool
   mutate_res
 end
 
-system a when: if true
+system a, when: if true
   every Entity, Pos do |e, p|
     p.x = 1.0
     p.x += 1.0

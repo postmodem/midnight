@@ -1,0 +1,45 @@
+# System header clauses: layer ordering, `when: false` short-circuiting of other
+# clauses, per-system default reset, `Time.alpha` in `camera:`, and `View` headers.
+
+resource Cam
+  prev_x: Float = 100.0
+  x: Float = 200.0
+end
+
+def boom_layer -> Int
+  1 / 0
+end
+
+def interp_cam -> Camera2D
+  cx = Math.lerp(Cam.prev_x, Cam.x, Time.alpha)
+  Camera2D(x: cx, y: 100.0, zoom: 1.5, angle: 0.0)
+end
+
+render system skipped, when: false, layer: boom_layer
+  Draw.rect(99, 99, 1, 1, Color(255, 0, 0))
+end
+
+render system hud_top, layer: 100, filter: Filter::Crisp
+  Draw.text(8, 8, "HUD", 12, Color(255, 255, 255))
+end
+
+render system world_layer, camera: interp_cam, layer: 0
+  Draw.rect(10, 20, 30, 40, Color(200, 100, 50))
+end
+
+# No clauses: must reset back to (layer: 0, screen, View.filter) after world_layer.
+render system screen_default
+  Draw.circle(50, 50, 5, Color(0, 255, 0))
+end
+
+render system bg_far, layer: -10, filter: Filter::Smooth
+  Draw.rect(0, 0, 320, 200, Color(20, 20, 40))
+end
+
+Window.background = Color(16, 16, 32)
+View.letterbox = Color(4, 4, 10)
+View.filter = Filter::Pixel
+View.fit(320, 200)
+Window.open("Clauses", 640, 400)
+World.run
+puts "done"

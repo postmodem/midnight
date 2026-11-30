@@ -730,13 +730,13 @@ Any system declaration—simulation or render, CPU or GPU—may carry a single
 optional `when: EXPR` guard clause directly after the system name:
 
 ```ruby
-gpu system sim_particles when: Game.mode == Mode::Playing && World.count(Particle) > 0
+gpu system sim_particles, when: Game.mode == Mode::Playing && World.count(Particle) > 0
   every Particle do |p|
     p.x += p.dx * Time.dt
   end
 end
 
-render system draw_title when: Game.mode == Mode::Title
+render system draw_title, when: Game.mode == Mode::Title
   Draw.text(120, 90, "PRESS SPACE", 24, Color(255, 255, 255))
 end
 ```

@@ -446,14 +446,42 @@ impl Dump<'_> {
                 height,
             } => format!("{} {} {}", mode.name(), self.expr(width), self.expr(height)),
             StmtKind::ViewReset => "View.reset".to_string(),
-            StmtKind::Draw { shape, args, .. } => {
+            StmtKind::Draw {
+                shape,
+                args,
+                angle,
+                z,
+                z_before_angle,
+                ..
+            } => {
                 let (color, rest) = args.split_last().expect("a draw has a color");
-                format!(
+                let mut out = format!(
                     "Draw.{} {} {}",
                     shape.name(),
                     self.list(rest),
                     self.expr(color)
-                )
+                );
+                let mut opts: Vec<String> = Vec::new();
+                if *z_before_angle {
+                    if let Some(z) = z {
+                        opts.push(format!("z: {}", self.expr(z)));
+                    }
+                    if let Some(angle) = angle {
+                        opts.push(format!("angle: {}", self.expr(angle)));
+                    }
+                } else {
+                    if let Some(angle) = angle {
+                        opts.push(format!("angle: {}", self.expr(angle)));
+                    }
+                    if let Some(z) = z {
+                        opts.push(format!("z: {}", self.expr(z)));
+                    }
+                }
+                for opt in opts {
+                    out.push(' ');
+                    out.push_str(&opt);
+                }
+                out
             }
         }
     }

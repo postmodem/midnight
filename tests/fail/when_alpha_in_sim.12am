@@ -9,13 +9,13 @@ def read_alpha -> Bool
   Time.alpha >= 0.5
 end
 
-system sim when: Time.alpha >= 0.5
+system sim, when: Time.alpha >= 0.5
 end
 
-system sim_helper when: read_alpha
+system sim_helper, when: read_alpha
 end
 
-gpu system gsim when: Time.alpha >= 0.5
+gpu system gsim, when: Time.alpha >= 0.5
   every P do |p|
     p.x += 1.0
   end

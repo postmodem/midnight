@@ -9,7 +9,7 @@ system step
   puts "tick=#{Time.tick}"
 end
 
-render system show when: 10 / Calc.denom > 1
+render system show, when: 10 / Calc.denom > 1
   Draw.rect(0, 0, 4, 4, Color(255, 255, 255))
 end
 

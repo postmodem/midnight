@@ -746,7 +746,9 @@ impl<'a, 'p> Walk<'a, 'p> {
             StmtKind::Draw {
                 shape: Shape::Text,
                 args,
+                z,
                 head,
+                ..
             } => {
                 if !self.render {
                     return;
@@ -761,8 +763,17 @@ impl<'a, 'p> Walk<'a, 'p> {
                         self.expr(arg);
                     }
                 }
+                if let Some(z) = z {
+                    self.expr(z);
+                }
             }
-            StmtKind::Draw { args, head, .. } => {
+            StmtKind::Draw {
+                args,
+                angle,
+                z,
+                head,
+                ..
+            } => {
                 if !self.render {
                     return;
                 }
@@ -781,8 +792,20 @@ impl<'a, 'p> Walk<'a, 'p> {
                         *head,
                         "draw from the block itself: each run makes a draw once at most",
                     );
+                } else if let Some(z_expr) = z {
+                    self.report(
+                        "`z:` can't be used in a `gpu render system`".to_string(),
+                        z_expr.span,
+                        "order GPU draws with `layer:` on the system header, or sort in a CPU `render system`",
+                    );
                 }
                 self.exprs(args);
+                if let Some(angle) = angle {
+                    self.expr(angle);
+                }
+                if let Some(z_expr) = z {
+                    self.expr(z_expr);
+                }
             }
         }
     }

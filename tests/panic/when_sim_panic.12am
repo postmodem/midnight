@@ -9,7 +9,7 @@ resource Target
   who: Entity = Entity.none
 end
 
-system check_target when: Time.tick == 0 &&
+system check_target, when: Time.tick == 0 &&
   Target.who[Health].hp > 0
   puts "unreachable"
 end

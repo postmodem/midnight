@@ -1,0 +1,47 @@
+error: expected `Int`, found `Float`
+ --> tests/fail/system_clauses_types.12am:6:39
+  |
+6 | render system bad_layer_float, layer: 1.5
+  |                                       ^^^ a `Float` does not convert to `Int`; use `to_i`, `floor`, `ceil` or `round`
+
+error: expected `Int`, found `String`
+ --> tests/fail/system_clauses_types.12am:9:37
+  |
+9 | render system bad_layer_str, layer: "top"
+  |                                     ^^^^^
+
+error: expected `Camera2D`, found `Int`
+  --> tests/fail/system_clauses_types.12am:12:32
+   |
+12 | render system bad_cam, camera: 42
+   |                                ^^
+
+error: expected `Filter`, found `Int`
+  --> tests/fail/system_clauses_types.12am:15:35
+   |
+15 | render system bad_filter, filter: 1
+   |                                   ^
+
+error: `return` cannot be used in a `camera:` clause
+  --> tests/fail/system_clauses_types.12am:19:3
+   |
+19 |   return
+   |   ^^^^^^ evaluate to a `Camera2D` expression, or move the logic into a `def`
+
+error: `Draw` has no `camera`
+  --> tests/fail/system_clauses_types.12am:26:8
+   |
+26 |   Draw.camera(Camera2D())
+   |        ^^^^^^ attach a camera on the `render system` header: `render system name, camera: cam`
+
+error: `Draw` has no `layer`
+  --> tests/fail/system_clauses_types.12am:27:8
+   |
+27 |   Draw.layer(1)
+   |        ^^^^^ set the layer on the `render system` header (`render system name, layer: N`), or pass `z:` on `Draw.*`
+
+error: `Draw` has no `filter`
+  --> tests/fail/system_clauses_types.12am:28:8
+   |
+28 |   Draw.filter(Filter::Pixel)
+   |        ^^^^^^ set `View.filter` or add `filter: Filter::…` to the `render system` header

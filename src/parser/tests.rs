@@ -302,12 +302,12 @@ fn item(item: &Item) -> String {
         Item::Tag(tag) => format!("tag {}", tag.name.name),
         Item::Def(f) => func(f),
         Item::System(system) => {
-            let guard = match &system.guard {
-                Some(guard) => format!(" when: {}", expr(guard)),
-                None => String::new(),
-            };
+            let mut clauses = String::new();
+            for clause in &system.clauses {
+                clauses.push_str(&format!(", {}: {}", clause.kind.name(), expr(&clause.expr)));
+            }
             format!(
-                "{}{}{}system {}{guard} {}",
+                "{}{}{}system {}{clauses} {}",
                 if system.strict.is_some() {
                     "strict "
                 } else {
@@ -2208,116 +2208,263 @@ fn render_system_headers_and_errors() {
 fn system_when_guards_and_errors() {
     assert_dumps(&[
         (
-            "system move when: Game.playing\nend",
-            "system move when: Game.playing {}",
+            "system move, when: Game.playing\nend",
+            "system move, when: Game.playing {}",
         ),
         (
-            "gpu system sim when: Game.mode == Mode::Playing && World.count(Particle) > 0\nend",
-            "gpu system sim when: ((Game.mode == Mode::Playing) && (World.count(Particle) > 0)) {}",
+            "gpu system sim, when: Game.mode == Mode::Playing && World.count(Particle) > 0\nend",
+            "gpu system sim, when: ((Game.mode == Mode::Playing) && (World.count(Particle) > 0)) {}",
         ),
         (
-            "strict gpu system physics when: Game.active\nend",
-            "strict gpu system physics when: Game.active {}",
+            "strict gpu system physics, when: Game.active\nend",
+            "strict gpu system physics, when: Game.active {}",
         ),
         (
-            "render system draw_hud when: Game.mode == Mode::Playing\nend",
-            "render system draw_hud when: (Game.mode == Mode::Playing) {}",
+            "render system draw_hud, when: Game.mode == Mode::Playing\nend",
+            "render system draw_hud, when: (Game.mode == Mode::Playing) {}",
         ),
         (
-            "gpu render system draw_stars when: Window.focused? && !Game.in_menu\nend",
-            "gpu render system draw_stars when: (Window.focused? && (!Game.in_menu)) {}",
+            "gpu render system draw_stars, when: Window.focused? && !Game.in_menu\nend",
+            "gpu render system draw_stars, when: (Window.focused? && (!Game.in_menu)) {}",
         ),
         (
-            "strict gpu render system draw_sim when: Game.mode == Mode::Playing\nend",
-            "strict gpu render system draw_sim when: (Game.mode == Mode::Playing) {}",
+            "strict gpu render system draw_sim, when: Game.mode == Mode::Playing\nend",
+            "strict gpu render system draw_sim, when: (Game.mode == Mode::Playing) {}",
         ),
         (
-            "gpu system sim when: Game.active &&\n  World.count(Particle) > 0\nend",
-            "gpu system sim when: (Game.active && (World.count(Particle) > 0)) {}",
+            "gpu system sim, when: Game.active &&\n  World.count(Particle) > 0\nend",
+            "gpu system sim, when: (Game.active && (World.count(Particle) > 0)) {}",
         ),
         (
-            "system move when: (\n  Game.active ||\n  Game.forced\n)\nend",
-            "system move when: (Game.active || Game.forced) {}",
+            "system move, when: (\n  Game.active ||\n  Game.forced\n)\nend",
+            "system move, when: (Game.active || Game.forced) {}",
         ),
         (
-            "system empty when: false end",
-            "system empty when: false {}",
+            "system empty, when: false end",
+            "system empty, when: false {}",
+        ),
+        (
+            "render system draw_world, layer: 0, camera: render_cam, filter: Filter::Pixel\nend",
+            "render system draw_world, layer: 0, camera: render_cam, filter: Filter::Pixel {}",
+        ),
+        (
+            "gpu render system draw_particles,\n  layer: 5,\n  camera: render_cam,\n  when: World.count(Particle) > 0\nend",
+            "gpu render system draw_particles, layer: 5, camera: render_cam, when: (World.count(Particle) > 0) {}",
+        ),
+        (
+            "render system draw_hud, filter: Filter::Crisp, layer: 100\nend",
+            "render system draw_hud, filter: Filter::Crisp, layer: 100 {}",
         ),
     ]);
+    // Missing comma before first clause.
     assert_error(
-        "system move when Game.playing\nend",
+        "system move when: Game.playing\nend",
+        "expected `,` before `when:`",
+        "when:",
+        "write `system move, when: …`",
+    );
+    assert_error(
+        "render system show camera: c\nend",
+        "expected `,` before `camera:`",
+        "camera:",
+        "write `render system show, camera: …`",
+    );
+    assert_error(
+        "render system show layer: 0\nend",
+        "expected `,` before `layer:`",
+        "layer:",
+        "write `render system show, layer: …`",
+    );
+    assert_error(
+        "render system show filter: Filter::Pixel\nend",
+        "expected `,` before `filter:`",
+        "filter:",
+        "write `render system show, filter: …`",
+    );
+    // Missing comma between clauses (`bare_argument()` must not fire before a clause).
+    assert_error(
+        "render system show, camera: render_cam layer: 0\nend",
+        "expected `,` before `layer:`",
+        "layer:",
+        "separate system header clauses with commas",
+    );
+    assert_error(
+        "render system show, when: Game.active camera: cam\nend",
+        "expected `,` before `camera:`",
+        "camera:",
+        "separate system header clauses with commas",
+    );
+    assert_error(
+        "render system show, layer: 0 filter: Filter::Smooth\nend",
+        "expected `,` before `filter:`",
+        "filter:",
+        "separate system header clauses with commas",
+    );
+    assert_error(
+        "render system show, camera: Game.cam when: true\nend",
+        "expected `,` before `when:`",
+        "when:",
+        "separate system header clauses with commas",
+    );
+    // Missing `:` after clause name.
+    assert_error(
+        "system move, when Game.playing\nend",
         "expected `:` after `when`",
         "when",
-        "write `system move when: …`",
+        "write `system move, when: …`",
     );
     assert_error(
-        "gpu render system draw_all when Game.playing\nend",
+        "gpu render system draw_all, when Game.playing\nend",
         "expected `:` after `when`",
         "when",
-        "write `gpu render system draw_all when: …`",
+        "write `gpu render system draw_all, when: …`",
     );
     assert_error(
-        "system move when:\n  Game.playing\nend",
+        "render system show, camera c\nend",
+        "expected `:` after `camera`",
+        "camera",
+        "write `render system show, camera: …`",
+    );
+    // Empty clauses.
+    assert_error(
+        "system move, when:\n  Game.playing\nend",
         "expected a condition after `when:`",
         "when:",
         "write a `Bool` expression on the same line, or wrap it in parentheses",
     );
     assert_error(
-        "system move when: end",
+        "system move, when: end",
         "expected a condition after `when:`",
         "when:",
         "write a `Bool` expression on the same line, or wrap it in parentheses",
     );
     assert_error(
-        "system move when:",
+        "system move, when:",
         "expected a condition after `when:`",
         "when:",
         "write a `Bool` expression on the same line, or wrap it in parentheses",
     );
+    assert_error(
+        "render system show, layer:, camera: c\nend",
+        "expected a layer expression after `layer:`",
+        "layer:",
+        "write an `Int` expression on the same line, or wrap it in parentheses",
+    );
+    assert_error(
+        "render system show, camera:\nend",
+        "expected a camera expression after `camera:`",
+        "camera:",
+        "write a `Camera2D` expression on the same line, or wrap it in parentheses",
+    );
+    assert_error(
+        "render system show, filter: end",
+        "expected a filter expression after `filter:`",
+        "filter:",
+        "write a `Filter` expression on the same line, or wrap it in parentheses",
+    );
+    // Trailing comma.
+    assert_error(
+        "system physics,\nend",
+        "expected a system header clause after `,`",
+        ",",
+        "write `when:`, or remove the trailing `,`",
+    );
+    assert_error(
+        "render system show, layer: 0,\nend",
+        "expected a system header clause after `,`",
+        ",",
+        "write `when:`, `layer:`, `camera:`, or `filter:`, or remove the trailing `,`",
+    );
+    // `if` / `unless` guards.
     assert_error(
         "system move if: Game.playing\nend",
         "system guards use `when:`",
         "if",
-        "write `system move when: …`",
+        "write `system move, when: …`",
     );
     assert_error(
         "gpu system sim if Game.playing\nend",
         "system guards use `when:`",
         "if",
-        "write `gpu system sim when: …`",
+        "write `gpu system sim, when: …`",
     );
     assert_error(
         "render system draw unless: Game.paused\nend",
         "system guards use `when:`",
         "unless",
-        "write `render system draw when: !…`",
+        "write `render system draw, when: !…`",
     );
     assert_error(
         "strict gpu render system draw unless Game.paused\nend",
         "system guards use `when:`",
         "unless",
-        "write `strict gpu render system draw when: !…`",
+        "write `strict gpu render system draw, when: !…`",
     );
+    // Duplicate clauses.
     assert_error(
-        "system move when: a when: b\nend",
+        "system move, when: a, when: b\nend",
         "a system can have only one `when:` guard",
         "when",
         "combine conditions with `&&`",
     );
     assert_error(
-        "system move when: Game.x = 1\nend",
+        "render system show, layer: 1, layer: 2\nend",
+        "a system can have only one `layer:` clause",
+        "layer",
+        "remove the extra `layer:` clause",
+    );
+    assert_error(
+        "render system show, camera: a, camera: b\nend",
+        "a system can have only one `camera:` clause",
+        "camera",
+        "remove the extra `camera:` clause",
+    );
+    assert_error(
+        "render system show, filter: Filter::Crisp, filter: Filter::Pixel\nend",
+        "a system can have only one `filter:` clause",
+        "filter",
+        "remove the extra `filter:` clause",
+    );
+    // Unknown toolkit clauses.
+    assert_error(
+        "render system show, depth: 1\nend",
+        "unknown system header clause `depth:`",
+        "depth:",
+        "use `layer:` for coarse draw order, or `z:` on individual `Draw.*` calls",
+    );
+    assert_error(
+        "render system show, zoom: 2\nend",
+        "unknown system header clause `zoom:`",
+        "zoom:",
+        "use `camera:` with a `Camera2D` value, or `View.fit`/`integer`/`expand` for scaling",
+    );
+    assert_error(
+        "render system show, smooth: true\nend",
+        "unknown system header clause `smooth:`",
+        "smooth:",
+        "use `filter:` with `Filter::Crisp`, `Filter::Pixel`, or `Filter::Smooth`",
+    );
+    // Assignment & parens & do block in clause.
+    assert_error(
+        "system move, when: Game.x = 1\nend",
         "assignment is a statement, not an expression",
         "=",
         "to compare, write `==`; to assign, use a line of its own",
     );
     assert_error(
-        "system move() when: true\nend",
+        "render system show, layer: x = 1\nend",
+        "assignment is a statement, not an expression",
+        "=",
+        "assign on a line of its own, then use the variable",
+    );
+    assert_error(
+        "system move(), when: true\nend",
         "a system takes no parameters",
         "(",
         "systems read what they need from resources and queries",
     );
     assert_error(
-        "system move when: foo do\nend\nend",
+        "system move, when: foo do\nend\nend",
         "`foo` does not take a `do` block",
         "foo",
         "only `times`, `upto`, `downto`, `each` and `each_with_index` take one",

@@ -1,5 +1,5 @@
 error: nothing opens a window for `render system show` to draw in
  --> tests/fail/when_render_without_window.12am:4:15
   |
-4 | render system show when: false
+4 | render system show, when: false
   |               ^^^^ open one with `Window.open(title, width, height)`

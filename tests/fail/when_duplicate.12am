@@ -1,5 +1,5 @@
 # expect: a system can have only one `when:` guard
 # at: line 4
 
-system move when: true when: false
+system move, when: true, when: false
 end

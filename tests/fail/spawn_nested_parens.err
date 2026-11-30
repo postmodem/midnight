@@ -1,8 +1,8 @@
 error: `spawn` with arguments can't appear inside a larger expression
-  --> tests/fail/spawn_nested_parens.12am:10:16
+  --> tests/fail/spawn_nested_parens.12am:10:17
    |
-10 | system s when: spawn(Pos(1)).alive?
-   |                ^^^^^^^^^^^^^ bind it on the line before: `e = spawn …`
+10 | system s, when: spawn(Pos(1)).alive?
+   |                 ^^^^^^^^^^^^^ bind it on the line before: `e = spawn …`
 
 error: `spawn` with arguments can't appear inside a larger expression
   --> tests/fail/spawn_nested_parens.12am:14:12

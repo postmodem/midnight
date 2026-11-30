@@ -39,13 +39,13 @@ system controls
   World.stop if Keyboard.pressed?(Key::Escape)
 end
 
-system emit_sparks when: Game.mode == Mode::Playing && Time.tick % 4 == 0
+system emit_sparks, when: Game.mode == Mode::Playing && Time.tick % 4 == 0
   step = (Game.spawned % 4) - 1.5
   spawn Spark(160.0, 150.0, step * 1.5, -3.5, 40)
   Game.spawned += 1
 end
 
-strict gpu system move_sparks when: Game.mode == Mode::Playing && World.count(Spark) > 0
+strict gpu system move_sparks, when: Game.mode == Mode::Playing && World.count(Spark) > 0
   every Spark do |s|
     s.x += s.vx
     s.y += s.vy
@@ -54,24 +54,24 @@ strict gpu system move_sparks when: Game.mode == Mode::Playing && World.count(Sp
   end
 end
 
-system reap_sparks when: Game.mode == Mode::Playing
+system reap_sparks, when: Game.mode == Mode::Playing
   every Entity, Spark do |e, s|
     e.despawn if s.life <= 0
   end
 end
 
-strict gpu render system draw_sparks when: Game.mode != Mode::Title
+strict gpu render system draw_sparks, when: Game.mode != Mode::Title
   every Spark do |s|
     Draw.rect(s.x - 2.0, s.y - 2.0, 4.0, 4.0, Color.hex("#ffdc78"))
   end
 end
 
-render system draw_title when: Game.mode == Mode::Title
+render system draw_title, when: Game.mode == Mode::Title
   Draw.text(104, 72, "SPARKS", 24, Color.hex("#fff"))
   Draw.text(88, 112, "PRESS SPACE", 12, Color.hex("#b4c8dc"))
 end
 
-render system draw_paused when: Game.mode == Mode::Paused
+render system draw_paused, when: Game.mode == Mode::Paused
   Draw.text(112, 84, "PAUSED", 24, Color.hex("#ff8c78"))
 end
 

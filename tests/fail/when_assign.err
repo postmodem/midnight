@@ -1,5 +1,5 @@
 error: assignment is a statement, not an expression
- --> tests/fail/when_assign.12am:8:26
+ --> tests/fail/when_assign.12am:8:27
   |
-8 | system move when: Game.x = 1
-  |                          ^ to compare, write `==`; to assign, use a line of its own
+8 | system move, when: Game.x = 1
+  |                           ^ to compare, write `==`; to assign, use a line of its own

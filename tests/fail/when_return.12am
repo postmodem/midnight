@@ -1,7 +1,7 @@
 # expect: `return` cannot be used directly inside a `when:` guard
 # at: line 5
 
-system a when: if true
+system a, when: if true
   return
 else
   false

@@ -1311,7 +1311,7 @@ resource Game
   playing: Bool = true
 end
 
-gpu system sim when: Game.playing
+gpu system sim, when: Game.playing
   every P do |p|
     p.x += 1.0
   end
@@ -1331,7 +1331,7 @@ resource Focus
   target: Entity = Entity.none
 end
 
-gpu system sim when: Focus.target.alive? && Focus.target[P].x > 0.0
+gpu system sim, when: Focus.target.alive? && Focus.target[P].x > 0.0
   every P do |p|
     p.x += 1.0
   end
@@ -1357,7 +1357,7 @@ gpu system sim
   end
 end
 
-gpu render system show when: Focus.target.alive? && Focus.target[P].x > 0.0
+gpu render system show, when: Focus.target.alive? && Focus.target[P].x > 0.0
   every P do |p|
     Draw.rect(p.x, 0, 2, 2, Color(255, 255, 255))
   end
@@ -1388,7 +1388,7 @@ gpu system sim
   end
 end
 
-system reset when: Focus.target.alive? && Focus.target[P].x > 10.0
+system reset, when: Focus.target.alive? && Focus.target[P].x > 10.0
   every P do |p|
     p.x = 0.0
   end

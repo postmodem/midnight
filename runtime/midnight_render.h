@@ -25,24 +25,38 @@ struct WGPUTextureViewImpl;
 
 /* Draw records of a frame: `count` records in CPU memory at `records`, or,
  * when `records` is NULL, the records a GPU block wrote on the device,
- * `on_device`. */
+ * `on_device`. `view` indexes `MnFrame.views`. */
 typedef struct MnSpan {
     const MnDraw *records;
     size_t count;
     MnGpuRecords on_device;
+    uint32_t view;
 } MnSpan;
 
-/* A frame: the window's size and background after a render pass, and the draws
- * of the pass, span after span, each record in order. The background's alpha
- * is ignored. The spans stay valid until the next frame is made, and so do
- * the bytes of its text: a record of kind MN_DRAW_TEXT names its string by
- * offset and length in `text`. Records on the device are never of text. */
+/* A frame: the window's size, logical view geometry, background, view states
+ * and draws after a render pass, span after span, each record in painter's
+ * order. The background and letterbox alphas are ignored. The spans stay valid
+ * until the next frame is made, and so do the bytes of its text: a record of
+ * kind MN_DRAW_TEXT names its string by offset and length in `text`. Records
+ * on the device are never of text. */
 typedef struct MnFrame {
     uint32_t width;  /* pixels, 1 to MN_WINDOW_LARGEST */
     uint32_t height; /* pixels, 1 to MN_WINDOW_LARGEST */
     int64_t point_width;
     int64_t point_height;
     MnColor background;
+    MnViewMode view_mode;
+    int64_t vp_x;
+    int64_t vp_y;
+    int64_t vp_w;
+    int64_t vp_h;
+    double view_w;
+    double view_h;
+    double view_scale;
+    MnColor letterbox;
+    uint8_t default_filter;
+    const MnViewState *views;
+    size_t view_count;
     const MnSpan *spans;
     size_t span_count;
     const char *text;

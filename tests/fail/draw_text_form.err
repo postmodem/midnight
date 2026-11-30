@@ -1,14 +1,14 @@
-error: `Draw.text` takes no arguments by name
+error: named options come after the positional arguments
  --> tests/fail/draw_text_form.12am:7:13
   |
 7 |   Draw.text(x: 8, 8, "SCORE", 24, Color(255, 255, 255))
-  |             ^ its arguments go by position: `Draw.text(x, y, text, size, color)`
+  |             ^ write `Draw.text(x, y, text, size, color, z: key)`
 
-error: `Draw.text` takes no arguments by name
+error: named options come after the positional arguments
  --> tests/fail/draw_text_form.12am:8:13
   |
 8 |   Draw.text(text: "SCORE", 8, 8, 24, Color(255, 255, 255))
-  |             ^^^^ its arguments go by position: `Draw.text(x, y, text, size, color)`
+  |             ^^^^ write `Draw.text(x, y, text, size, color, z: key)`
 
 error: `Draw.text` takes its color last
  --> tests/fail/draw_text_form.12am:9:13

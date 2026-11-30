@@ -1,0 +1,40 @@
+# expect: `layer:`, `camera:`, and `filter:` enforce read-only purity and forbid `Draw.*` directly and through helpers
+# at: lines 8, 12, 23, 29, 32, 35
+
+resource State
+  n: Int = 0
+end
+
+def mutate_n -> Int
+  State.n += 1
+  State.n
+end
+
+def sneak_draw -> Camera2D
+  Draw.rect(0, 0, 1, 1, Color(255, 255, 255))
+  Camera2D()
+end
+
+Window.open("Purity", 64, 64)
+
+render system impure_layer, layer: if true
+  State.n = 1
+  0
+else
+  0
+end
+end
+
+render system impure_cam, camera: sneak_draw
+end
+
+render system impure_helper, layer: mutate_n
+end
+
+render system impure_filter, filter: if true
+  puts "hi"
+  Filter::Pixel
+else
+  Filter::Crisp
+end
+end

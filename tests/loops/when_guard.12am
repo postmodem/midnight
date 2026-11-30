@@ -16,7 +16,7 @@ def any_positive -> Bool
   total > 0
 end
 
-gpu system sim when: any_positive && if World.count(P) > 0
+gpu system sim, when: any_positive && if World.count(P) > 0
   sum = 0
   every P do |p|
     sum += p.n

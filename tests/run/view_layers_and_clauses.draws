@@ -1,0 +1,13 @@
+draws: 1 tick, 640x400, 4 draws
+  Window.background = Color(16, 16, 32, 255)
+  View.fit(320, 200)
+  View.letterbox = Color(4, 4, 10, 255)
+  View.filter = Filter::Pixel
+  View.state(layer: -10, filter: Filter::Smooth)
+  Draw.rect(0.0, 0.0, 320.0, 200.0, Color(20, 20, 40, 255))
+  View.state(layer: 0, camera: Camera2D(x: 150.0, y: 100.0, zoom: 1.5, angle: 0.0), filter: Filter::Pixel)
+  Draw.rect(10.0, 20.0, 30.0, 40.0, Color(200, 100, 50, 255))
+  View.state(layer: 0, camera: screen)
+  Draw.circle(50.0, 50.0, 5.0, Color(0, 255, 0, 255))
+  View.state(layer: 100, filter: Filter::Crisp)
+  Draw.text(8.0, 8.0, "HUD", 12.0, Color(255, 255, 255, 255))

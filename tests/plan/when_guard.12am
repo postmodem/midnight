@@ -9,13 +9,13 @@ resource Focus
   target: Entity = Entity.none
 end
 
-gpu system sim when: Focus.active
+gpu system sim, when: Focus.active
   every Pos do |p|
     p.x += 1.0
   end
 end
 
-gpu render system show when: Focus.target.alive? && Focus.target[Pos].x > 0.0
+gpu render system show, when: Focus.target.alive? && Focus.target[Pos].x > 0.0
   every Pos do |p|
     Draw.rect(p.x, 0, 2, 2, Color(255, 255, 255))
   end

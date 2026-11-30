@@ -16,7 +16,7 @@ def alpha_and_draw -> Bool
   true
 end
 
-system sim when: if true
+system sim, when: if true
   Draw.rect(0, 0, 2, 2, Color(255, 255, 255))
   wrap_draw
 else
@@ -24,7 +24,7 @@ else
 end
 end
 
-render system show when: if true
+render system show, when: if true
   Draw.line(0, 0, 1, 1, 1, Color(255, 255, 255))
   alpha_and_draw
 else

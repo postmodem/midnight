@@ -15,7 +15,7 @@ def helper_rand -> Float
   rand
 end
 
-system a when: if true
+system a, when: if true
   e = spawn Pos(1.0)
   e.add(Mark)
   e.remove(Mark)

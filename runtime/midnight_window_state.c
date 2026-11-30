@@ -46,14 +46,26 @@ static struct {
     double view_h;
     double view_scale;
 
-    /* The last frame: its size in pixels and in points, its background,
-     * and the value of Time.tick when it was made. Its draws are
-     * drawing.frame. */
+    /* The last frame: its size in pixels and in points, its background, its
+     * logical view geometry, and the value of Time.tick when it was made. Its
+     * draws are drawing.frame. */
     uint32_t frame_width;
     uint32_t frame_height;
     int64_t frame_point_width;
     int64_t frame_point_height;
     MnColor frame_background;
+    MnViewMode frame_view_mode;
+    int64_t frame_view_req_w;
+    int64_t frame_view_req_h;
+    int64_t frame_vp_x;
+    int64_t frame_vp_y;
+    int64_t frame_vp_w;
+    int64_t frame_vp_h;
+    double frame_view_w;
+    double frame_view_h;
+    double frame_view_scale;
+    MnColor frame_letterbox;
+    uint8_t frame_default_filter;
     int64_t frame_tick;
     /* Goes up with every frame. */
     uint64_t frame_number;
@@ -197,12 +209,45 @@ void mn_view_reset(void) {
 
 /* ---- Drawing ------------------------------------------------------------- */
 
+static const char *filter_name(uint8_t filter) {
+    switch (filter) {
+    case MN_FILTER_PIXEL: return "Pixel";
+    case MN_FILTER_SMOOTH: return "Smooth";
+    default: return "Crisp";
+    }
+}
+
+static bool view_state_eq(const MnViewState *a, const MnViewState *b) {
+    if (a->layer != b->layer || a->has_camera != b->has_camera ||
+        a->filter != b->filter) {
+        return false;
+    }
+    if (!a->has_camera) return true;
+    return memcmp(&a->camera, &b->camera, sizeof a->camera) == 0;
+}
+
+static inline uint32_t mn_sort_key_bits(float z) {
+    uint32_t b;
+    memcpy(&b, &z, sizeof b);
+    if ((b & 0x7fffffffu) > 0x7f800000u) return 0xffffffffu; /* all NaNs canonical last */
+    if (b == 0x80000000u) b = 0u;                             /* -0.0 == +0.0 */
+    uint32_t mask = (uint32_t)(-(int32_t)(b >> 31)) | 0x80000000u;
+    return b ^ mask;
+}
+
 /* An array of draw records. */
 typedef struct MnDraws {
     MnDraw *data;
     size_t len;
     size_t capacity;
 } MnDraws;
+
+/* Opt-in CPU sidecar per-draw sort key (allocated only when `z:` is used). */
+typedef struct MnDrawKey {
+    float z;
+    uint32_t view;
+    uint8_t has_z;
+} MnDrawKey;
 
 /* A span of draws: `count` records of a list's array from `first`, or,
  * when `state` is not NULL, the records a GPU block wrote on the device for
@@ -214,15 +259,28 @@ typedef struct DrawSpan {
     void *state;
     uint32_t table;
     uint32_t slot;
+    int64_t layer;
+    uint32_t view;
+    uint64_t seq_start;
+    bool nan_z;
 } DrawSpan;
 
-/* Draws in the order they were made, as spans, and the bytes of their
- * text, which a record of text names by offset and length. */
+/* Draws in painter's order (after finalization), as spans, together with
+ * deduplicated view states, opt-in `z:` keys, and the bytes of their text. */
 typedef struct DrawList {
     MnDraws records;
+    MnDrawKey *keys;
+    size_t keys_len;
+    size_t keys_capacity;
     DrawSpan *spans;
     size_t span_count;
     size_t span_capacity;
+    MnViewState *views;
+    size_t view_count;
+    size_t view_capacity;
+    bool has_z;
+    bool has_nonzero_layer;
+    uint64_t next_seq;
     char *text;
     size_t text_len;
     size_t text_capacity;
@@ -233,6 +291,8 @@ static struct {
     DrawList list;
     /* The draws of the last frame. */
     DrawList frame;
+    /* Active view state index into `drawing.list.views` during rendering. */
+    uint32_t active_view;
     /* Which per-table GPU draw-record buffer (0 or 1) the current tick writes. */
     uint32_t slot;
 #ifdef MN_RENDER
@@ -251,6 +311,49 @@ static _Thread_local MnDraw draw_dropped;
 static MnDraw draw_dropped;
 #endif
 
+static uint32_t list_intern_view(DrawList *list, MnViewState state) {
+    for (size_t i = 0; i < list->view_count; i++) {
+        if (view_state_eq(&list->views[i], &state)) return (uint32_t)i;
+    }
+    if (list->view_count == list->view_capacity) {
+        if (list->view_capacity > SIZE_MAX / 2 / sizeof(MnViewState)) {
+            mn_out_of_memory();
+        }
+        size_t capacity = list->view_capacity ? list->view_capacity * 2 : 8;
+        list->views = mn_realloc(list->views, mn_mul(capacity, sizeof(MnViewState)));
+        list->view_capacity = capacity;
+    }
+    uint32_t idx = (uint32_t)list->view_count++;
+    list->views[idx] = state;
+    return idx;
+}
+
+static void list_ensure_default_view(DrawList *list) {
+    if (list->view_count > 0) return;
+    MnViewState def = {0};
+    def.layer = 0;
+    def.has_camera = false;
+    def.filter = mn_window_program ? mn_window_program->view->filter : MN_FILTER_CRISP;
+    list_intern_view(list, def);
+}
+
+void mn_window_render_state(int64_t layer, bool has_camera, MnCamera2D camera,
+                            uint8_t filter) {
+    if (!win.open) return;
+    list_ensure_default_view(&drawing.list);
+    if (filter == MN_FILTER_DEFAULT) {
+        filter = mn_window_program->view->filter;
+    }
+    if (!has_camera) memset(&camera, 0, sizeof camera);
+    MnViewState st = {
+        .layer = layer,
+        .camera = camera,
+        .has_camera = has_camera,
+        .filter = filter,
+    };
+    drawing.active_view = list_intern_view(&drawing.list, st);
+}
+
 /* Adds `more` records to the end of `draws` and returns the first. */
 static MnDraw *draws_extend(MnDraws *draws, size_t more) {
     if (draws->capacity - draws->len < more) {
@@ -267,6 +370,17 @@ static MnDraw *draws_extend(MnDraws *draws, size_t more) {
     return first;
 }
 
+static void keys_reserve(DrawList *list, size_t need_total) {
+    if (list->keys_capacity >= need_total) return;
+    size_t capacity = list->keys_capacity ? list->keys_capacity : 64;
+    while (capacity < need_total) {
+        if (capacity > SIZE_MAX / 2 / sizeof(MnDrawKey)) mn_out_of_memory();
+        capacity *= 2;
+    }
+    list->keys = mn_realloc(list->keys, capacity * sizeof(MnDrawKey));
+    list->keys_capacity = capacity;
+}
+
 static DrawSpan *list_span(DrawList *list) {
     if (list->span_count == list->span_capacity) {
         if (list->span_capacity > SIZE_MAX / 2 / sizeof(DrawSpan)) {
@@ -281,20 +395,83 @@ static DrawSpan *list_span(DrawList *list) {
     return span;
 }
 
-/* Adds `more` records in CPU memory to the end of `list` and returns the
- * first. */
-static MnDraw *list_extend(DrawList *list, size_t more) {
+/* Adds `more` records in CPU memory to the end of `list` with optional `z:`
+ * keys and returns the first new `MnDraw`. */
+static MnDraw *list_extend_keys(DrawList *list, size_t more,
+                                const MnPieceKey *piece_keys,
+                                bool single_has_z, float single_z) {
+    list_ensure_default_view(list);
+    uint32_t view = drawing.active_view < list->view_count ? drawing.active_view : 0;
+    int64_t layer = list->views[view].layer;
+    if (layer != 0) list->has_nonzero_layer = true;
+
+    bool batch_has_z = false;
+    if (piece_keys) {
+        for (size_t i = 0; i < more; i++) {
+            if (piece_keys[i].has_z) {
+                batch_has_z = true;
+                break;
+            }
+        }
+    } else {
+        batch_has_z = single_has_z;
+    }
+
+    if (!list->has_z && batch_has_z) {
+        size_t old_len = list->records.len;
+        keys_reserve(list, old_len + more);
+        for (size_t s = 0; s < list->span_count; s++) {
+            const DrawSpan *sp = &list->spans[s];
+            if (sp->state) continue;
+            for (size_t k = 0; k < sp->count; k++) {
+                list->keys[sp->first + k] = (MnDrawKey){0.0f, sp->view, 0};
+            }
+        }
+        list->keys_len = old_len;
+        list->has_z = true;
+    }
+
     DrawSpan *last = list->span_count ? &list->spans[list->span_count - 1] : NULL;
-    if (!last || last->state) {
+    if (!last || last->state || last->view != view) {
         last = list_span(list);
         last->first = list->records.len;
+        last->layer = layer;
+        last->view = view;
+        last->seq_start = list->next_seq;
     }
     last->count += more;
-    return draws_extend(&list->records, more);
+    list->next_seq += more;
+
+    MnDraw *out = draws_extend(&list->records, more);
+    if (list->has_z) {
+        keys_reserve(list, list->records.len);
+        MnDrawKey *dst = list->keys + list->keys_len;
+        if (piece_keys) {
+            for (size_t i = 0; i < more; i++) {
+                dst[i] = (MnDrawKey){
+                    piece_keys[i].has_z ? piece_keys[i].z : 0.0f,
+                    view,
+                    piece_keys[i].has_z,
+                };
+            }
+        } else {
+            MnDrawKey k = {single_has_z ? single_z : 0.0f, view, single_has_z ? 1 : 0};
+            for (size_t i = 0; i < more; i++) dst[i] = k;
+        }
+        list->keys_len = list->records.len;
+    }
+    return out;
 }
 
 MnDraw *mn_window_draws_extend(size_t count) {
-    return list_extend(&drawing.list, count);
+    return list_extend_keys(&drawing.list, count, NULL, false, 0.0f);
+}
+
+void mn_window_draws_extend_keys(const MnDraw *records, const MnPieceKey *keys,
+                                 size_t count) {
+    if (count == 0) return;
+    MnDraw *dst = list_extend_keys(&drawing.list, count, keys, false, 0.0f);
+    memcpy(dst, records, count * sizeof(MnDraw));
 }
 
 #ifdef MN_GPU
@@ -302,6 +479,11 @@ MnDraw *mn_window_draws_extend(size_t count) {
  * span for each table of its outer query that has rows, in the query's
  * order. */
 void mn_window_gpu_spans(const MnGpuBlock *block, void *state, uint32_t slot) {
+    list_ensure_default_view(&drawing.list);
+    uint32_t view =
+        drawing.active_view < drawing.list.view_count ? drawing.active_view : 0;
+    int64_t layer = drawing.list.views[view].layer;
+    if (layer != 0) drawing.list.has_nonzero_layer = true;
     const MnQuery *query = block->outer;
     for (uint32_t t = 0; t < query->table_count; t++) {
         uint32_t rows = query->tables[t]->count;
@@ -311,24 +493,245 @@ void mn_window_gpu_spans(const MnGpuBlock *block, void *state, uint32_t slot) {
         span->state = state;
         span->table = t;
         span->slot = slot;
+        span->layer = layer;
+        span->view = view;
+        span->seq_start = drawing.list.next_seq;
+        drawing.list.next_seq += span->count;
     }
 }
 #endif
 
+static int span_layer_order(const void *a, const void *b) {
+    const DrawSpan *x = a;
+    const DrawSpan *y = b;
+    if (x->layer != y->layer) return x->layer < y->layer ? -1 : 1;
+    return x->seq_start < y->seq_start ? -1 : x->seq_start > y->seq_start ? 1 : 0;
+}
+
+typedef struct SortEntry {
+    uint32_t key;
+    uint32_t rec_idx;
+    uint64_t seq;
+} SortEntry;
+
+static void append_out_span(DrawSpan **out_spans, size_t *out_count,
+                            size_t *out_cap, DrawSpan sp) {
+    if (*out_count == *out_cap) {
+        size_t cap = *out_cap ? *out_cap * 2 : 16;
+        *out_spans = mn_realloc(*out_spans, mn_mul(cap, sizeof(DrawSpan)));
+        *out_cap = cap;
+    }
+    (*out_spans)[(*out_count)++] = sp;
+}
+
+/* Finalizes `list` into exact painter's order: ascending `layer`, and within
+ * `z:`-active layers stably ascending `z:` with zero-download GPU span
+ * interleaving and dedicated `nan_z` spans. Zero work for default frames. */
+static void window_finalize_list(DrawList *list) {
+    list_ensure_default_view(list);
+    if ((!list->has_nonzero_layer && !list->has_z) || list->span_count == 0) {
+        return;
+    }
+    if (list->span_count > 1) {
+        qsort(list->spans, list->span_count, sizeof(DrawSpan), span_layer_order);
+    }
+    if (!list->has_z) return;
+
+    size_t total_cpu = list->records.len;
+    MnDraw *out_records = total_cpu ? mn_malloc(mn_mul(total_cpu, sizeof(MnDraw))) : NULL;
+    MnDrawKey *out_keys = total_cpu ? mn_malloc(mn_mul(total_cpu, sizeof(MnDrawKey))) : NULL;
+    size_t out_rec_len = 0;
+    DrawSpan *out_spans = NULL;
+    size_t out_span_count = 0;
+    size_t out_span_cap = 0;
+
+    size_t s = 0;
+    while (s < list->span_count) {
+        int64_t layer = list->spans[s].layer;
+        size_t run_end = s;
+        size_t cpu_draws = 0;
+        size_t gpu_spans = 0;
+        bool layer_has_z = false;
+        while (run_end < list->span_count && list->spans[run_end].layer == layer) {
+            const DrawSpan *sp = &list->spans[run_end];
+            if (sp->state) {
+                gpu_spans++;
+            } else {
+                cpu_draws += sp->count;
+                if (!layer_has_z) {
+                    for (size_t k = 0; k < sp->count; k++) {
+                        if (list->keys[sp->first + k].has_z) {
+                            layer_has_z = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            run_end++;
+        }
+
+        if (!layer_has_z) {
+            for (size_t i = s; i < run_end; i++) {
+                DrawSpan sp = list->spans[i];
+                if (!sp.state && sp.count > 0) {
+                    memcpy(out_records + out_rec_len,
+                           list->records.data + sp.first,
+                           sp.count * sizeof(MnDraw));
+                    memcpy(out_keys + out_rec_len, list->keys + sp.first,
+                           sp.count * sizeof(MnDrawKey));
+                    sp.first = out_rec_len;
+                    out_rec_len += sp.count;
+                }
+                append_out_span(&out_spans, &out_span_count, &out_span_cap, sp);
+            }
+            s = run_end;
+            continue;
+        }
+
+        SortEntry *entries = mn_malloc(mn_mul(cpu_draws, sizeof(SortEntry)));
+        DrawSpan *gpus = gpu_spans ? mn_malloc(mn_mul(gpu_spans, sizeof(DrawSpan))) : NULL;
+        size_t ei = 0;
+        size_t gi_len = 0;
+        for (size_t i = s; i < run_end; i++) {
+            const DrawSpan *sp = &list->spans[i];
+            if (sp->state) {
+                gpus[gi_len++] = *sp;
+            } else {
+                for (size_t k = 0; k < sp->count; k++) {
+                    size_t ri = sp->first + k;
+                    float z = list->keys[ri].has_z ? list->keys[ri].z : 0.0f;
+                    entries[ei++] = (SortEntry){
+                        mn_sort_key_bits(z),
+                        (uint32_t)ri,
+                        sp->seq_start + k,
+                    };
+                }
+            }
+        }
+
+        SortEntry *tmp = NULL;
+        SortEntry *sorted = entries;
+        if (cpu_draws <= 64) {
+            for (size_t i = 1; i < cpu_draws; i++) {
+                SortEntry cur = entries[i];
+                size_t j = i;
+                while (j > 0 && entries[j - 1].key > cur.key) {
+                    entries[j] = entries[j - 1];
+                    j--;
+                }
+                entries[j] = cur;
+            }
+        } else {
+            tmp = mn_malloc(mn_mul(cpu_draws, sizeof(SortEntry)));
+            SortEntry *src = entries;
+            SortEntry *dst = tmp;
+            for (int shift = 0; shift < 32; shift += 8) {
+                size_t counts[256] = {0};
+                for (size_t i = 0; i < cpu_draws; i++) {
+                    counts[(src[i].key >> shift) & 0xffu]++;
+                }
+                bool single_bin = false;
+                for (int b = 0; b < 256; b++) {
+                    if (counts[b] == cpu_draws) {
+                        single_bin = true;
+                        break;
+                    }
+                }
+                if (single_bin) continue;
+                size_t sum = 0;
+                for (int b = 0; b < 256; b++) {
+                    size_t c = counts[b];
+                    counts[b] = sum;
+                    sum += c;
+                }
+                for (size_t i = 0; i < cpu_draws; i++) {
+                    uint32_t bin = (src[i].key >> shift) & 0xffu;
+                    dst[counts[bin]++] = src[i];
+                }
+                SortEntry *swap = src;
+                src = dst;
+                dst = swap;
+            }
+            sorted = src;
+        }
+
+        size_t gi = 0;
+        for (size_t i = 0; i < cpu_draws; i++) {
+            while (gi < gi_len &&
+                   (sorted[i].key > 0x80000000u ||
+                    (sorted[i].key == 0x80000000u &&
+                     gpus[gi].seq_start < sorted[i].seq))) {
+                append_out_span(&out_spans, &out_span_count, &out_span_cap,
+                                gpus[gi]);
+                gi++;
+            }
+            uint32_t ri = sorted[i].rec_idx;
+            uint32_t view = list->keys[ri].view;
+            bool nan_z = sorted[i].key == 0xffffffffu;
+            out_records[out_rec_len] = list->records.data[ri];
+            out_keys[out_rec_len] = list->keys[ri];
+            DrawSpan *last = out_span_count ? &out_spans[out_span_count - 1] : NULL;
+            if (last && !last->state && last->layer == layer &&
+                last->view == view && last->nan_z == nan_z) {
+                last->count++;
+            } else {
+                DrawSpan sp = {0};
+                sp.first = out_rec_len;
+                sp.count = 1;
+                sp.layer = layer;
+                sp.view = view;
+                sp.seq_start = sorted[i].seq;
+                sp.nan_z = nan_z;
+                append_out_span(&out_spans, &out_span_count, &out_span_cap, sp);
+            }
+            out_rec_len++;
+        }
+        while (gi < gi_len) {
+            append_out_span(&out_spans, &out_span_count, &out_span_cap, gpus[gi]);
+            gi++;
+        }
+
+        free(tmp);
+        free(entries);
+        free(gpus);
+        s = run_end;
+    }
+
+    free(list->records.data);
+    list->records.data = out_records;
+    list->records.len = out_rec_len;
+    list->records.capacity = total_cpu;
+    free(list->keys);
+    list->keys = out_keys;
+    list->keys_len = out_rec_len;
+    list->keys_capacity = total_cpu;
+    free(list->spans);
+    list->spans = out_spans;
+    list->span_count = out_span_count;
+    list->span_capacity = out_span_cap;
+}
+
 static void list_clear(DrawList *list) {
     list->records.len = 0;
+    list->keys_len = 0;
     list->span_count = 0;
+    list->view_count = 0;
+    list->has_z = false;
+    list->has_nonzero_layer = false;
+    list->next_seq = 0;
     list->text_len = 0;
 }
 
 static void list_free(DrawList *list) {
     free(list->records.data);
+    free(list->keys);
     free(list->spans);
+    free(list->views);
     free(list->text);
     memset(list, 0, sizeof *list);
 }
 
-MnDraw *mn_draw(void) {
+static MnDraw *draw_alloc(bool has_z, float z) {
     MnDraw *record;
     if (!win.open) {
         record = &draw_dropped;
@@ -336,18 +739,22 @@ MnDraw *mn_draw(void) {
 #ifdef MN_THREADS
     /* In a piece the draw is kept with the piece. */
     else if (mn_loop_thread) {
-        record = (MnDraw *)(void *)mn_piece_bytes(
-            mn_loop_thread, 1 + mn_world.program->event_count, sizeof(MnDraw));
+        record = mn_piece_draw(mn_loop_thread, has_z, z);
     }
 #endif
     else {
-        record = list_extend(&drawing.list, 1);
+        record = list_extend_keys(&drawing.list, 1, NULL, has_z, z);
     }
     memset(record, 0, sizeof *record);
     return record;
 }
 
-void mn_draw_text(float x, float y, MnString text, float size, MnColor color) {
+MnDraw *mn_draw(void) { return draw_alloc(false, 0.0f); }
+
+MnDraw *mn_draw_z(float z) { return draw_alloc(true, z); }
+
+static void draw_text_impl(float x, float y, MnString text, float size,
+                           MnColor color, bool has_z, float z) {
 #if defined(MN_DEBUG) && defined(MN_THREADS)
     if (mn_loop_thread) {
         fprintf(stderr, "midnight: mn_draw_text was called in a piece\n");
@@ -367,7 +774,7 @@ void mn_draw_text(float x, float y, MnString text, float size, MnColor color) {
     uint32_t place[2] = {(uint32_t)list->text_len, (uint32_t)len};
     if (len != 0) memcpy(list->text + list->text_len, text->bytes, len);
     list->text_len += len;
-    MnDraw *record = list_extend(list, 1);
+    MnDraw *record = list_extend_keys(list, 1, NULL, has_z, z);
     memset(record, 0, sizeof *record);
     record->kind = MN_DRAW_TEXT;
     record->n[0] = x;
@@ -377,33 +784,49 @@ void mn_draw_text(float x, float y, MnString text, float size, MnColor color) {
     record->color = color;
 }
 
-void mn_draw_image(float x, float y, MnImage image, float scale, MnColor color) {
-    MnDraw *record = mn_draw();
-    record->kind = MN_DRAW_IMAGE;
+void mn_draw_text(float x, float y, MnString text, float size, MnColor color) {
+    draw_text_impl(x, y, text, size, color, false, 0.0f);
+}
+
+void mn_draw_text_z(float x, float y, MnString text, float size, MnColor color,
+                    float z) {
+    draw_text_impl(x, y, text, size, color, true, z);
+}
+
+static void draw_image_fill(MnDraw *record, float x, float y, MnImage image,
+                            float scale, MnColor color, bool rotated,
+                            float angle) {
+    record->kind = rotated ? MN_DRAW_IMAGE_ROTATED : MN_DRAW_IMAGE;
     record->n[0] = x;
     record->n[1] = y;
     record->n[2] = scale;
     uint32_t words[2] = {image.head, image.frame};
     memcpy(&record->n[3], words, sizeof words);
+    if (rotated) record->n[5] = angle;
     record->color = color;
+}
+
+void mn_draw_image(float x, float y, MnImage image, float scale, MnColor color) {
+    draw_image_fill(draw_alloc(false, 0.0f), x, y, image, scale, color, false, 0.0f);
+}
+
+void mn_draw_image_z(float x, float y, MnImage image, float scale, MnColor color,
+                     float z) {
+    draw_image_fill(draw_alloc(true, z), x, y, image, scale, color, false, 0.0f);
 }
 
 void mn_draw_image_angle(float x, float y, MnImage image, float scale, MnColor color,
                          float angle) {
-    MnDraw *record = mn_draw();
-    record->kind = MN_DRAW_IMAGE_ROTATED;
-    record->n[0] = x;
-    record->n[1] = y;
-    record->n[2] = scale;
-    uint32_t words[2] = {image.head, image.frame};
-    memcpy(&record->n[3], words, sizeof words);
-    record->n[5] = angle;
-    record->color = color;
+    draw_image_fill(draw_alloc(false, 0.0f), x, y, image, scale, color, true, angle);
 }
 
-void mn_draw_rect_angle(float x, float y, float width, float height, MnColor color,
-                        float angle) {
-    MnDraw *record = mn_draw();
+void mn_draw_image_angle_z(float x, float y, MnImage image, float scale,
+                           MnColor color, float angle, float z) {
+    draw_image_fill(draw_alloc(true, z), x, y, image, scale, color, true, angle);
+}
+
+static void draw_rect_angle_fill(MnDraw *record, float x, float y, float width,
+                                 float height, MnColor color, float angle) {
     record->kind = MN_DRAW_RECT_ROTATED;
     record->n[0] = x;
     record->n[1] = y;
@@ -411,6 +834,16 @@ void mn_draw_rect_angle(float x, float y, float width, float height, MnColor col
     record->n[3] = height;
     record->n[4] = angle;
     record->color = color;
+}
+
+void mn_draw_rect_angle(float x, float y, float width, float height, MnColor color,
+                        float angle) {
+    draw_rect_angle_fill(draw_alloc(false, 0.0f), x, y, width, height, color, angle);
+}
+
+void mn_draw_rect_angle_z(float x, float y, float width, float height,
+                          MnColor color, float angle, float z) {
+    draw_rect_angle_fill(draw_alloc(true, z), x, y, width, height, color, angle);
 }
 
 /* ---- The keyboard and the mouse ------------------------------------------ */
@@ -926,11 +1359,44 @@ static bool draw_listed(const MnDraw *draw) {
            (draw->kind >= MN_DRAW_IMAGE && draw->kind <= MN_DRAW_RECT_ROTATED);
 }
 
-/* Answers `draws` with a JSON line: the frame, its background, the number
- * of draws it lists, and an object for each draw of the page from draw
- * `from`. */
-static void draws_json(const MnDraws *frame, const char *text, const char *command,
-                       int64_t count, int64_t from) {
+/* One listed draw collected for a `draws` / `draws from N` page. */
+typedef struct PageDraw {
+    MnDraw draw;
+    uint32_t view;
+    float z;
+    bool has_z;
+} PageDraw;
+
+static void json_view_object(MnBuilder *b) {
+    const char *mode = win.frame_view_mode == MN_VIEW_FIT       ? "fit"
+                       : win.frame_view_mode == MN_VIEW_INTEGER ? "integer"
+                       : win.frame_view_mode == MN_VIEW_EXPAND  ? "expand"
+                                                                : "window";
+    mn_j_key(b, "view");
+    mn_j_lit(b, "{\"mode\":\"");
+    mn_j_lit(b, mode);
+    mn_j_lit(b, "\"");
+    if (win.frame_view_mode != MN_VIEW_WINDOW) {
+        mn_j_int(b, "width", win.frame_view_req_w);
+        mn_j_int(b, "height", win.frame_view_req_h);
+    }
+    if (win.frame_view_mode == MN_VIEW_FIT ||
+        win.frame_view_mode == MN_VIEW_INTEGER) {
+        mn_j_key(b, "letterbox");
+        json_color(b, win.frame_letterbox);
+    }
+    if (win.frame_default_filter != MN_FILTER_CRISP) {
+        mn_j_str(b, "filter", filter_name(win.frame_default_filter));
+    }
+    mn_j_lit(b, "}");
+}
+
+/* Answers `draws` with a JSON line: the frame, its background, optional
+ * `view` and per-page `states`, the number of draws it lists, and an object
+ * for each draw of the page from draw `from`. */
+static void draws_json(const DrawList *list, const PageDraw *page,
+                       size_t page_len, const char *command, int64_t count,
+                       int64_t from) {
     static const char *const shapes[] = {"",         "rect", "circle", "line",
                                          "triangle", "text", "",       "image",
                                          "image",    "rect"};
@@ -947,6 +1413,37 @@ static void draws_json(const MnDraws *frame, const char *text, const char *comma
         {"x", "y", "width", "height"},
     };
     static const int numbers[] = {0, 4, 3, 5, 6, 3, 0, 3, 3, 4};
+
+    MnViewState default_st = {
+        .layer = 0,
+        .camera = {0.0, 0.0, 0.0, 0.0},
+        .has_camera = false,
+        .filter = win.frame_default_filter,
+    };
+    uint32_t page_states[MN_DRAWS_LISTED];
+    int draw_state[MN_DRAWS_LISTED];
+    size_t page_state_count = 0;
+    for (size_t i = 0; i < page_len; i++) {
+        uint32_t v = page[i].view;
+        const MnViewState *st = &list->views[v];
+        if (view_state_eq(st, &default_st)) {
+            draw_state[i] = -1;
+            continue;
+        }
+        int found = -1;
+        for (size_t k = 0; k < page_state_count; k++) {
+            if (page_states[k] == v) {
+                found = (int)k;
+                break;
+            }
+        }
+        if (found < 0) {
+            found = (int)page_state_count;
+            page_states[page_state_count++] = v;
+        }
+        draw_state[i] = found;
+    }
+
     MnBuilder b = {0};
     mn_drive_answer_begin(&b, command, mn_drive_line());
     mn_j_int(&b, "frame_tick", win.frame_tick);
@@ -954,19 +1451,43 @@ static void draws_json(const MnDraws *frame, const char *text, const char *comma
     mn_j_int(&b, "height", win.frame_point_height);
     mn_j_key(&b, "background");
     json_color(&b, win.frame_background);
+    if (win.frame_view_mode != MN_VIEW_WINDOW ||
+        win.frame_default_filter != MN_FILTER_CRISP) {
+        json_view_object(&b);
+    }
+    if (page_state_count > 0) {
+        mn_j_key(&b, "states");
+        mn_j_lit(&b, "[");
+        for (size_t k = 0; k < page_state_count; k++) {
+            const MnViewState *st = &list->views[page_states[k]];
+            mn_j_lit(&b, k == 0 ? "{\"layer\":" : ",{\"layer\":");
+            mn_sb_int(&b, st->layer);
+            if (st->has_camera) {
+                mn_j_key(&b, "camera");
+                mn_j_lit(&b, "{\"x\":");
+                mn_json_float(&b, st->camera.x);
+                mn_j_key(&b, "y");
+                mn_json_float(&b, st->camera.y);
+                mn_j_key(&b, "zoom");
+                mn_json_float(&b, st->camera.zoom);
+                mn_j_key(&b, "angle");
+                mn_json_float(&b, st->camera.angle);
+                mn_j_lit(&b, "}");
+            }
+            if (st->filter != win.frame_default_filter) {
+                mn_j_str(&b, "filter", filter_name(st->filter));
+            }
+            mn_j_lit(&b, "}");
+        }
+        mn_j_lit(&b, "]");
+    }
     mn_j_int(&b, "count", count);
     mn_j_int(&b, "from", from);
     mn_j_key(&b, "draws");
     mn_j_lit(&b, "[");
-    bool first = true;
-    int64_t at = 0;
-    int64_t left = MN_DRAWS_LISTED;
-    for (size_t i = 0; i < frame->len && left > 0; i++) {
-        const MnDraw *draw = &frame->data[i];
-        if (!draw_listed(draw) || at++ < from) continue;
-        left--;
-        mn_j_lit(&b, first ? "{\"shape\":\"" : ",{\"shape\":\"");
-        first = false;
+    for (size_t i = 0; i < page_len; i++) {
+        const MnDraw *draw = &page[i].draw;
+        mn_j_lit(&b, i == 0 ? "{\"shape\":\"" : ",{\"shape\":\"");
         mn_j_lit(&b, shapes[draw->kind]);
         mn_j_lit(&b, "\"");
         for (int n = 0; n < numbers[draw->kind]; n++) {
@@ -974,7 +1495,7 @@ static void draws_json(const MnDraws *frame, const char *text, const char *comma
                 uint32_t place[2];
                 memcpy(place, &draw->n[3], sizeof place);
                 mn_j_key(&b, "text");
-                mn_json_bytes(&b, place[1] ? text + place[0] : "", place[1]);
+                mn_json_bytes(&b, place[1] ? list->text + place[0] : "", place[1]);
             } else if ((draw->kind == MN_DRAW_IMAGE ||
                         draw->kind == MN_DRAW_IMAGE_ROTATED) &&
                        n == 2) {
@@ -996,31 +1517,61 @@ static void draws_json(const MnDraws *frame, const char *text, const char *comma
             mn_j_key(&b, "angle");
             mn_json_float32(&b, draw->n[4]);
         }
+        if (page[i].has_z) {
+            mn_j_key(&b, "z");
+            mn_json_float32(&b, page[i].z);
+        }
+        if (draw_state[i] >= 0) {
+            mn_j_int(&b, "state", draw_state[i]);
+        }
         mn_j_lit(&b, "}");
     }
     mn_j_lit(&b, "]");
     mn_j_say(&b);
 }
 
-/* Answers `draws`, `text` as written: the last frame, its background, the
- * number of draws it lists, and the page of them from draw `from`. As
- * text, a line for the frame, one for its background and one for each
- * draw of the page. */
+static void emit_view_state_line(const MnViewState *cur, const MnViewState *next) {
+    MnBuilder line = {0};
+    mn_sb_bytes(&line, "midnight: drive:   View.state(layer: ", 37);
+    mn_sb_int(&line, next->layer);
+    if (next->has_camera) {
+        mn_sb_bytes(&line, ", camera: Camera2D(x: ", 22);
+        mn_sb_float(&line, next->camera.x);
+        mn_sb_bytes(&line, ", y: ", 5);
+        mn_sb_float(&line, next->camera.y);
+        mn_sb_bytes(&line, ", zoom: ", 8);
+        mn_sb_float(&line, next->camera.zoom);
+        mn_sb_bytes(&line, ", angle: ", 9);
+        mn_sb_float(&line, next->camera.angle);
+        mn_sb_bytes(&line, ")", 1);
+    } else if (cur->has_camera) {
+        mn_sb_bytes(&line, ", camera: screen", 16);
+    }
+    if (next->filter != win.frame_default_filter ||
+        cur->filter != win.frame_default_filter) {
+        const char *fname = filter_name(next->filter);
+        mn_sb_bytes(&line, ", filter: Filter::", 18);
+        mn_sb_bytes(&line, fname, (int64_t)strlen(fname));
+    }
+    mn_sb_bytes(&line, ")\n", 2);
+    mn_say(line.bytes, (size_t)line.len);
+    free(line.bytes);
+}
+
+/* Answers `draws`, `text` as written: the last frame, its background, view
+ * configuration, the number of draws it lists, and the page of them from draw
+ * `from`. */
 static void window_draws(const char *text, int64_t from) {
     static const char *const shapes[] = {"",         "rect", "circle", "line",
                                          "triangle", "text", "",       "",
                                          "",         "rect"};
     static const int numbers[] = {0, 4, 3, 5, 6, 3, 0, 0, 0, 4};
-    /* The frame's records in order, those on the device brought back. */
     const DrawList *list = &drawing.frame;
-    size_t total = 0;
     size_t on_device = 0;
     for (size_t s = 0; s < list->span_count; s++) {
-        total += list->spans[s].count;
         if (list->spans[s].state) on_device++;
     }
-    const MnDraw *records = list->records.data;
-    MnDraw *gathered = NULL;
+    MnDraw *back = NULL;
 #ifdef MN_GPU
     if (on_device != 0) {
         MnGpuRecords *fetch = mn_calloc(on_device, sizeof(MnGpuRecords));
@@ -1036,41 +1587,45 @@ static void window_draws(const char *text, int64_t from) {
             fetched++;
             fetched_records += span->count;
         }
-        MnDraw *back = mn_calloc(fetched_records, sizeof(MnDraw));
+        back = mn_calloc(fetched_records, sizeof(MnDraw));
         mn_gpu_records_read(fetch, on_device, back);
         free(fetch);
-        gathered = mn_calloc(total, sizeof(MnDraw));
-        size_t at = 0;
-        size_t from_back = 0;
-        for (size_t s = 0; s < list->span_count; s++) {
-            const DrawSpan *span = &list->spans[s];
-            const MnDraw *source = span->state ? back + from_back
-                                               : list->records.data + span->first;
-            if (span->count != 0) {
-                memcpy(gathered + at, source, span->count * sizeof(MnDraw));
-            }
-            if (span->state) from_back += span->count;
-            at += span->count;
-        }
-        free(back);
-        records = gathered;
     }
 #else
     (void)on_device;
 #endif
-    const MnDraws frame_records = {(MnDraw *)records, total, total};
-    const MnDraws *frame = &frame_records;
+    PageDraw page[MN_DRAWS_LISTED];
+    size_t page_len = 0;
     int64_t count = 0;
-    for (size_t i = 0; i < frame->len; i++) {
-        if (draw_listed(&frame->data[i])) count++;
+    size_t from_back = 0;
+    for (size_t s = 0; s < list->span_count; s++) {
+        const DrawSpan *span = &list->spans[s];
+        const MnDraw *src = span->state ? back + from_back
+                                        : list->records.data + span->first;
+        const MnDrawKey *keys_src =
+            (!span->state && list->has_z) ? list->keys + span->first : NULL;
+        for (size_t k = 0; k < span->count; k++) {
+            const MnDraw *draw = &src[k];
+            if (!draw_listed(draw)) continue;
+            if (count >= from && page_len < MN_DRAWS_LISTED) {
+                page[page_len++] = (PageDraw){
+                    *draw,
+                    span->view,
+                    keys_src ? keys_src[k].z : 0.0f,
+                    keys_src ? (keys_src[k].has_z != 0) : false,
+                };
+            }
+            count++;
+        }
+        if (span->state) from_back += span->count;
     }
+    free(back);
+
     if (mn_json_lines) {
-        draws_json(frame, list->text, text, count, from);
-        free(gathered);
+        draws_json(list, page, page_len, text, count, from);
         return;
     }
-    int64_t shown = from >= count ? 0 : count - from;
-    if (shown > MN_DRAWS_LISTED) shown = MN_DRAWS_LISTED;
+    int64_t shown = (int64_t)page_len;
     char range[64] = "";
     if (shown < count && shown == 0) {
         snprintf(range, sizeof range, ", none from %lld", (long long)from);
@@ -1087,11 +1642,39 @@ static void window_draws(const char *text, int64_t from) {
     mn_drive_answer("  Window.background = Color(%u, %u, %u, %u)",
                     (unsigned)background.r, (unsigned)background.g,
                     (unsigned)background.b, (unsigned)background.a);
-    int64_t at = 0;
-    for (size_t i = 0; i < frame->len && shown > 0; i++) {
-        const MnDraw *draw = &frame->data[i];
-        if (!draw_listed(draw) || at++ < from) continue;
-        shown--;
+    if (win.frame_view_mode != MN_VIEW_WINDOW) {
+        const char *mname = win.frame_view_mode == MN_VIEW_FIT       ? "fit"
+                            : win.frame_view_mode == MN_VIEW_INTEGER ? "integer"
+                                                                     : "expand";
+        mn_drive_answer("  View.%s(%lld, %lld)", mname,
+                        (long long)win.frame_view_req_w,
+                        (long long)win.frame_view_req_h);
+        if (win.frame_view_mode == MN_VIEW_FIT ||
+            win.frame_view_mode == MN_VIEW_INTEGER) {
+            MnColor lb = win.frame_letterbox;
+            mn_drive_answer("  View.letterbox = Color(%u, %u, %u, %u)",
+                            (unsigned)lb.r, (unsigned)lb.g, (unsigned)lb.b,
+                            (unsigned)lb.a);
+        }
+    }
+    if (win.frame_default_filter != MN_FILTER_CRISP) {
+        mn_drive_answer("  View.filter = Filter::%s",
+                        filter_name(win.frame_default_filter));
+    }
+
+    MnViewState cur = {
+        .layer = 0,
+        .camera = {0.0, 0.0, 0.0, 0.0},
+        .has_camera = false,
+        .filter = win.frame_default_filter,
+    };
+    for (size_t i = 0; i < page_len; i++) {
+        const MnViewState *st = &list->views[page[i].view];
+        if (!view_state_eq(&cur, st)) {
+            emit_view_state_line(&cur, st);
+            cur = *st;
+        }
+        const MnDraw *draw = &page[i].draw;
         if (draw->kind == MN_DRAW_TEXT) {
             uint32_t place[2];
             memcpy(place, &draw->n[3], sizeof place);
@@ -1108,10 +1691,15 @@ static void window_draws(const char *text, int64_t from) {
             mn_sb_bytes(&line, number,
                         mn_format_number((double)draw->n[2], true, number));
             char color[64];
-            int color_len = snprintf(color, sizeof color, ", Color(%u, %u, %u, %u))\n",
+            int color_len = snprintf(color, sizeof color, ", Color(%u, %u, %u, %u)",
                                      (unsigned)draw->color.r, (unsigned)draw->color.g,
                                      (unsigned)draw->color.b, (unsigned)draw->color.a);
             mn_sb_bytes(&line, color, color_len);
+            if (page[i].has_z) {
+                mn_sb_bytes(&line, ", z: ", 5);
+                mn_sb_float32(&line, page[i].z);
+            }
+            mn_sb_bytes(&line, ")\n", 2);
             mn_say(line.bytes, line.len);
             free(line.bytes);
             continue;
@@ -1141,12 +1729,16 @@ static void window_draws(const char *text, int64_t from) {
                 mn_sb_bytes(&line, ", angle: ", 9);
                 mn_sb_float32(&line, draw->n[5]);
             }
+            if (page[i].has_z) {
+                mn_sb_bytes(&line, ", z: ", 5);
+                mn_sb_float32(&line, page[i].z);
+            }
             mn_sb_bytes(&line, ")\n", 2);
             mn_say(line.bytes, (size_t)line.len);
             free(line.bytes);
             continue;
         }
-        char line[320];
+        char line[384];
         int len = snprintf(line, sizeof line, "  Draw.%s(", shapes[draw->kind]);
         for (int n = 0; n < numbers[draw->kind]; n++) {
             len += mn_format_number((double)draw->n[n], true, line + len);
@@ -1161,11 +1753,15 @@ static void window_draws(const char *text, int64_t from) {
             len += 9;
             len += mn_format_number((double)draw->n[4], true, line + len);
         }
+        if (page[i].has_z) {
+            memcpy(line + len, ", z: ", 5);
+            len += 5;
+            len += mn_format_number((double)page[i].z, true, line + len);
+        }
         line[len++] = ')';
         line[len] = '\0';
         mn_drive_answer("%s", line);
     }
-    free(gathered);
 }
 
 /* Carries out a command of the window, `text` as written and split into
@@ -1292,17 +1888,32 @@ void mn_window_command(const char *text, char **words, int count) {
  * since the last frame, and begins a new list. */
 static void window_frame(void) {
     const MnWindow *window = mn_window_program->window;
+    const MnView *view = mn_window_program->view;
+    window_finalize_list(&drawing.list);
     win.frame_width = (uint32_t)window->pixel_width;
     win.frame_height = (uint32_t)window->pixel_height;
     win.frame_point_width = window->width;
     win.frame_point_height = window->height;
     win.frame_background = window->background;
+    win.frame_view_mode = win.view_mode;
+    win.frame_view_req_w = win.view_req_w;
+    win.frame_view_req_h = win.view_req_h;
+    win.frame_vp_x = win.vp_x;
+    win.frame_vp_y = win.vp_y;
+    win.frame_vp_w = win.vp_w;
+    win.frame_vp_h = win.vp_h;
+    win.frame_view_w = win.view_w;
+    win.frame_view_h = win.view_h;
+    win.frame_view_scale = win.view_scale;
+    win.frame_letterbox = view->letterbox;
+    win.frame_default_filter = view->filter;
     win.frame_tick = mn_time.tick;
     win.frame_number++;
     DrawList frame = drawing.frame;
     drawing.frame = drawing.list;
     drawing.list = frame;
     list_clear(&drawing.list);
+    drawing.active_view = 0;
     drawing.slot ^= 1u;
 }
 
@@ -1342,11 +1953,14 @@ static MnFrame frame_now(void) {
             mn_realloc(drawing.view, mn_mul(list->span_count, sizeof(MnSpan)));
         drawing.view_capacity = list->span_count;
     }
+    size_t out_spans = 0;
     for (size_t s = 0; s < list->span_count; s++) {
         const DrawSpan *from = &list->spans[s];
-        MnSpan *span = &drawing.view[s];
+        if (from->nan_z) continue;
+        MnSpan *span = &drawing.view[out_spans++];
         memset(span, 0, sizeof *span);
         span->count = from->count;
+        span->view = from->view;
         if (from->state) {
             span->on_device.state = from->state;
             span->on_device.table = from->table;
@@ -1362,8 +1976,20 @@ static MnFrame frame_now(void) {
     frame.point_width = win.frame_point_width;
     frame.point_height = win.frame_point_height;
     frame.background = win.frame_background;
+    frame.view_mode = win.frame_view_mode;
+    frame.vp_x = win.frame_vp_x;
+    frame.vp_y = win.frame_vp_y;
+    frame.vp_w = win.frame_vp_w;
+    frame.vp_h = win.frame_vp_h;
+    frame.view_w = win.frame_view_w;
+    frame.view_h = win.frame_view_h;
+    frame.view_scale = win.frame_view_scale;
+    frame.letterbox = win.frame_letterbox;
+    frame.default_filter = win.frame_default_filter;
+    frame.views = list->views;
+    frame.view_count = list->view_count;
     frame.spans = drawing.view;
-    frame.span_count = list->span_count;
+    frame.span_count = out_spans;
     frame.text = list->text;
     frame.text_length = list->text_len;
     frame.number = win.frame_number;
@@ -1719,9 +2345,12 @@ void mn_window_render(double alpha) {
 #endif
     mn_time.alpha = alpha;
     list_clear(&drawing.list);
+    list_ensure_default_view(&drawing.list);
+    drawing.active_view = 0;
     mn_world.in_tick = true;
     const MnProgram *program = mn_world.program;
     for (uint32_t i = 0; i < program->render_system_count; i++) {
+        drawing.active_view = 0;
         program->render_systems[i]();
     }
     mn_world.in_tick = false;

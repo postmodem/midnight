@@ -422,6 +422,9 @@ fn draw_image_emits_mn_draw_image() {
                 flt(2.0),
                 white,
             ],
+            angle: None,
+            z: None,
+            z_before_angle: false,
             head: S,
         }),
     ]));

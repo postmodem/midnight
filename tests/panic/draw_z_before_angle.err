@@ -1,0 +1,1 @@
+tests/panic/draw_z_before_angle.12am:4: runtime error: division by zero

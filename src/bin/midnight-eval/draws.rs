@@ -30,12 +30,14 @@ pub enum Shape {
         numbers: Vec<u32>,
         color: [u32; 4],
         angle: Option<u32>,
+        z: Option<u32>,
     },
     Image {
         image: String,
         numbers: Vec<u32>,
         color: [u32; 4],
         angle: Option<u32>,
+        z: Option<u32>,
     },
     Other(String),
 }
@@ -55,6 +57,7 @@ impl Shape {
 #[derive(Clone, Debug)]
 pub struct Answer {
     pub frame: (i64, String, Option<[u32; 4]>),
+    pub view_header: Vec<String>,
     pub shapes: Vec<Shape>,
     pub lines: Vec<String>,
     pub header: Vec<String>,
@@ -194,7 +197,15 @@ pub fn shape(line: &str) -> Shape {
     let Some(at) = args.rfind("Color(") else {
         return other();
     };
-    let (color_str, angle) = if let Some((c_part, a_part)) = args[at..].split_once(", angle: ") {
+    let (before_z, z) = if let Some((head, z_part)) = args[at..].split_once(", z: ") {
+        let Some(zv) = bits(z_part) else {
+            return other();
+        };
+        (head, Some(zv))
+    } else {
+        (&args[at..], None)
+    };
+    let (color_str, angle) = if let Some((c_part, a_part)) = before_z.split_once(", angle: ") {
         if !matches!(kind, "rect" | "image") {
             return other();
         }
@@ -203,7 +214,7 @@ pub fn shape(line: &str) -> Shape {
         };
         (c_part, Some(a))
     } else {
-        (&args[at..], None)
+        (before_z, None)
     };
     let Some(c) = color(color_str) else {
         return other();
@@ -233,6 +244,7 @@ pub fn shape(line: &str) -> Shape {
             numbers: vec![x, y, scale],
             color: c,
             angle,
+            z,
         };
     }
     let want = want.expect("checked above");
@@ -243,6 +255,7 @@ pub fn shape(line: &str) -> Shape {
             numbers,
             color: c,
             angle,
+            z,
         },
         _ => other(),
     }
@@ -284,6 +297,7 @@ pub fn parse(text: &str) -> Vec<Answer> {
         if let Some((tick, size)) = header(line) {
             answers.push(Answer {
                 frame: (tick, size, None),
+                view_header: Vec::new(),
                 shapes: Vec::new(),
                 lines: Vec::new(),
                 header: vec![line.to_string()],
@@ -293,7 +307,8 @@ pub fn parse(text: &str) -> Vec<Answer> {
         let Some(last) = answers.last_mut() else {
             continue;
         };
-        let background = text::strip(line)
+        let stripped = text::strip(line);
+        let background = stripped
             .strip_prefix("Window.background = ")
             .and_then(color);
         if last.header.len() == 1
@@ -301,9 +316,19 @@ pub fn parse(text: &str) -> Vec<Answer> {
         {
             last.frame.2 = Some(b);
             last.header.push(line.to_string());
+        } else if last.shapes.is_empty()
+            && last.header.len() >= 2
+            && (stripped.starts_with("View.fit(")
+                || stripped.starts_with("View.integer(")
+                || stripped.starts_with("View.expand(")
+                || stripped.starts_with("View.letterbox = ")
+                || stripped.starts_with("View.filter = "))
+        {
+            last.view_header.push(stripped.to_string());
+            last.header.push(line.to_string());
         } else {
             last.shapes.push(shape(line));
-            last.lines.push(text::strip(line).to_string());
+            last.lines.push(stripped.to_string());
         }
     }
     answers
@@ -356,7 +381,7 @@ pub fn difference(got: &[Answer], want: &[Answer], any: bool) -> Option<Differen
                 });
             }
         };
-        if g.frame != w.frame {
+        if g.frame != w.frame || g.view_header != w.view_header {
             return Some(Difference {
                 answer: Some(i + 1),
                 how: "frame".to_string(),
@@ -432,18 +457,21 @@ fn likeness(a: &Shape, b: &Shape) -> i64 {
                 numbers: an,
                 color: ac,
                 angle: aa,
+                z: az,
                 ..
             },
             Shape::Draw {
                 numbers: bn,
                 color: bc,
                 angle: ba,
+                z: bz,
                 ..
             },
         ) => {
             an.iter().zip(bn).filter(|(x, y)| x == y).count() as i64
                 + i64::from(ac == bc)
                 + i64::from(aa == ba)
+                + i64::from(az == bz)
         }
         (
             Shape::Image {
@@ -451,18 +479,21 @@ fn likeness(a: &Shape, b: &Shape) -> i64 {
                 numbers: an,
                 color: ac,
                 angle: aa,
+                z: az,
             },
             Shape::Image {
                 image: bi,
                 numbers: bn,
                 color: bc,
                 angle: ba,
+                z: bz,
             },
         ) => {
             an.iter().zip(bn).filter(|(x, y)| x == y).count() as i64
                 + i64::from(ai == bi)
                 + i64::from(ac == bc)
                 + i64::from(aa == ba)
+                + i64::from(az == bz)
         }
         _ => 1,
     }
@@ -505,28 +536,32 @@ pub fn swapped(got: Option<&str>, want: Option<&str>) -> bool {
                 numbers: gn,
                 color: gc,
                 angle: ga,
+                z: gz,
             },
             Shape::Draw {
                 kind: wk,
                 numbers: wn,
                 color: wc,
                 angle: wa,
+                z: wz,
             },
-        ) if gk == wk && gc == wc && ga == wa => (gn, wn),
+        ) if gk == wk && gc == wc && ga == wa && gz == wz => (gn, wn),
         (
             Shape::Image {
                 image: gi,
                 numbers: gn,
                 color: gc,
                 angle: ga,
+                z: gz,
             },
             Shape::Image {
                 image: wi,
                 numbers: wn,
                 color: wc,
                 angle: wa,
+                z: wz,
             },
-        ) if gi == wi && gc == wc && ga == wa => (gn, wn),
+        ) if gi == wi && gc == wc && ga == wa && gz == wz => (gn, wn),
         _ => return false,
     };
     let diff: Vec<usize> = (0..gn.len())
@@ -603,6 +638,7 @@ mod tests {
                 numbers: [40.0f32, 52.5, 2.0].iter().map(|x| x.to_bits()).collect(),
                 color: [255, 255, 255, 255],
                 angle: None,
+                z: None,
             }
         );
         assert_eq!(
@@ -616,6 +652,7 @@ mod tests {
                 numbers: [0.0f32, -0.0, 1.0].iter().map(|x| x.to_bits()).collect(),
                 color: [1, 2, 3, 4],
                 angle: None,
+                z: None,
             }
         );
         assert!(matches!(
@@ -673,6 +710,7 @@ mod tests {
                     .collect(),
                 color: [24, 24, 30, 140],
                 angle: Some(0.5f32.to_bits()),
+                z: None,
             }
         );
         let upright_rect = shape("Draw.rect(120.0, 80.0, 8.0, 3.0, Color(24, 24, 30, 140))");
@@ -690,6 +728,31 @@ mod tests {
                 numbers: [40.0f32, 52.5, 2.0].iter().map(|x| x.to_bits()).collect(),
                 color: [255, 255, 255, 255],
                 angle: Some((-0.25f32).to_bits()),
+                z: None,
+            }
+        );
+        let z_img = shape(
+            "Draw.image(40.0, 52.5, CAR, 2.0, Color(255, 255, 255, 255), angle: 0.0, z: 48.0)",
+        );
+        assert_eq!(
+            z_img,
+            Shape::Image {
+                image: "CAR".to_string(),
+                numbers: [40.0f32, 52.5, 2.0].iter().map(|x| x.to_bits()).collect(),
+                color: [255, 255, 255, 255],
+                angle: Some(0.0f32.to_bits()),
+                z: Some(48.0f32.to_bits()),
+            }
+        );
+        let z_circle = shape("Draw.circle(1.0, 2.0, 3.0, Color(0, 0, 0, 255), z: -0.0)");
+        assert_eq!(
+            z_circle,
+            Shape::Draw {
+                kind: "circle".to_string(),
+                numbers: [1.0f32, 2.0, 3.0].iter().map(|x| x.to_bits()).collect(),
+                color: [0, 0, 0, 255],
+                angle: None,
+                z: Some((-0.0f32).to_bits()),
             }
         );
         assert_ne!(

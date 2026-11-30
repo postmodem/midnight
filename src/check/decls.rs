@@ -83,6 +83,10 @@ impl<'a> Checker<'a> {
                         self.systems.push(SystemInfo {
                             decl,
                             guard: None,
+                            layer: None,
+                            camera: None,
+                            filter: None,
+                            clause_order: Vec::new(),
                             body: None,
                         });
                     }
@@ -874,18 +878,59 @@ impl<'a> Checker<'a> {
 
         for i in 0..self.systems.len() {
             let decl = self.systems[i].decl;
-            if let Some(guard_expr) = &decl.guard {
-                self.cx = FnCtx::new(BodyKind::Guard);
-                let checked = self.condition(guard_expr, false);
+            let mut clause_order = Vec::new();
+            for clause in &decl.clauses {
+                let kind = match clause.kind {
+                    ast::SystemClauseKind::When => tir::SystemClauseKind::When,
+                    ast::SystemClauseKind::Layer => tir::SystemClauseKind::Layer,
+                    ast::SystemClauseKind::Camera => tir::SystemClauseKind::Camera,
+                    ast::SystemClauseKind::Filter => tir::SystemClauseKind::Filter,
+                };
+                if !decl.render && kind != tir::SystemClauseKind::When {
+                    self.err_label(
+                        format!("`{}:` can only appear on a `render system`", kind.name()),
+                        clause.label_span,
+                        "simulation systems accept only `when:`",
+                    );
+                    continue;
+                }
+                clause_order.push(kind);
+                self.cx = FnCtx::new(BodyKind::HeaderClause(kind));
+                let checked = match kind {
+                    tir::SystemClauseKind::When => self.condition(&clause.expr, false),
+                    tir::SystemClauseKind::Layer => self.store(&clause.expr, &Type::Int),
+                    tir::SystemClauseKind::Camera => {
+                        let cam_ty = Type::Record(
+                            self.camera2d_id()
+                                .expect("a `camera:` clause injects built-in `Camera2D`"),
+                        );
+                        self.store(&clause.expr, &cam_ty)
+                    }
+                    tir::SystemClauseKind::Filter => {
+                        let filter_ty = Type::Enum(
+                            self.window()
+                                .expect("a `render system` injects built-in `Filter`")
+                                .filter,
+                        );
+                        self.store(&clause.expr, &filter_ty)
+                    }
+                };
                 let cx = std::mem::replace(&mut self.cx, FnCtx::new(BodyKind::Top));
-                self.systems[i].guard = checked.map(|expr| tir::Body {
+                let body = checked.map(|expr| tir::Body {
                     locals: cx.locals,
                     block: tir::Block {
                         stmts: Vec::new(),
                         value: Some(Box::new(expr)),
                     },
                 });
+                match kind {
+                    tir::SystemClauseKind::When => self.systems[i].guard = body,
+                    tir::SystemClauseKind::Layer => self.systems[i].layer = body,
+                    tir::SystemClauseKind::Camera => self.systems[i].camera = body,
+                    tir::SystemClauseKind::Filter => self.systems[i].filter = body,
+                }
             }
+            self.systems[i].clause_order = clause_order;
             self.cx = FnCtx::new(BodyKind::System);
             self.cx.gpu = decl.gpu;
             let (block, _) = self.block(&decl.body, Mode::Stmt, None);

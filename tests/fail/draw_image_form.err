@@ -2,13 +2,13 @@ error: named options come after the positional arguments
   --> tests/fail/draw_image_form.12am:10:14
    |
 10 |   Draw.image(x: 8, 8, HERO, 2, WHITE)
-   |              ^ write `Draw.image(x, y, image, scale, color, angle: a)`
+   |              ^ write `Draw.image(x, y, image, scale, color, angle: a, z: key)`
 
 error: named options come after the positional arguments
   --> tests/fail/draw_image_form.12am:11:14
    |
 11 |   Draw.image(image: HERO, 8, 8, 2, WHITE)
-   |              ^^^^^ write `Draw.image(x, y, image, scale, color, angle: a)`
+   |              ^^^^^ write `Draw.image(x, y, image, scale, color, angle: a, z: key)`
 
 error: `Draw.image` takes its color last
   --> tests/fail/draw_image_form.12am:12:14

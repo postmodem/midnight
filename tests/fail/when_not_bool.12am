@@ -6,11 +6,11 @@ enum Mode
   Playing
 end
 
-system a when: 1
+system a, when: 1
 end
 
-system b when: "hi"
+system b, when: "hi"
 end
 
-system c when: Mode::Title
+system c, when: Mode::Title
 end

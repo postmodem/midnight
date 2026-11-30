@@ -1,0 +1,33 @@
+error: a `layer:` clause cannot modify resource `State`
+ --> tests/fail/system_clauses_purity.12am:9:3
+  |
+9 |   State.n += 1
+  |   ^^^^^^^^^^^^ system header clauses are read-only; move state changes into a system body
+note: `layer:` clause of `impure_helper` calls `mutate_n` here
+  --> tests/fail/system_clauses_purity.12am:31:37
+   |
+31 | render system impure_helper, layer: mutate_n
+   |                                     --------
+
+error: a `layer:` clause cannot modify resource `State`
+  --> tests/fail/system_clauses_purity.12am:21:3
+   |
+21 |   State.n = 1
+   |   ^^^^^^^^^^^ system header clauses are read-only; move state changes into a system body
+
+error: `sneak_draw` draws and cannot be called from a `camera:` clause
+  --> tests/fail/system_clauses_purity.12am:28:35
+   |
+28 | render system impure_cam, camera: sneak_draw
+   |                                   ^^^^^^^^^^ called from a `camera:` clause here
+note: `sneak_draw` draws here
+  --> tests/fail/system_clauses_purity.12am:14:3
+   |
+14 |   Draw.rect(0, 0, 1, 1, Color(255, 255, 255))
+   |   ---------
+
+error: `puts` cannot be used in a `filter:` clause
+  --> tests/fail/system_clauses_purity.12am:35:3
+   |
+35 |   puts "hi"
+   |   ^^^^^^^^^ system header clauses must be read-only

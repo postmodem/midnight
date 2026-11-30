@@ -2,13 +2,13 @@ error: named options come after the positional arguments
  --> tests/fail/draw_angle_form.12am:9:29
   |
 9 |   Draw.image(0, 0, HERO, 2, angle: 0.5, WHITE)
-  |                             ^^^^^ write `Draw.image(x, y, image, scale, color, angle: a)`
+  |                             ^^^^^ write `Draw.image(x, y, image, scale, color, angle: a, z: key)`
 
 error: named options come after the positional arguments
   --> tests/fail/draw_angle_form.12am:10:13
    |
 10 |   Draw.rect(x: 0, 0, 8, 4, WHITE)
-   |             ^ write `Draw.rect(x, y, width, height, color, angle: a)`
+   |             ^ write `Draw.rect(x, y, width, height, color, angle: a, z: key)`
 
 error: `angle` was already given
   --> tests/fail/draw_angle_form.12am:11:48
@@ -78,13 +78,13 @@ error: `Draw.rect` has no option `flip_x`
   --> tests/fail/draw_angle_form.12am:20:32
    |
 20 |   Draw.rect(0, 0, 8, 4, WHITE, flip_x: true)
-   |                                ^^^^^^ only `angle:` is given by name: `Draw.rect(x, y, width, height, color, angle: a)`
+   |                                ^^^^^^ only `angle:` and `z:` are given by name: `Draw.rect(x, y, width, height, color, angle: a, z: key)`
 
 error: `Draw.image` has no option `foo`
   --> tests/fail/draw_angle_form.12am:21:36
    |
 21 |   Draw.image(0, 0, HERO, 2, WHITE, foo: 1)
-   |                                    ^^^ only `angle:` is given by name: `Draw.image(x, y, image, scale, color, angle: a)`
+   |                                    ^^^ only `angle:` and `z:` are given by name: `Draw.image(x, y, image, scale, color, angle: a, z: key)`
 
 error: `Draw.image` takes 5 arguments before `angle:`, but 4 were given
   --> tests/fail/draw_angle_form.12am:22:3

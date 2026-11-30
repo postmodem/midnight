@@ -302,8 +302,8 @@ impl Capabilities {
             if !system.render {
                 continue;
             }
-            if let Some(guard) = &system.guard {
-                visit::block(&guard.block, &mut check_alpha);
+            for (_, body) in system.header_bodies() {
+                visit::block(&body.block, &mut check_alpha);
             }
             visit::block(&system.body.block, &mut check_alpha);
         }
@@ -369,8 +369,8 @@ impl Capabilities {
             visit::block(&func.body.block, &mut check_trig);
         }
         for system in &program.systems {
-            if let Some(guard) = &system.guard {
-                visit::block(&guard.block, &mut check_trig);
+            for (_, body) in system.header_bodies() {
+                visit::block(&body.block, &mut check_trig);
             }
             if !system.gpu {
                 visit::block(&system.body.block, &mut check_trig);
@@ -593,6 +593,25 @@ pub struct Func {
     pub span: Span,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SystemClauseKind {
+    When,
+    Layer,
+    Camera,
+    Filter,
+}
+
+impl SystemClauseKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            SystemClauseKind::When => "when",
+            SystemClauseKind::Layer => "layer",
+            SystemClauseKind::Camera => "camera",
+            SystemClauseKind::Filter => "filter",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct System {
     pub name: String,
@@ -610,8 +629,71 @@ pub struct System {
     /// Optional `when:` guard, evaluated on the CPU in 64-bit ordinary Midnight
     /// before the system runs. Its block always has a `Bool` tail value.
     pub guard: Option<Body>,
+    /// Optional `layer:` expression (`Int`, render systems only).
+    pub layer: Option<Body>,
+    /// Optional `camera:` expression (`Camera2D`, render systems only).
+    pub camera: Option<Body>,
+    /// Optional `filter:` expression (`Filter`, render systems only).
+    pub filter: Option<Body>,
+    /// Present header clauses in written left-to-right source order.
+    pub clause_order: Vec<SystemClauseKind>,
     pub body: Body,
     pub span: Span,
+}
+
+impl System {
+    /// Every present header clause body, in written order (falling back to
+    /// canonical order if `clause_order` was left empty by a synthetic tree).
+    pub fn header_bodies(&self) -> Vec<(SystemClauseKind, &Body)> {
+        let mut out = Vec::new();
+        let order: &[SystemClauseKind] = if self.clause_order.is_empty() {
+            &[
+                SystemClauseKind::When,
+                SystemClauseKind::Layer,
+                SystemClauseKind::Camera,
+                SystemClauseKind::Filter,
+            ]
+        } else {
+            &self.clause_order
+        };
+        for &kind in order {
+            let body = match kind {
+                SystemClauseKind::When => self.guard.as_ref(),
+                SystemClauseKind::Layer => self.layer.as_ref(),
+                SystemClauseKind::Camera => self.camera.as_ref(),
+                SystemClauseKind::Filter => self.filter.as_ref(),
+            };
+            if let Some(body) = body {
+                out.push((kind, body));
+            }
+        }
+        out
+    }
+
+    /// Calls `f` on every present header clause body in written order.
+    pub fn visit_header_bodies_mut(&mut self, mut f: impl FnMut(SystemClauseKind, &mut Body)) {
+        let order: Vec<SystemClauseKind> = if self.clause_order.is_empty() {
+            vec![
+                SystemClauseKind::When,
+                SystemClauseKind::Layer,
+                SystemClauseKind::Camera,
+                SystemClauseKind::Filter,
+            ]
+        } else {
+            self.clause_order.clone()
+        };
+        for kind in order {
+            let body = match kind {
+                SystemClauseKind::When => self.guard.as_mut(),
+                SystemClauseKind::Layer => self.layer.as_mut(),
+                SystemClauseKind::Camera => self.camera.as_mut(),
+                SystemClauseKind::Filter => self.filter.as_mut(),
+            };
+            if let Some(body) = body {
+                f(kind, body);
+            }
+        }
+    }
 }
 
 /// Statements, then optionally a value.
@@ -734,15 +816,20 @@ pub enum StmtKind {
     },
     /// `View.reset`: restores the default window-native view mode.
     ViewReset,
-    /// `Draw.rect(…)`, the other shapes and `Draw.text(…)`: `args` holds
-    /// every argument in source order, of the types of
-    /// [`Shape::param_types`] and then a `Color`; they are evaluated in that
-    /// order, and then the draw is added to the frame's list. In a GPU
-    /// block it is a shape, never text, and stands directly in the block or
-    /// in a branch of it, never in a loop, the nested `each` or a function.
+    /// `Draw.rect(…)`, the other shapes and `Draw.text(…)`: `args` holds the
+    /// positional arguments in source order, of the types of
+    /// [`Shape::param_types`] and then a `Color`; `angle` (`Rect`/`Image` only)
+    /// and `z` (any shape, CPU render systems only) follow in written order
+    /// (`z_before_angle` distinguishes `z:, angle:` from `angle:, z:`). In a
+    /// GPU block it is a shape without `z:`, never text, and stands directly in
+    /// the block or in a branch of it, never in a loop, the nested `each` or a
+    /// function.
     Draw {
         shape: Shape,
         args: Vec<Expr>,
+        angle: Option<Box<Expr>>,
+        z: Option<Box<Expr>>,
+        z_before_angle: bool,
         /// `Draw.rect` as written, for messages.
         head: Span,
     },
@@ -1587,8 +1674,8 @@ pub mod visit {
             block(&func.body.block, f);
         }
         for system in &program.systems {
-            if let Some(guard) = &system.guard {
-                block(&guard.block, f);
+            for (_, body) in system.header_bodies() {
+                block(&body.block, f);
             }
             block(&system.body.block, f);
         }
@@ -1679,9 +1766,30 @@ pub mod visit {
                 expr_with_depth(height, depth, f);
             }
             StmtKind::ViewReset => {}
-            StmtKind::Draw { args, .. } => {
+            StmtKind::Draw {
+                args,
+                angle,
+                z,
+                z_before_angle,
+                ..
+            } => {
                 for arg in args {
                     expr_with_depth(arg, depth, f);
+                }
+                if *z_before_angle {
+                    if let Some(z) = z {
+                        expr_with_depth(z, depth, f);
+                    }
+                    if let Some(angle) = angle {
+                        expr_with_depth(angle, depth, f);
+                    }
+                } else {
+                    if let Some(angle) = angle {
+                        expr_with_depth(angle, depth, f);
+                    }
+                    if let Some(z) = z {
+                        expr_with_depth(z, depth, f);
+                    }
                 }
             }
         }

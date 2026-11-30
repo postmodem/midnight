@@ -32,15 +32,15 @@ def guard_only_helper(label: String) -> Bool
   joined == expected
 end
 
-system empty_never when: false
+system empty_never, when: false
 end
 
-system always_on when: true
+system always_on, when: true
   Game.count += 1
 end
 
 # Appears BEFORE `transition`, so it sees the old mode on the transition tick.
-system before_switch when: Game.mode == Mode::Playing
+system before_switch, when: Game.mode == Mode::Playing
   puts "before tick=#{Time.tick}"
 end
 
@@ -60,7 +60,7 @@ system transition
 end
 
 # Appears AFTER `transition`, so it sees Mode::Playing on tick 1 immediately.
-system after_switch when: guard_only_helper(Game.tag_name)
+system after_switch, when: guard_only_helper(Game.tag_name)
   puts "after tick=#{Time.tick}"
   on Ping do |p|
     puts "ping=#{p.n} at tick=#{Time.tick}"

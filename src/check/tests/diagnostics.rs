@@ -2545,13 +2545,13 @@ fn color_hex_diagnostics() {
 fn system_when_guard_rules_and_capabilities() {
     // Non-Bool guards report standard condition diagnostics.
     assert_error(
-        "system a when: 1\nend\n",
+        "system a, when: 1\nend\n",
         "condition must be `Bool`, found `Int`",
         "1",
         "there is no truthiness: compare it, like `x != 0`",
     );
     assert_error(
-        "system a when: \"hi\"\nend\n",
+        "system a, when: \"hi\"\nend\n",
         "condition must be `Bool`, found `String`",
         "\"hi\"",
         "there is no truthiness: test it, like `!x.empty?`",
@@ -2559,7 +2559,7 @@ fn system_when_guard_rules_and_capabilities() {
 
     // `return` directly in `when:` is rejected; inside a helper `def` is allowed.
     assert_error(
-        "system a when: if true\n  return\nelse\n  false\nend\nend\n",
+        "system a, when: if true\n  return\nelse\n  false\nend\nend\n",
         "`return` cannot be used in a `when:` guard",
         "return",
         "evaluate to a `Bool` expression, or move the logic into a `def`",
@@ -2569,7 +2569,7 @@ def active?
   return true if Time.tick > 0
   false
 end
-system a when: active?
+system a, when: active?
 end
 ");
 
@@ -2583,9 +2583,9 @@ def check_local -> Bool
   xs.clear
   xs.length == 0
 end
-system a when: check_local
+system a, when: check_local
 end
-system b when: if true
+system b, when: if true
   ys: [Int] = [1]
   ys.push(2)
   ys.length == 2
@@ -2612,7 +2612,7 @@ def helper -> Bool
   s += S(2)
   s.x > 0
 end
-system a when: helper
+system a, when: helper
 end
 ";
     assert_error(
@@ -2624,7 +2624,7 @@ end
 
     // Draw.* in `when:` without Window.open reports the guard diagnostic directly.
     assert_error(
-        "system a when: if true\n  Draw.rect(0, 0, 4, 4, Color(255, 255, 255))\n  true\nelse\n  false\nend\nend\n",
+        "system a, when: if true\n  Draw.rect(0, 0, 4, 4, Color(255, 255, 255))\n  true\nelse\n  false\nend\nend\n",
         "`Draw.rect` cannot be used in a `when:` guard",
         "Draw.rect",
         "move drawing into the body of a `render system`",
@@ -2637,7 +2637,7 @@ def sneak -> Bool
   Draw.rect(a, 0, 4, 4, Color(255, 255, 255))
   true
 end
-render system show when: sneak
+render system show, when: sneak
 end
 Window.open(\"T\", 64, 64)
 ";
@@ -2648,9 +2648,9 @@ Window.open(\"T\", 64, 64)
         "called from a `when:` guard here",
     );
 
-    // `render system show when: false` without Window.open still requires Window.open.
+    // `render system show, when: false` without Window.open still requires Window.open.
     assert_error(
-        "render system show when: false\nend\n",
+        "render system show, when: false\nend\n",
         "nothing opens a window for `render system show` to draw in",
         "show",
         "open one with `Window.open(title, width, height)`",
@@ -2661,7 +2661,7 @@ Window.open(\"T\", 64, 64)
 component P
   x: Float32 = 0.0
 end
-gpu system step when: Math.sin(Time.elapsed) > 0.0
+gpu system step, when: Math.sin(Time.elapsed) > 0.0
   every P do |p|
     p.x += 1.0
   end
@@ -2671,7 +2671,7 @@ end
 
     // Capabilities.render_uses_alpha set by render system `when:` directly and via helper `def`.
     let alpha_direct = ok("\
-render system show when: Time.alpha >= 0.5
+render system show, when: Time.alpha >= 0.5
   Draw.rect(0, 0, 4, 4, Color(255, 255, 255))
 end
 Window.open(\"T\", 64, 64)
@@ -2682,7 +2682,7 @@ Window.open(\"T\", 64, 64)
 def show_now
   Time.alpha >= 0.5
 end
-render system show when: show_now
+render system show, when: show_now
   Draw.rect(0, 0, 4, 4, Color(255, 255, 255))
 end
 Window.open(\"T\", 64, 64)
@@ -2690,7 +2690,7 @@ Window.open(\"T\", 64, 64)
     assert!(alpha_via_def.capabilities.render_uses_alpha);
 
     let no_alpha = ok("\
-render system show when: Time.tick > 0
+render system show, when: Time.tick > 0
   Draw.rect(0, 0, 4, 4, Color(255, 255, 255))
 end
 Window.open(\"T\", 64, 64)
@@ -2702,7 +2702,7 @@ Window.open(\"T\", 64, 64)
 def ready
   Time.tick >= 1
 end
-system step when: ready
+system step, when: ready
   puts Time.tick
 end
 ");

@@ -680,9 +680,12 @@ fn steps(program: &Program) -> (Vec<Step>, Shapes) {
                 continue;
             }
             if system.gpu {
-                if let Some(guard) = &system.guard {
+                let headers = system.header_bodies();
+                if !headers.is_empty() {
                     let mut walker = Walker::new(program, &on_gpu, true);
-                    walker.block(&guard.block);
+                    for (_, body) in headers {
+                        walker.block(&body.block);
+                    }
                     walker.shapes_into(&mut shapes);
                     if !walker.uses.is_empty() {
                         steps.push(Step {
@@ -708,8 +711,8 @@ fn steps(program: &Program) -> (Vec<Step>, Shapes) {
                 }
             } else {
                 let mut walker = Walker::new(program, &on_gpu, true);
-                if let Some(guard) = &system.guard {
-                    walker.block(&guard.block);
+                for (_, body) in system.header_bodies() {
+                    walker.block(&body.block);
                 }
                 walker.block(&system.body.block);
                 walker.shapes_into(&mut shapes);
@@ -982,9 +985,15 @@ impl<'p> Walker<'p> {
                 self.expr(height);
             }
             StmtKind::ViewReset => {}
-            StmtKind::Draw { args, .. } => {
+            StmtKind::Draw { args, angle, z, .. } => {
                 for arg in args {
                     self.expr(arg);
+                }
+                if let Some(angle) = angle {
+                    self.expr(angle);
+                }
+                if let Some(z) = z {
+                    self.expr(z);
                 }
             }
         }

@@ -16,7 +16,7 @@ use crate::diag::Diagnostic;
 use crate::source::Span;
 use crate::tir::{
     Block, Builtin, ComponentId, CompoundOp, Expr, ExprKind, FuncId, Local, LocalKind, Place,
-    PlaceKind, Program, ResourceId, Shape, Stmt, StmtKind, TimeField, Type,
+    PlaceKind, Program, ResourceId, Shape, Stmt, StmtKind, SystemClauseKind, TimeField, Type,
 };
 
 use super::util;
@@ -172,109 +172,116 @@ impl ForbiddenKind {
         }
     }
 
-    fn guard_diagnostic(self, program: &Program) -> (String, String) {
+    fn clause_diagnostic(self, clause: SystemClauseKind, program: &Program) -> (String, String) {
+        let (in_clause, role) = match clause {
+            SystemClauseKind::When => ("a `when:` guard".to_string(), "system guards"),
+            _ => (
+                format!("a `{}:` clause", clause.name()),
+                "system header clauses",
+            ),
+        };
         match self {
             ForbiddenKind::ComponentWrite(id) => (
                 format!(
-                    "a `when:` guard cannot modify component `{}`",
+                    "{in_clause} cannot modify component `{}`",
                     program.components[id.0].name
                 ),
-                "system guards are read-only; move state changes into a system body".to_string(),
+                format!("{role} are read-only; move state changes into a system body"),
             ),
             ForbiddenKind::ResourceWrite(id) => (
                 format!(
-                    "a `when:` guard cannot modify resource `{}`",
+                    "{in_clause} cannot modify resource `{}`",
                     program.resources[id.0].name
                 ),
-                "system guards are read-only; move state changes into a system body".to_string(),
+                format!("{role} are read-only; move state changes into a system body"),
             ),
             ForbiddenKind::TimeDtWrite => (
-                "a `when:` guard cannot modify `Time.dt`".to_string(),
-                "system guards are read-only; move state changes into a system body".to_string(),
+                format!("{in_clause} cannot modify `Time.dt`"),
+                format!("{role} are read-only; move state changes into a system body"),
             ),
             ForbiddenKind::Spawn => (
-                "`spawn` cannot be used in a `when:` guard".to_string(),
-                "system guards are read-only; make structural changes in a system body".to_string(),
+                format!("`spawn` cannot be used in {in_clause}"),
+                format!("{role} are read-only; make structural changes in a system body"),
             ),
             ForbiddenKind::Add => (
-                "`add` cannot be used in a `when:` guard".to_string(),
-                "system guards are read-only; make structural changes in a system body".to_string(),
+                format!("`add` cannot be used in {in_clause}"),
+                format!("{role} are read-only; make structural changes in a system body"),
             ),
             ForbiddenKind::Remove => (
-                "`remove` cannot be used in a `when:` guard".to_string(),
-                "system guards are read-only; make structural changes in a system body".to_string(),
+                format!("`remove` cannot be used in {in_clause}"),
+                format!("{role} are read-only; make structural changes in a system body"),
             ),
             ForbiddenKind::Despawn => (
-                "`despawn` cannot be used in a `when:` guard".to_string(),
-                "system guards are read-only; make structural changes in a system body".to_string(),
+                format!("`despawn` cannot be used in {in_clause}"),
+                format!("{role} are read-only; make structural changes in a system body"),
             ),
             ForbiddenKind::Emit => (
-                "`emit` cannot be used in a `when:` guard".to_string(),
-                "system guards are read-only; handle events in a system body".to_string(),
+                format!("`emit` cannot be used in {in_clause}"),
+                format!("{role} are read-only; handle events in a system body"),
             ),
             ForbiddenKind::On => (
-                "`on` cannot be used in a `when:` guard".to_string(),
-                "system guards are read-only; handle events in a system body".to_string(),
+                format!("`on` cannot be used in {in_clause}"),
+                format!("{role} are read-only; handle events in a system body"),
             ),
             ForbiddenKind::Rand => (
-                "`rand` cannot be used in a `when:` guard".to_string(),
-                "system guards must not advance random state".to_string(),
+                format!("`rand` cannot be used in {in_clause}"),
+                format!("{role} must not advance random state"),
             ),
             ForbiddenKind::Srand => (
-                "`srand` cannot be used in a `when:` guard".to_string(),
-                "system guards must not advance random state".to_string(),
+                format!("`srand` cannot be used in {in_clause}"),
+                format!("{role} must not advance random state"),
             ),
             ForbiddenKind::Puts => (
-                "`puts` cannot be used in a `when:` guard".to_string(),
-                "system guards must be read-only".to_string(),
+                format!("`puts` cannot be used in {in_clause}"),
+                format!("{role} must be read-only"),
             ),
             ForbiddenKind::Print => (
-                "`print` cannot be used in a `when:` guard".to_string(),
-                "system guards must be read-only".to_string(),
+                format!("`print` cannot be used in {in_clause}"),
+                format!("{role} must be read-only"),
             ),
             ForbiddenKind::Clock => (
-                "`clock` cannot be used in a `when:` guard".to_string(),
-                "system guards must be read-only".to_string(),
+                format!("`clock` cannot be used in {in_clause}"),
+                format!("{role} must be read-only"),
             ),
             ForbiddenKind::Sleep => (
-                "`sleep` cannot be used in a `when:` guard".to_string(),
-                "system guards must be read-only".to_string(),
+                format!("`sleep` cannot be used in {in_clause}"),
+                format!("{role} must be read-only"),
             ),
             ForbiddenKind::Exit => (
-                "`exit` cannot be used in a `when:` guard".to_string(),
-                "system guards must be read-only".to_string(),
+                format!("`exit` cannot be used in {in_clause}"),
+                format!("{role} must be read-only"),
             ),
             ForbiddenKind::WorldStop => (
-                "`World.stop` cannot be used in a `when:` guard".to_string(),
-                "system guards must be read-only".to_string(),
+                format!("`World.stop` cannot be used in {in_clause}"),
+                format!("{role} must be read-only"),
             ),
             ForbiddenKind::WorldTick => (
-                "`World.tick` cannot be used in a `when:` guard".to_string(),
-                "system guards must be read-only".to_string(),
+                format!("`World.tick` cannot be used in {in_clause}"),
+                format!("{role} must be read-only"),
             ),
             ForbiddenKind::WorldRun => (
-                "`World.run` cannot be used in a `when:` guard".to_string(),
-                "system guards must be read-only".to_string(),
+                format!("`World.run` cannot be used in {in_clause}"),
+                format!("{role} must be read-only"),
             ),
             ForbiddenKind::WindowOpen => (
-                "`Window.open` cannot be used in a `when:` guard".to_string(),
-                "system guards must be read-only".to_string(),
+                format!("`Window.open` cannot be used in {in_clause}"),
+                format!("{role} must be read-only"),
             ),
             ForbiddenKind::ViewFit => (
-                "`View.fit` cannot be used in a `when:` guard".to_string(),
-                "system guards must be read-only".to_string(),
+                format!("`View.fit` cannot be used in {in_clause}"),
+                format!("{role} must be read-only"),
             ),
             ForbiddenKind::ViewInteger => (
-                "`View.integer` cannot be used in a `when:` guard".to_string(),
-                "system guards must be read-only".to_string(),
+                format!("`View.integer` cannot be used in {in_clause}"),
+                format!("{role} must be read-only"),
             ),
             ForbiddenKind::ViewExpand => (
-                "`View.expand` cannot be used in a `when:` guard".to_string(),
-                "system guards must be read-only".to_string(),
+                format!("`View.expand` cannot be used in {in_clause}"),
+                format!("{role} must be read-only"),
             ),
             ForbiddenKind::ViewReset => (
-                "`View.reset` cannot be used in a `when:` guard".to_string(),
-                "system guards must be read-only".to_string(),
+                format!("`View.reset` cannot be used in {in_clause}"),
+                format!("{role} must be read-only"),
             ),
         }
     }
@@ -340,7 +347,7 @@ struct ForbiddenHit {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ReachKind {
     RenderSystem,
-    Guard,
+    Clause(SystemClauseKind),
 }
 
 #[derive(Clone)]
@@ -406,26 +413,28 @@ pub(super) fn check(program: &Program) -> Vec<Diagnostic> {
     let main_events = scan_block(program, &program.main.locals, &program.main.block);
     check_sim_events(program, &main_events, &func_render_only, &mut errors);
 
-    // 2. System `when:` guards and render systems (plus every function they
-    //    reach): forbid simulation mutations and effects; in `when:` guards,
-    //    also forbid `Draw.*` everywhere and `Time.alpha` on simulation systems.
+    // 2. System header clauses (`when:`, `layer:`, `camera:`, `filter:`) and
+    //    render systems (plus every function they reach): forbid simulation
+    //    mutations and effects; in header clauses, also forbid `Draw.*`
+    //    everywhere and `Time.alpha` on simulation systems.
     let mut queue: VecDeque<(FuncId, ReadOnlyReach<'_>)> = VecDeque::new();
     for system in &program.systems {
-        if let Some(guard) = &system.guard {
-            let events = scan_block(program, &guard.locals, &guard.block);
+        for (clause_kind, clause_body) in system.header_bodies() {
+            let in_clause = match clause_kind {
+                SystemClauseKind::When => "a `when:` guard".to_string(),
+                _ => format!("a `{}:` clause", clause_kind.name()),
+            };
+            let events = scan_block(program, &clause_body.locals, &clause_body.block);
             for event in events {
                 match event {
                     Event::Forbidden(kind, span) => {
-                        let (msg, label) = kind.guard_diagnostic(program);
+                        let (msg, label) = kind.clause_diagnostic(clause_kind, program);
                         errors.push(Diagnostic::new(msg, span).label(label));
                     }
                     Event::RenderOnly(RenderOnlyKind::Draw(shape), span) => {
                         errors.push(
                             Diagnostic::new(
-                                format!(
-                                    "`Draw.{}` cannot be used in a `when:` guard",
-                                    shape.name()
-                                ),
+                                format!("`Draw.{}` cannot be used in {in_clause}", shape.name()),
                                 span,
                             )
                             .label("move drawing into the body of a `render system`"),
@@ -448,11 +457,11 @@ pub(super) fn check(program: &Program) -> Vec<Diagnostic> {
                             errors.push(
                                 Diagnostic::new(
                                     format!(
-                                        "`{callee_name}` draws and cannot be called from a `when:` guard"
+                                        "`{callee_name}` draws and cannot be called from {in_clause}"
                                     ),
                                     call_span,
                                 )
-                                .label("called from a `when:` guard here")
+                                .label(format!("called from {in_clause} here"))
                                 .note(note, hit.span),
                             );
                         }
@@ -477,7 +486,7 @@ pub(super) fn check(program: &Program) -> Vec<Diagnostic> {
                             queue.push_back((
                                 callee,
                                 ReadOnlyReach {
-                                    kind: ReachKind::Guard,
+                                    kind: ReachKind::Clause(clause_kind),
                                     system: &system.name,
                                     call: call_span,
                                     path: vec![callee],
@@ -522,14 +531,19 @@ pub(super) fn check(program: &Program) -> Vec<Diagnostic> {
                 Event::Forbidden(kind, span) => {
                     let (msg, label) = match reach.kind {
                         ReachKind::RenderSystem => kind.diagnostic(program),
-                        ReachKind::Guard => kind.guard_diagnostic(program),
+                        ReachKind::Clause(clause) => kind.clause_diagnostic(clause, program),
                     };
                     let mut diag = Diagnostic::new(msg, span).label(label);
                     let (last, through) = reach.path.split_last().expect("a path has a function");
                     let name = func_name(program, *last);
                     let origin = match reach.kind {
                         ReachKind::RenderSystem => format!("render system `{}`", reach.system),
-                        ReachKind::Guard => format!("`when:` guard of `{}`", reach.system),
+                        ReachKind::Clause(SystemClauseKind::When) => {
+                            format!("`when:` guard of `{}`", reach.system)
+                        }
+                        ReachKind::Clause(clause) => {
+                            format!("`{}:` clause of `{}`", clause.name(), reach.system)
+                        }
                     };
                     let note = if through.is_empty() {
                         format!("{origin} calls `{name}` here")
@@ -925,11 +939,24 @@ impl Scanner<'_> {
                 self.events
                     .push(Event::Forbidden(ForbiddenKind::ViewReset, span));
             }
-            StmtKind::Draw { shape, args, head } => {
+            StmtKind::Draw {
+                shape,
+                args,
+                angle,
+                z,
+                head,
+                ..
+            } => {
                 self.events
                     .push(Event::RenderOnly(RenderOnlyKind::Draw(*shape), *head));
                 for arg in args {
                     self.expr(arg);
+                }
+                if let Some(angle) = angle {
+                    self.expr(angle);
+                }
+                if let Some(z) = z {
+                    self.expr(z);
                 }
             }
         }

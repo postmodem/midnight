@@ -1,0 +1,11 @@
+error: `z:` can't be used in a `gpu render system`
+  --> tests/fail/draw_z_gpu.12am:13:39
+   |
+13 |     Draw.rect(p.x, 0, 4, 4, WHITE, z: 1.0)
+   |                                       ^^^ order GPU draws with `layer:` on the system header, or sort in a CPU `render system`
+
+error: `z:` can't be used in a `gpu render system`
+  --> tests/fail/draw_z_gpu.12am:19:38
+   |
+19 |     Draw.circle(p.x, 0, 2, WHITE, z: 2.0)
+   |                                      ^^^ order GPU draws with `layer:` on the system header, or sort in a CPU `render system`

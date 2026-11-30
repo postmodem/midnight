@@ -78,6 +78,7 @@ fn the_same_draws_written_otherwise() {
                 .collect(),
             color: [40, 40, 60, 255],
             angle: None,
+            z: None,
         }
     );
     let Shape::Draw { numbers, .. } = &a.shapes[2] else {

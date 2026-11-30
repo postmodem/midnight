@@ -114,6 +114,12 @@ int mn_drive_words(char *text, char **words, int most);
 /* ---- Window state (midnight_window_state.c, under MN_WINDOW) ------------- */
 
 #ifdef MN_WINDOW
+/* Per-draw z metadata paired 1:1 with piece draws in split loops. */
+typedef struct MnPieceKey {
+    float z;
+    uint8_t has_z;
+} MnPieceKey;
+
 void mn_window_start(void);
 void mn_window_input_clear(void);
 void mn_window_tick_begin(bool poll_and_pace);
@@ -131,6 +137,8 @@ bool mn_window_is_open(void);
 bool mn_window_is_headless(void);
 uint32_t mn_window_draw_slot(void);
 MnDraw *mn_window_draws_extend(size_t count);
+void mn_window_draws_extend_keys(const MnDraw *records, const MnPieceKey *keys,
+                                 size_t count);
 void mn_window_command(const char *text, char **words, int count);
 #ifdef MN_GPU
 void mn_window_gpu_spans(const MnGpuBlock *block, void *state, uint32_t slot);
@@ -180,6 +188,11 @@ _Noreturn void mn_piece_fail(struct MnLoopThread *thread, char *text);
  * events), counts one record more, and returns where the bytes start. */
 unsigned char *mn_piece_bytes(struct MnLoopThread *thread, uint32_t kind,
                               size_t need);
+#ifdef MN_WINDOW
+/* Appends one draw to the thread's piece, recording paired `z` metadata
+ * lazily when any draw in the piece uses `z:`. */
+MnDraw *mn_piece_draw(struct MnLoopThread *thread, bool has_z, float z);
+#endif
 #endif
 
 /* ---- GPU host orchestration (midnight_gpu_host.c) ------------------------ */

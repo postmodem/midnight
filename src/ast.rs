@@ -118,6 +118,35 @@ pub struct Param {
     pub ty: TypeExpr,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SystemClauseKind {
+    When,
+    Layer,
+    Camera,
+    Filter,
+}
+
+impl SystemClauseKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            SystemClauseKind::When => "when",
+            SystemClauseKind::Layer => "layer",
+            SystemClauseKind::Camera => "camera",
+            SystemClauseKind::Filter => "filter",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SystemClause {
+    pub kind: SystemClauseKind,
+    /// Span of the clause label (`when:`, `layer:`, `camera:`, or `filter:`).
+    pub label_span: Span,
+    /// Full span from the clause name through the end of its expression.
+    pub span: Span,
+    pub expr: Expr,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct SystemDecl {
     /// The `strict` keyword, when the declaration begins with one.
@@ -127,8 +156,8 @@ pub struct SystemDecl {
     /// Declared `render system`, `gpu render system` or `strict gpu render system`.
     pub render: bool,
     pub name: Ident,
-    /// Optional `when: EXPR` guard clause.
-    pub guard: Option<Expr>,
+    /// Header clauses (`when:`, `layer:`, `camera:`, `filter:`) in written order.
+    pub clauses: Vec<SystemClause>,
     pub body: Block,
     pub span: Span,
 }

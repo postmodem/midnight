@@ -26,25 +26,25 @@ def double_val(x: Float) -> Float
   x * 2.0
 end
 
-gpu system step_a when: World.count(Pos) > 0 && Sim.phase == "go" && Math.sin(1.0) > 0.0
+gpu system step_a, when: World.count(Pos) > 0 && Sim.phase == "go" && Math.sin(1.0) > 0.0
   every Pos do |p|
     p.x += double_val(1.0)
   end
 end
 
-gpu system step_b when: Sim.run_b && double_val(1.0) == 2.0
+gpu system step_b, when: Sim.run_b && double_val(1.0) == 2.0
   every Pos do |p|
     p.x += 10.0
   end
 end
 
-strict gpu system step_strict when: Sim.run_strict
+strict gpu system step_strict, when: Sim.run_strict
   every Flag do |f|
     f.v += 5
   end
 end
 
-gpu system step_row when: Sim.run_row && Sim.target.alive? && Sim.target[Pos].x >= 14.0
+gpu system step_row, when: Sim.run_row && Sim.target.alive? && Sim.target[Pos].x >= 14.0
   every Flag do |f|
     f.v += 100
   end

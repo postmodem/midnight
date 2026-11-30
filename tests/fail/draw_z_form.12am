@@ -1,0 +1,19 @@
+# expect: `z:` option validation, toolkit aliases, and `Draw.text` with trailing `z:`
+# at: lines 8-18
+
+WHITE = Color(255, 255, 255)
+Window.open("ZForm", 64, 64)
+
+render system bad_z
+  Draw.rect(0, 0, 4, 4, z: 1.0, WHITE)
+  Draw.circle(0, 0, 4, WHITE, z: 1.0, z: 2.0)
+  Draw.rect(0, 0, 4, 4, WHITE, angle: 0.5, z: "hi")
+  Draw.circle(0, 0, WHITE, z: 1.0)
+  Draw.circle(0, 0, 4, WHITE, depth: 1.0)
+  Draw.line(0, 0, 4, 4, 1, WHITE, order: 1)
+  Draw.triangle(0, 0, 4, 0, 2, 4, WHITE, z_index: 1)
+  Draw.text(0, 0, "hi", 12, WHITE, sort: 1)
+  Draw.rect(0, 0, 4, 4, WHITE, layer: 2)
+  Draw.circle(0, 0, 4, WHITE, foo: 1)
+  Draw.text("hi", 0, 0, 12, WHITE, z: 1.0)
+end

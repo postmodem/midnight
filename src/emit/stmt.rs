@@ -121,7 +121,20 @@ impl<'a> FnCx<'a, '_> {
             StmtKind::ViewReset => {
                 self.line("mn_view_reset();");
             }
-            StmtKind::Draw { shape, args, .. } => self.draw(*shape, args),
+            StmtKind::Draw {
+                shape,
+                args,
+                angle,
+                z,
+                z_before_angle,
+                ..
+            } => self.draw(
+                *shape,
+                args,
+                angle.as_deref(),
+                z.as_deref(),
+                *z_before_angle,
+            ),
         }
         if analysis::leaves(stmt) {
             self.forget(mark);
@@ -998,13 +1011,42 @@ impl<'a> FnCx<'a, '_> {
         self.write_parts(&parts, values, &Sink::Out);
     }
 
-    /// A draw: its arguments in order, then its record, filled at once; a
-    /// draw of text or an image hands its arguments to the runtime.
-    fn draw(&mut self, shape: Shape, args: &'a [Expr]) {
-        let exprs: Vec<&'a Expr> = args.iter().collect();
+    /// A draw: its arguments in written order, then its record, filled at once;
+    /// a draw of text or an image hands its arguments to the runtime.
+    fn draw(
+        &mut self,
+        shape: Shape,
+        args: &'a [Expr],
+        angle: Option<&'a Expr>,
+        z: Option<&'a Expr>,
+        z_before_angle: bool,
+    ) {
+        let mut exprs: Vec<&'a Expr> = args.iter().collect();
+        if z_before_angle {
+            if let Some(z) = z {
+                exprs.push(z);
+            }
+            if let Some(angle) = angle {
+                exprs.push(angle);
+            }
+        } else {
+            if let Some(angle) = angle {
+                exprs.push(angle);
+            }
+            if let Some(z) = z {
+                exprs.push(z);
+            }
+        }
         let mut values = self.operands(&exprs, Want::Peek);
-        let angle = (matches!(shape, Shape::Image | Shape::Rect) && values.len() == 6)
-            .then(|| values.pop().expect("a rotated draw has an angle"));
+        let (angle_val, z_val) = if z_before_angle {
+            let a = angle.map(|_| values.pop().expect("a rotated draw has an angle"));
+            let z = z.map(|_| values.pop().expect("a draw with z has a z key"));
+            (a, z)
+        } else {
+            let z = z.map(|_| values.pop().expect("a draw with z has a z key"));
+            let a = angle.map(|_| values.pop().expect("a rotated draw has an angle"));
+            (a, z)
+        };
         let color_value = values.pop().expect("a draw has a color");
         let color_arg = &args[values.len()];
         let color_name = self.declare(&color_arg.ty, &color_value.c);
@@ -1015,10 +1057,17 @@ impl<'a> FnCx<'a, '_> {
             let color = self.tmp();
             self.line(&format!("MnColor {color};"));
             self.line(&format!("memcpy(&{color}, &{color_name}, sizeof {color});"));
-            self.line(&format!(
-                "mn_draw_text((float)({}), (float)({}), {}, (float)({}), {color});",
-                x.c, y.c, text.c, size.c
-            ));
+            if let Some(z) = z_val {
+                self.line(&format!(
+                    "mn_draw_text_z((float)({}), (float)({}), {}, (float)({}), {color}, (float)({}));",
+                    x.c, y.c, text.c, size.c, z.c
+                ));
+            } else {
+                self.line(&format!(
+                    "mn_draw_text((float)({}), (float)({}), {}, (float)({}), {color});",
+                    x.c, y.c, text.c, size.c
+                ));
+            }
             return;
         }
         if shape == Shape::Image {
@@ -1028,21 +1077,36 @@ impl<'a> FnCx<'a, '_> {
             let color = self.tmp();
             self.line(&format!("MnColor {color};"));
             self.line(&format!("memcpy(&{color}, &{color_name}, sizeof {color});"));
-            if let Some(angle) = angle {
-                self.line(&format!(
-                    "mn_draw_image_angle((float)({}), (float)({}), {}, (float)({}), {color}, (float)({}));",
-                    x.c, y.c, image.c, scale.c, angle.c
-                ));
-            } else {
-                self.line(&format!(
-                    "mn_draw_image((float)({}), (float)({}), {}, (float)({}), {color});",
-                    x.c, y.c, image.c, scale.c
-                ));
+            match (angle_val, z_val) {
+                (Some(angle), Some(z)) => {
+                    self.line(&format!(
+                        "mn_draw_image_angle_z((float)({}), (float)({}), {}, (float)({}), {color}, (float)({}), (float)({}));",
+                        x.c, y.c, image.c, scale.c, angle.c, z.c
+                    ));
+                }
+                (Some(angle), None) => {
+                    self.line(&format!(
+                        "mn_draw_image_angle((float)({}), (float)({}), {}, (float)({}), {color}, (float)({}));",
+                        x.c, y.c, image.c, scale.c, angle.c
+                    ));
+                }
+                (None, Some(z)) => {
+                    self.line(&format!(
+                        "mn_draw_image_z((float)({}), (float)({}), {}, (float)({}), {color}, (float)({}));",
+                        x.c, y.c, image.c, scale.c, z.c
+                    ));
+                }
+                (None, None) => {
+                    self.line(&format!(
+                        "mn_draw_image((float)({}), (float)({}), {}, (float)({}), {color});",
+                        x.c, y.c, image.c, scale.c
+                    ));
+                }
             }
             return;
         }
         if shape == Shape::Rect
-            && let Some(angle) = angle
+            && let Some(angle) = angle_val
         {
             let [x, y, w, h] = values.as_slice() else {
                 unreachable!("a draw of a rectangle has five positional arguments")
@@ -1050,14 +1114,28 @@ impl<'a> FnCx<'a, '_> {
             let color = self.tmp();
             self.line(&format!("MnColor {color};"));
             self.line(&format!("memcpy(&{color}, &{color_name}, sizeof {color});"));
-            self.line(&format!(
-                "mn_draw_rect_angle((float)({}), (float)({}), (float)({}), (float)({}), {color}, (float)({}));",
-                x.c, y.c, w.c, h.c, angle.c
-            ));
+            if let Some(z) = z_val {
+                self.line(&format!(
+                    "mn_draw_rect_angle_z((float)({}), (float)({}), (float)({}), (float)({}), {color}, (float)({}), (float)({}));",
+                    x.c, y.c, w.c, h.c, angle.c, z.c
+                ));
+            } else {
+                self.line(&format!(
+                    "mn_draw_rect_angle((float)({}), (float)({}), (float)({}), (float)({}), {color}, (float)({}));",
+                    x.c, y.c, w.c, h.c, angle.c
+                ));
+            }
             return;
         }
         let record = self.tmp();
-        self.line(&format!("MnDraw *const {record} = mn_draw();"));
+        if let Some(z) = z_val {
+            self.line(&format!(
+                "MnDraw *const {record} = mn_draw_z((float)({}));",
+                z.c
+            ));
+        } else {
+            self.line(&format!("MnDraw *const {record} = mn_draw();"));
+        }
         self.line(&format!("{record}->kind = {};", draw_kind(shape)));
         for (index, num) in values.iter().enumerate() {
             self.line(&format!("{record}->n[{index}] = (float)({});", num.c));

@@ -201,6 +201,10 @@ pub fn system(p: &mut Program, name: &str, body: Body) {
         strict: false,
         render: false,
         guard: None,
+        layer: None,
+        camera: None,
+        filter: None,
+        clause_order: Vec::new(),
         body,
         span: S,
     });

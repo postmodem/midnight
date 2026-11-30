@@ -1,0 +1,70 @@
+error: named options come after the positional arguments
+ --> tests/fail/draw_z_form.12am:8:25
+  |
+8 |   Draw.rect(0, 0, 4, 4, z: 1.0, WHITE)
+  |                         ^ write `Draw.rect(x, y, width, height, color, angle: a, z: key)`
+
+error: `z` was already given
+ --> tests/fail/draw_z_form.12am:9:39
+  |
+9 |   Draw.circle(0, 0, 4, WHITE, z: 1.0, z: 2.0)
+  |                                       ^
+note: first given here
+ --> tests/fail/draw_z_form.12am:9:31
+  |
+9 |   Draw.circle(0, 0, 4, WHITE, z: 1.0, z: 2.0)
+  |                               -
+
+error: expected `Float`, found `String`
+  --> tests/fail/draw_z_form.12am:10:47
+   |
+10 |   Draw.rect(0, 0, 4, 4, WHITE, angle: 0.5, z: "hi")
+   |                                               ^^^^
+
+error: `Draw.circle` takes 4 arguments before `z:`, but 3 were given
+  --> tests/fail/draw_z_form.12am:11:3
+   |
+11 |   Draw.circle(0, 0, WHITE, z: 1.0)
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Draw.circle(x, y, radius, color, z: key)`
+
+error: `Draw.circle` has no option `depth`
+  --> tests/fail/draw_z_form.12am:12:31
+   |
+12 |   Draw.circle(0, 0, 4, WHITE, depth: 1.0)
+   |                               ^^^^^ use `z:` to order draws within a layer
+
+error: `Draw.line` has no option `order`
+  --> tests/fail/draw_z_form.12am:13:35
+   |
+13 |   Draw.line(0, 0, 4, 4, 1, WHITE, order: 1)
+   |                                   ^^^^^ use `z:` to order draws within a layer
+
+error: `Draw.triangle` has no option `z_index`
+  --> tests/fail/draw_z_form.12am:14:42
+   |
+14 |   Draw.triangle(0, 0, 4, 0, 2, 4, WHITE, z_index: 1)
+   |                                          ^^^^^^^ use `z:` to order draws within a layer
+
+error: `Draw.text` has no option `sort`
+  --> tests/fail/draw_z_form.12am:15:36
+   |
+15 |   Draw.text(0, 0, "hi", 12, WHITE, sort: 1)
+   |                                    ^^^^ use `z:` to order draws within a layer
+
+error: `Draw.rect` has no option `layer`
+  --> tests/fail/draw_z_form.12am:16:32
+   |
+16 |   Draw.rect(0, 0, 4, 4, WHITE, layer: 2)
+   |                                ^^^^^ set the layer on the `render system` header (`layer: N`), or use `z:` per draw
+
+error: `Draw.circle` has no option `foo`
+  --> tests/fail/draw_z_form.12am:17:31
+   |
+17 |   Draw.circle(0, 0, 4, WHITE, foo: 1)
+   |                               ^^^ only `z:` is given by name: `Draw.circle(x, y, radius, color, z: key)`
+
+error: `Draw.text` takes its text third
+  --> tests/fail/draw_z_form.12am:18:13
+   |
+18 |   Draw.text("hi", 0, 0, 12, WHITE, z: 1.0)
+   |             ^^^^ write `Draw.text(x, y, text, size, color)`

@@ -994,6 +994,14 @@ typedef enum MnFilter {
 } MnFilter;
 
 #define MN_FILTER_COUNT 3
+#define MN_FILTER_DEFAULT 255u
+
+typedef struct MnViewState {
+    int64_t layer;
+    MnCamera2D camera;
+    bool has_camera;
+    uint8_t filter;
+} MnViewState;
 
 typedef enum MnViewMode {
     MN_VIEW_WINDOW = 0,
@@ -1074,6 +1082,11 @@ void mn_window_open(MnString title, int64_t width, int64_t height,
 /* `View.fit(w, h)`, `View.integer(w, h)`, `View.expand(w, h)`, and `View.reset`. */
 void mn_view_set(MnViewMode mode, int64_t width, int64_t height, MnLoc loc);
 void mn_view_reset(void);
+
+/* Sets the active render state for subsequent draws of the current render
+ * system. `filter == MN_FILTER_DEFAULT` inherits the current `View.filter`. */
+void mn_window_render_state(int64_t layer, bool has_camera, MnCamera2D camera,
+                            uint8_t filter);
 
 /* `Keyboard.down?`, `Keyboard.pressed?` and `Keyboard.released?` of the
  * key with that number, and the same of `Mouse` for a button. They read
@@ -1266,31 +1279,40 @@ typedef struct MnDraw {
  * it has evaluated the draw's arguments. While no window is open it is a
  * record that belongs to the calling thread and that nothing reads. Code in
  * a piece may call it (see "Several threads"); the draw is then kept with
- * the piece. */
+ * the piece. `mn_draw_z` attaches an explicit `z:` sort key. */
 MnDraw *mn_draw(void);
+MnDraw *mn_draw_z(float z);
 
 /* Makes a draw of text, copying the bytes of `text`. While no window is
  * open it keeps nothing. Never called in a piece (see "Several threads"):
  * a debug build stops if it is. A frame whose text would not fit in
  * 2^32 - 1 bytes stops the program as out of memory. */
 void mn_draw_text(float x, float y, MnString text, float size, MnColor color);
+void mn_draw_text_z(float x, float y, MnString text, float size, MnColor color,
+                    float z);
 
 /* Makes a draw of an image. While no window is open it keeps nothing. Code
  * in a piece may call it (see "Several threads"); the draw is then kept
  * with the piece. */
 void mn_draw_image(float x, float y, MnImage image, float scale, MnColor color);
+void mn_draw_image_z(float x, float y, MnImage image, float scale, MnColor color,
+                     float z);
 
 /* Makes a draw of a rotated image. While no window is open it keeps
  * nothing. Code in a piece may call it (see "Several threads"); the draw
  * is then kept with the piece. */
 void mn_draw_image_angle(float x, float y, MnImage image, float scale, MnColor color,
                          float angle);
+void mn_draw_image_angle_z(float x, float y, MnImage image, float scale,
+                           MnColor color, float angle, float z);
 
 /* Makes a draw of a rotated rectangle. While no window is open it keeps
  * nothing. Code in a piece may call it (see "Several threads"); the draw
  * is then kept with the piece. */
 void mn_draw_rect_angle(float x, float y, float width, float height, MnColor color,
                         float angle);
+void mn_draw_rect_angle_z(float x, float y, float width, float height,
+                          MnColor color, float angle, float z);
 
 /* ---- GPU systems ------------------------------------------------------------- */
 
@@ -1327,7 +1349,7 @@ void mn_draw_rect_angle(float x, float y, float width, float height, MnColor col
  *     word 4  i32  Time.tick, wrapped to 32 bits
  *     word 5  f32  Time.dt
  *     word 6  f32  Time.elapsed
- *     word 7       zero
+ *     word 7  f32  Time.alpha (in render systems; 0.0 in simulation systems)
  *
  * From word MN_GPU_HEADER_WORDS the layout belongs to generated code, and
  * a program has one, the same for every block, so that a function several
@@ -1613,9 +1635,11 @@ static inline void *mn_get_synced(MnEntity e, uint32_t component, size_t size,
  *       mn_alive, mn_has, mn_get, mn_get_failed, mn_column
  *       mn_query_update, mn_query_count, mn_query_rows, mn_entity_count,
  *           for queries listed in the MnLoop, which are up to date
- *       mn_add, mn_remove, mn_despawn, mn_emit, mn_draw, mn_draw_image,
- *           mn_draw_image_angle and mn_draw_rect_angle, which keep what
- *           they are given with the piece
+ *       mn_add, mn_remove, mn_despawn, mn_emit, mn_draw, mn_draw_z,
+ *           mn_draw_image, mn_draw_image_z, mn_draw_image_angle,
+ *           mn_draw_image_angle_z, mn_draw_rect_angle and
+ *           mn_draw_rect_angle_z, which keep what they are given with the
+ *           piece
  *       mn_defer_enter, mn_defer_leave
  *       mn_loop, which then runs the loop as part of the piece
  *       mn_key_down, mn_key_pressed, mn_key_released, mn_button_down,

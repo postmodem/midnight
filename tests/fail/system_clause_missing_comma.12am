@@ -1,0 +1,7 @@
+# expect: missing comma between system header clauses does not trigger bare-argument call error
+# at: line 6
+
+Window.open("Comma", 64, 64)
+
+render system show, camera: Camera2D() layer: 0
+end

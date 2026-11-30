@@ -2374,7 +2374,7 @@ gpu system a
     p.x += 1.0
   end
 end
-gpu system b when: Game.active
+gpu system b, when: Game.active
   every P do |p|
     p.x += 2.0
   end
@@ -2405,7 +2405,7 @@ end
 def high_alpha
   Time.alpha >= 0.5
 end
-render system show when: high_alpha
+render system show, when: high_alpha
   Draw.rect(0, 0, 2, 2, Color(255, 255, 255))
 end
 Window.open(\"T\", 32, 32)
@@ -2416,7 +2416,7 @@ Window.open(\"T\", 32, 32)
 
     let (prog_no_alpha, c_no_alpha) = compile(
         "\
-render system show when: Time.tick > 0
+render system show, when: Time.tick > 0
   Draw.rect(0, 0, 2, 2, Color(255, 255, 255))
 end
 Window.open(\"T\", 32, 32)

@@ -681,7 +681,7 @@ Draw.image(0, 0, HERO, 2, WHITE, 1)
             (
                 "named options come after the positional arguments",
                 "x",
-                "write `Draw.image(x, y, image, scale, color, angle: a)`",
+                "write `Draw.image(x, y, image, scale, color, angle: a, z: key)`",
             ),
             (
                 "`Draw.image` takes its color last",

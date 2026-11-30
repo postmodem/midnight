@@ -201,6 +201,11 @@ typedef struct MnStretch {
     size_t begin;
     size_t end;
     uint64_t count;
+#ifdef MN_WINDOW
+    size_t keys_begin;
+    size_t keys_end;
+    bool has_keys;
+#endif
 } MnStretch;
 
 /* What a thread keeps for the pieces it runs of one loop. */
@@ -218,6 +223,10 @@ struct MnLoopThread {
     MnStretch *stretches;
     size_t stretch_count;
     size_t stretch_capacity;
+#ifdef MN_WINDOW
+    /* Paired MnPieceKey entries for draw stretches that use `z:`. */
+    MnBytes draw_keys;
+#endif
     /* The totals of its pieces. */
     int64_t *sums;
     uint32_t sum_capacity;
@@ -273,7 +282,13 @@ unsigned char *mn_piece_bytes(struct MnLoopThread *thread, uint32_t kind,
         }
         newest = thread->stretch_count++;
         thread->stretches[newest] = (MnStretch){
-            thread->piece, kind, thread->index, bytes->len, bytes->len, 0};
+            .piece = thread->piece,
+            .kind = kind,
+            .thread = thread->index,
+            .begin = bytes->len,
+            .end = bytes->len,
+            .count = 0,
+        };
         thread->last[kind] = newest;
     }
     unsigned char *at = bytes->data + bytes->len;
@@ -282,6 +297,50 @@ unsigned char *mn_piece_bytes(struct MnLoopThread *thread, uint32_t kind,
     thread->stretches[newest].count++;
     return at;
 }
+
+#ifdef MN_WINDOW
+static void bytes_reserve(MnBytes *bytes, size_t need) {
+    if (bytes->capacity - bytes->len < need) {
+        size_t capacity = bytes->capacity ? bytes->capacity : 256;
+        while (capacity - bytes->len < need) {
+            if (capacity > SIZE_MAX / 2) mn_out_of_memory();
+            capacity *= 2;
+        }
+        bytes->data = mn_realloc(bytes->data, capacity);
+        bytes->capacity = capacity;
+    }
+}
+
+MnDraw *mn_piece_draw(struct MnLoopThread *thread, bool has_z, float z) {
+    uint32_t kind = 1 + mn_world.program->event_count;
+    MnDraw *record = (MnDraw *)(void *)mn_piece_bytes(thread, kind, sizeof(MnDraw));
+    MnStretch *st = &thread->stretches[thread->last[kind]];
+    if (!st->has_keys) {
+        if (!has_z) return record;
+        size_t need = mn_mul((size_t)st->count, sizeof(MnPieceKey));
+        bytes_reserve(&thread->draw_keys, need);
+        st->has_keys = true;
+        st->keys_begin = thread->draw_keys.len;
+        if (st->count > 1) {
+            memset(thread->draw_keys.data + thread->draw_keys.len, 0,
+                   (size_t)(st->count - 1) * sizeof(MnPieceKey));
+        }
+        MnPieceKey key = {z, 1};
+        memcpy(thread->draw_keys.data + thread->draw_keys.len +
+                   (size_t)(st->count - 1) * sizeof(MnPieceKey),
+               &key, sizeof key);
+        thread->draw_keys.len += need;
+        st->keys_end = thread->draw_keys.len;
+    } else {
+        bytes_reserve(&thread->draw_keys, sizeof(MnPieceKey));
+        MnPieceKey key = {has_z ? z : 0.0f, has_z ? 1 : 0};
+        memcpy(thread->draw_keys.data + thread->draw_keys.len, &key, sizeof key);
+        thread->draw_keys.len += sizeof(MnPieceKey);
+        st->keys_end = thread->draw_keys.len;
+    }
+    return record;
+}
+#endif
 
 _Noreturn void mn_piece_fail(struct MnLoopThread *thread, char *text) {
     pthread_mutex_lock(&loops.lock);
@@ -359,8 +418,14 @@ static void stretch_append(const MnStretch *stretch) {
         mn_world.deferred_count += (size_t)stretch->count;
     } else if (stretch->kind == 1 + mn_world.program->event_count) {
 #ifdef MN_WINDOW
-        memcpy(mn_window_draws_extend((size_t)stretch->count),
-               bytes->data + stretch->begin, size);
+        const MnDraw *recs =
+            (const MnDraw *)(const void *)(bytes->data + stretch->begin);
+        const MnPieceKey *keys = NULL;
+        if (stretch->has_keys) {
+            const MnBytes *kb = &loops.threads[stretch->thread].draw_keys;
+            keys = (const MnPieceKey *)(const void *)(kb->data + stretch->keys_begin);
+        }
+        mn_window_draws_extend_keys(recs, keys, (size_t)stretch->count);
 #endif
     } else {
         memcpy(mn_events_extend(stretch->kind - 1, stretch->count),
@@ -466,6 +531,9 @@ static void loop_split(MnLoop *loop, const void *env, int64_t *sums,
             thread->last[kind] = SIZE_MAX;
         }
         thread->stretch_count = 0;
+#ifdef MN_WINDOW
+        thread->draw_keys.len = 0;
+#endif
         if (loop->sum_count > thread->sum_capacity) {
             thread->sums = mn_realloc(
                 thread->sums, mn_mul(loop->sum_count, sizeof(int64_t)));
@@ -522,6 +590,9 @@ void mn_loops_finish(void) {
         free(thread->buffers);
         free(thread->last);
         free(thread->stretches);
+#ifdef MN_WINDOW
+        free(thread->draw_keys.data);
+#endif
         free(thread->sums);
         free(thread->wrote);
     }

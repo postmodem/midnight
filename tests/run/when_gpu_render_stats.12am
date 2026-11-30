@@ -15,7 +15,7 @@ system toggle
   end
 end
 
-gpu render system show_dots when: Display.show
+gpu render system show_dots, when: Display.show
   every Dot do |d|
     Draw.rect(d.x, 4, 4, 4, Color(255, 255, 255))
   end

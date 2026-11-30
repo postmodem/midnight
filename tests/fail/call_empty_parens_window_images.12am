@@ -10,11 +10,11 @@ def active? -> Bool
   true
 end
 
-render system show when: Time.alpha() >= 0.5
+render system show, when: Time.alpha() >= 0.5
   Draw.rect(Time.alpha(), 0, 10, 10, Color(255, 255, 255))
 end
 
-system step when: active?() && World.count() > 0
+system step, when: active?() && World.count() > 0
 end
 
 Window.open("Test", 160, 120)

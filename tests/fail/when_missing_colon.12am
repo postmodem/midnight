@@ -5,5 +5,5 @@ resource Game
   playing: Bool = true
 end
 
-system move when Game.playing
+system move, when Game.playing
 end

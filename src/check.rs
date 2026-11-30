@@ -236,6 +236,10 @@ enum FuncState {
 struct SystemInfo<'a> {
     decl: &'a ast::SystemDecl,
     guard: Option<tir::Body>,
+    layer: Option<tir::Body>,
+    camera: Option<tir::Body>,
+    filter: Option<tir::Body>,
+    clause_order: Vec<tir::SystemClauseKind>,
     body: Option<tir::Body>,
 }
 
@@ -362,7 +366,7 @@ enum ConstUse {
 enum BodyKind {
     Top,
     System,
-    Guard,
+    HeaderClause(tir::SystemClauseKind),
     Func(FuncId),
     Const(ConstUse),
 }
@@ -1125,18 +1129,23 @@ impl<'a> Checker<'a> {
         let mut systems: Vec<tir::System> = self
             .systems
             .into_iter()
-            .map(|s| tir::System {
-                name: s.decl.name.name.clone(),
-                gpu: s.decl.gpu,
-                strict: s.decl.gpu && s.decl.strict.is_some(),
-                render: s.decl.render,
-                guard: if s.decl.guard.is_some() {
-                    Some(s.guard.expect(CHECKED))
-                } else {
-                    None
-                },
-                body: s.body.expect(CHECKED),
-                span: s.decl.span,
+            .map(|s| {
+                let has = |kind: ast::SystemClauseKind| {
+                    s.decl.clauses.iter().any(|clause| clause.kind == kind)
+                };
+                tir::System {
+                    name: s.decl.name.name.clone(),
+                    gpu: s.decl.gpu,
+                    strict: s.decl.gpu && s.decl.strict.is_some(),
+                    render: s.decl.render,
+                    guard: has(ast::SystemClauseKind::When).then(|| s.guard.expect(CHECKED)),
+                    layer: has(ast::SystemClauseKind::Layer).then(|| s.layer.expect(CHECKED)),
+                    camera: has(ast::SystemClauseKind::Camera).then(|| s.camera.expect(CHECKED)),
+                    filter: has(ast::SystemClauseKind::Filter).then(|| s.filter.expect(CHECKED)),
+                    clause_order: s.clause_order,
+                    body: s.body.expect(CHECKED),
+                    span: s.decl.span,
+                }
             })
             .collect();
         let mut main = self.main.expect(CHECKED);
@@ -1153,9 +1162,9 @@ impl<'a> Checker<'a> {
                 walk::block(&mut func.body.block, &mut set_call_type);
             }
             for system in &mut systems {
-                if let Some(guard) = &mut system.guard {
-                    walk::block(&mut guard.block, &mut set_call_type);
-                }
+                system.visit_header_bodies_mut(|_, body| {
+                    walk::block(&mut body.block, &mut set_call_type);
+                });
                 walk::block(&mut system.body.block, &mut set_call_type);
             }
             walk::block(&mut main.block, &mut set_call_type);

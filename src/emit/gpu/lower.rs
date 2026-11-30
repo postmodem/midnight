@@ -981,14 +981,20 @@ impl<'l, 'a> BodyCx<'l, 'a> {
                 body,
                 ..
             } => self.nested_each(query, params, body),
-            StmtKind::Draw { shape, args, .. } => {
+            StmtKind::Draw {
+                shape, args, angle, ..
+            } => {
                 assert!(
                     *shape != Shape::Text,
                     "the checker keeps text out of GPU systems"
                 );
-                let exprs: Vec<&'a TExpr> = args.iter().collect();
+                let mut exprs: Vec<&'a TExpr> = args.iter().collect();
+                if let Some(a) = angle {
+                    exprs.push(a);
+                }
                 let mut values = self.operands(&exprs);
-                let angle = (matches!(shape, Shape::Image | Shape::Rect) && values.len() == 6)
+                let angle = angle
+                    .is_some()
                     .then(|| values.pop().expect("a rotated draw has an angle"));
                 let mut color = values.pop().expect("a draw has a color");
                 if !color.e.is_path() {

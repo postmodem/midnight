@@ -1,0 +1,5 @@
+error: expected `,` before `layer:`
+ --> tests/fail/system_clause_missing_comma.12am:6:40
+  |
+6 | render system show, camera: Camera2D() layer: 0
+  |                                        ^^^^^^ separate system header clauses with commas

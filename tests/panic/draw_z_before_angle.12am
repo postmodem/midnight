@@ -1,0 +1,17 @@
+# When `z:` is written before `angle:`, `z:` evaluates first and fails before `angle:` runs.
+
+def div_zero -> Float
+  10 / 0
+end
+
+def bad_index -> Float
+  xs = [1.0]
+  xs[5]
+end
+
+render system show
+  Draw.rect(0, 0, 4, 4, Color(255, 255, 255), z: div_zero, angle: bad_index)
+end
+
+Window.open("ZOrder", 32, 32)
+World.run

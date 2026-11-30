@@ -1,0 +1,49 @@
+# Zero-download interleaving of GPU spans with `z:`-sorted CPU draws on the same
+# layer, plus a GPU render system with `layer:`/`camera:` and a zero-draw GPU span
+# that emits no `View.state(...)`.
+
+component Dot
+  x: Float32
+end
+
+render system cpu_before, layer: 0
+  w = Color(255, 0, 0)
+  Draw.rect(1, 0, 2, 2, w, z: 2.0)
+  Draw.rect(2, 0, 2, 2, w, z: 0.0)
+  Draw.rect(3, 0, 2, 2, w, z: -1.0)
+  Draw.rect(4, 0, 2, 2, w, z: 0.0 / 0.0)
+end
+
+gpu render system gpu_mid, layer: 0
+  every Dot do |d|
+    Draw.rect(d.x, 10, 3, 3, Color(0, 255, 0))
+  end
+end
+
+# Emits zero listed draws (branch never taken) -> must not emit View.state in `draws`.
+gpu render system gpu_empty_span, layer: 3, camera: Camera2D(x: 9.0, y: 9.0, zoom: 2.0, angle: 0.0)
+  every Dot do |d|
+    if d.x < -999.0
+      Draw.rect(d.x, 0, 1, 1, Color(1, 1, 1))
+    end
+  end
+end
+
+render system cpu_after, layer: 0
+  w = Color(0, 0, 255)
+  Draw.rect(5, 0, 2, 2, w, z: 0.0)
+  Draw.rect(6, 0, 2, 2, w)
+  Draw.rect(7, 0, 2, 2, w, z: -2.0)
+end
+
+gpu render system gpu_top, layer: 5, camera: Camera2D(x: 50.0, y: 25.0, zoom: 2.0, angle: 0.0)
+  every Dot do |d|
+    Draw.circle(d.x, 20, 2, Color(255, 255, 0))
+  end
+end
+
+spawn Dot(10.0)
+spawn Dot(20.0)
+Window.open("GpuInterleave", 64, 64)
+World.run
+puts "done"

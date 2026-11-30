@@ -7,7 +7,8 @@
 use crate::ast::{
     Arg, AssignOp, BinaryOp, Block, CaseArm, ConstDecl, DoBlock, EnumDecl, Expr, ExprKind,
     FieldDecl, FuncDecl, Ident, Item, Param, Query, RecordDecl, RecordKind, Require, Stmt,
-    StmtKind, StrPart, SystemDecl, TagDecl, TypeExpr, TypeExprKind, UnaryOp,
+    StmtKind, StrPart, SystemClause, SystemClauseKind, SystemDecl, TagDecl, TypeExpr, TypeExprKind,
+    UnaryOp,
 };
 use crate::diag::Diagnostic;
 use crate::lexer::{self, Kw, StrPiece, Token, TokenKind as T};
@@ -57,6 +58,8 @@ struct Parser<'a> {
     /// Whether the condition of an `if`, `unless`, `while` or `until` is
     /// being parsed.
     in_condition: bool,
+    /// Whether a system header clause expression is being parsed.
+    in_sys_header: bool,
 }
 
 /// The label of the error for a `do` block after something that is not a
@@ -108,6 +111,7 @@ impl<'a> Parser<'a> {
             misaligned: Vec::new(),
             enclosed: 0,
             in_condition: false,
+            in_sys_header: false,
         }
     }
 
@@ -277,10 +281,35 @@ impl<'a> Parser<'a> {
             && (is_assign_op(next) || *next == T::Colon)
     }
 
+    /// Whether the next two tokens begin a system header clause (`when:`,
+    /// `layer:`, `camera:`, or `filter:`).
+    fn at_sys_clause_start(&self) -> Option<SystemClauseKind> {
+        if self.peek_at(1).kind != T::Colon {
+            return None;
+        }
+        Self::sys_clause_kind(&self.peek().kind)
+    }
+
+    fn sys_clause_kind(kind: &T) -> Option<SystemClauseKind> {
+        match kind {
+            T::Kw(Kw::When) => Some(SystemClauseKind::When),
+            T::Ident(name) => match name.as_str() {
+                "layer" => Some(SystemClauseKind::Layer),
+                "camera" => Some(SystemClauseKind::Camera),
+                "filter" => Some(SystemClauseKind::Filter),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     /// The error for an argument that follows the function or method at
     /// `callee` without parentheses, if the next token begins one on the
     /// same line.
     fn bare_argument(&self, callee: Span) -> Option<Diagnostic> {
+        if self.in_sys_header && self.at_sys_clause_start().is_some() {
+            return None;
+        }
         let first = self.peek();
         let begins_argument = matches!(
             first.kind,
@@ -471,6 +500,7 @@ impl<'a> Parser<'a> {
     fn block(&mut self) -> Parse<Block> {
         let at = self.prev_end;
         let in_condition = std::mem::replace(&mut self.in_condition, false);
+        let in_sys_header = std::mem::replace(&mut self.in_sys_header, false);
         let enclosed = std::mem::replace(&mut self.enclosed, 0);
         let mut stmts = Vec::new();
         loop {
@@ -487,6 +517,7 @@ impl<'a> Parser<'a> {
             }
         }
         self.in_condition = in_condition;
+        self.in_sys_header = in_sys_header;
         self.enclosed = enclosed;
         let span = match (stmts.first(), stmts.last()) {
             (Some(first), Some(last)) => first.span.to(last.span),
@@ -946,43 +977,56 @@ impl<'a> Parser<'a> {
             (false, false, true) => "render system",
             (false, false, false) => "system",
         };
-        let guard = if self.at_kw(Kw::When) {
-            let when_span = self.advance().span;
-            if !self.at(T::Colon) {
-                return Err(Diagnostic::new("expected `:` after `when`", when_span)
-                    .label(format!("write `{header} {} when: …`", name.name)));
+        let mut clauses = Vec::new();
+        let mut seen = [false; 4];
+        while self.at(T::Comma) {
+            let comma = self.advance().span;
+            clauses.push(self.system_clause(comma, header, &name.name, render, &mut seen)?);
+        }
+        if clauses.is_empty() {
+            if let Some(kind) = Self::sys_clause_kind(&self.peek().kind) {
+                let tok = self.peek().span;
+                let mark = if self.peek_at(1).kind == T::Colon {
+                    tok.to(self.peek_at(1).span)
+                } else {
+                    tok
+                };
+                let cname = kind.name();
+                return Err(
+                    Diagnostic::new(format!("expected `,` before `{cname}:`"), mark)
+                        .label(format!("write `{header} {}, {cname}: …`", name.name)),
+                );
             }
-            let colon_span = self.advance().span;
-            if self.at(T::Newline) || self.at_closer() {
-                return Err(Diagnostic::new(
-                    "expected a condition after `when:`",
-                    when_span.to(colon_span),
-                )
-                .label("write a `Bool` expression on the same line, or wrap it in parentheses"));
+            if self.at_kw(Kw::If) {
+                return Err(
+                    Diagnostic::new("system guards use `when:`", self.peek().span)
+                        .label(format!("write `{header} {}, when: …`", name.name)),
+                );
             }
-            let expr = self.condition()?;
-            self.check_no_do_block(&expr)?;
-            if self.at_kw(Kw::When) {
-                return Err(Diagnostic::new(
-                    "a system can have only one `when:` guard",
-                    self.peek().span,
-                )
-                .label("combine conditions with `&&`"));
+            if self.at_kw(Kw::Unless) {
+                return Err(
+                    Diagnostic::new("system guards use `when:`", self.peek().span)
+                        .label(format!("write `{header} {}, when: !…`", name.name)),
+                );
             }
-            Some(expr)
-        } else if self.at_kw(Kw::If) {
+            if let T::Ident(other) = &self.peek().kind
+                && self.peek_at(1).kind == T::Colon
+            {
+                let mark = self.peek().span.to(self.peek_at(1).span);
+                return Err(self.unknown_system_clause(other, mark, render));
+            }
+        } else if let Some(kind) = self.at_sys_clause_start() {
+            let mark = self.peek().span.to(self.peek_at(1).span);
             return Err(
-                Diagnostic::new("system guards use `when:`", self.peek().span)
-                    .label(format!("write `{header} {} when: …`", name.name)),
+                Diagnostic::new(format!("expected `,` before `{}:`", kind.name()), mark)
+                    .label("separate system header clauses with commas"),
             );
-        } else if self.at_kw(Kw::Unless) {
+        } else if self.at_kw(Kw::When) {
             return Err(
-                Diagnostic::new("system guards use `when:`", self.peek().span)
-                    .label(format!("write `{header} {} when: !…`", name.name)),
+                Diagnostic::new("expected `,` before `when:`", self.peek().span)
+                    .label("separate system header clauses with commas"),
             );
-        } else {
-            None
-        };
+        }
         self.header_end("expected a newline")?;
         let body = self.block()?;
         self.end()?;
@@ -991,10 +1035,128 @@ impl<'a> Parser<'a> {
             gpu,
             render,
             name,
-            guard,
+            clauses,
             body,
             span,
         })
+    }
+
+    fn system_clause(
+        &mut self,
+        comma: Span,
+        header: &str,
+        sys_name: &str,
+        render: bool,
+        seen: &mut [bool; 4],
+    ) -> Parse<SystemClause> {
+        let token = self.peek();
+        if let Some(kind) = Self::sys_clause_kind(&token.kind) {
+            let kw_span = self.advance().span;
+            let cname = kind.name();
+            if !self.at(T::Colon) {
+                return Err(
+                    Diagnostic::new(format!("expected `:` after `{cname}`"), kw_span)
+                        .label(format!("write `{header} {sys_name}, {cname}: …`")),
+                );
+            }
+            let colon_span = self.advance().span;
+            let idx = kind as usize;
+            if seen[idx] {
+                return Err(match kind {
+                    SystemClauseKind::When => {
+                        Diagnostic::new("a system can have only one `when:` guard", kw_span)
+                            .label("combine conditions with `&&`")
+                    }
+                    _ => Diagnostic::new(
+                        format!("a system can have only one `{cname}:` clause"),
+                        kw_span,
+                    )
+                    .label(format!("remove the extra `{cname}:` clause")),
+                });
+            }
+            seen[idx] = true;
+            let label_span = kw_span.to(colon_span);
+            if self.at(T::Newline) || self.at(T::Comma) || self.at_closer() {
+                let (what, ty_name) = match kind {
+                    SystemClauseKind::When => ("condition", "a `Bool`"),
+                    SystemClauseKind::Layer => ("layer expression", "an `Int`"),
+                    SystemClauseKind::Camera => ("camera expression", "a `Camera2D`"),
+                    SystemClauseKind::Filter => ("filter expression", "a `Filter`"),
+                };
+                return Err(Diagnostic::new(
+                    format!("expected a {what} after `{cname}:`"),
+                    label_span,
+                )
+                .label(format!(
+                    "write {ty_name} expression on the same line, or wrap it in parentheses"
+                )));
+            }
+            let outer = std::mem::replace(&mut self.in_sys_header, true);
+            let expr = match kind {
+                SystemClauseKind::When => self.condition(),
+                _ => self.expr().and_then(|expr| {
+                    if is_assign_op(&self.peek().kind) {
+                        Err(self.assignment_in_expression())
+                    } else {
+                        Ok(expr)
+                    }
+                }),
+            };
+            self.in_sys_header = outer;
+            let expr = expr?;
+            self.check_no_do_block(&expr)?;
+            let span = kw_span.to(expr.span);
+            return Ok(SystemClause {
+                kind,
+                label_span,
+                span,
+                expr,
+            });
+        }
+        if self.at_kw(Kw::If) {
+            return Err(Diagnostic::new("system guards use `when:`", token.span)
+                .label(format!("write `{header} {sys_name}, when: …`")));
+        }
+        if self.at_kw(Kw::Unless) {
+            return Err(Diagnostic::new("system guards use `when:`", token.span)
+                .label(format!("write `{header} {sys_name}, when: !…`")));
+        }
+        if let T::Ident(other) = &token.kind
+            && self.peek_at(1).kind == T::Colon
+        {
+            let mark = token.span.to(self.peek_at(1).span);
+            return Err(self.unknown_system_clause(other, mark, render));
+        }
+        let trailing = matches!(
+            token.kind,
+            T::Kw(Kw::End | Kw::Else | Kw::Elsif) | T::Newline | T::Eof | T::InterpEnd | T::Comma
+        ) || self
+            .source(Span::new(self.file, comma.end, token.span.start))
+            .contains('\n');
+        let mark = if trailing { comma } else { token.span };
+        let label = if render {
+            "write `when:`, `layer:`, `camera:`, or `filter:`, or remove the trailing `,`"
+        } else {
+            "write `when:`, or remove the trailing `,`"
+        };
+        Err(Diagnostic::new("expected a system header clause after `,`", mark).label(label))
+    }
+
+    fn unknown_system_clause(&self, name: &str, span: Span, render: bool) -> Diagnostic {
+        let label = match name {
+            "depth" | "z" | "order" | "z_index" | "sort" | "priority" => {
+                "use `layer:` for coarse draw order, or `z:` on individual `Draw.*` calls"
+            }
+            "zoom" | "view" | "viewport" | "cam" | "projection" => {
+                "use `camera:` with a `Camera2D` value, or `View.fit`/`integer`/`expand` for scaling"
+            }
+            "smooth" | "smoothing" | "aa" | "antialias" | "pixel" | "crisp" | "filtering" => {
+                "use `filter:` with `Filter::Crisp`, `Filter::Pixel`, or `Filter::Smooth`"
+            }
+            _ if render => "expected `when:`, `layer:`, `camera:`, or `filter:`",
+            _ => "expected `when:`",
+        };
+        Diagnostic::new(format!("unknown system header clause `{name}:`"), span).label(label)
     }
 
     // Statements

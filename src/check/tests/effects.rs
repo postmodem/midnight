@@ -1341,7 +1341,7 @@ component G
   n: Int32 = 0
 end
 
-gpu system step when: if World.count(P) > 0
+gpu system step, when: if World.count(P) > 0
   total = 0
   every P do |p|
     total += p.n

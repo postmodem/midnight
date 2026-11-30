@@ -76,9 +76,30 @@ pub(super) fn stmt(s: &mut Stmt, f: Visit<'_>) {
             expr(height, f);
         }
         StmtKind::ViewReset => {}
-        StmtKind::Draw { args, .. } => {
+        StmtKind::Draw {
+            args,
+            angle,
+            z,
+            z_before_angle,
+            ..
+        } => {
             for arg in args {
                 expr(arg, f);
+            }
+            if *z_before_angle {
+                if let Some(z) = z {
+                    expr(z, f);
+                }
+                if let Some(angle) = angle {
+                    expr(angle, f);
+                }
+            } else {
+                if let Some(angle) = angle {
+                    expr(angle, f);
+                }
+                if let Some(z) = z {
+                    expr(z, f);
+                }
             }
         }
     }

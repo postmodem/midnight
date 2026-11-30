@@ -1,0 +1,21 @@
+# expect: `layer:`, `camera:`, and `filter:` are rejected on simulation systems
+# at: lines 8, 11, 14, 17
+
+component P
+  x: Float32 = 0.0
+end
+
+system a, layer: 1
+end
+
+system b, camera: Camera2D()
+end
+
+system c, filter: Filter::Pixel
+end
+
+gpu system d, layer: 2
+  every P do |p|
+    p.x += 1.0
+  end
+end

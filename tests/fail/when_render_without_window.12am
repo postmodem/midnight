@@ -1,5 +1,5 @@
 # expect: a guarded `render system` still requires `Window.open` even when its guard is `false`
 # at: line 4
 
-render system show when: false
+render system show, when: false
 end

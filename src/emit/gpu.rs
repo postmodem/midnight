@@ -339,6 +339,9 @@ mod tests {
                             },
                             white_expr(color_id),
                         ],
+                        angle: None,
+                        z: None,
+                        z_before_angle: false,
                         head: span(),
                     },
                     span: span(),
@@ -369,6 +372,9 @@ mod tests {
                             },
                             white_expr(color_id),
                         ],
+                        angle: None,
+                        z: None,
+                        z_before_angle: false,
                         head: span(),
                     },
                     span: span(),
@@ -382,6 +388,10 @@ mod tests {
             strict: false,
             render: false,
             guard: None,
+            layer: None,
+            camera: None,
+            filter: None,
+            clause_order: Vec::new(),
             body: Body {
                 locals: vec![Local {
                     name: "s".to_string(),
@@ -614,6 +624,10 @@ mod tests {
             strict: false,
             render: false,
             guard: None,
+            layer: None,
+            camera: None,
+            filter: None,
+            clause_order: Vec::new(),
             body: Body {
                 locals: vec![Local {
                     name: "a".to_string(),
@@ -729,6 +743,10 @@ mod tests {
             strict: false,
             render: false,
             guard: None,
+            layer: None,
+            camera: None,
+            filter: None,
+            clause_order: Vec::new(),
             body: Body {
                 locals: vec![Local {
                     name: "a".to_string(),
@@ -948,6 +966,10 @@ mod tests {
             strict: false,
             render: false,
             guard: None,
+            layer: None,
+            camera: None,
+            filter: None,
+            clause_order: Vec::new(),
             body: Body {
                 locals: vec![Local {
                     name: "s".to_string(),
@@ -1056,6 +1078,10 @@ mod tests {
             strict: false,
             render: false,
             guard: None,
+            layer: None,
+            camera: None,
+            filter: None,
+            clause_order: Vec::new(),
             body: Body {
                 locals: vec![Local {
                     name: "p".to_string(),
@@ -1114,6 +1140,9 @@ mod tests {
                                             },
                                             white_expr(color_id),
                                         ],
+                                        angle: None,
+                                        z: None,
+                                        z_before_angle: false,
                                         head: span(),
                                     },
                                     span: span(),

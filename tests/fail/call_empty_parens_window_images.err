@@ -17,10 +17,10 @@ error: `WALK.frames` takes no arguments
   |                     ^^ write `WALK.frames` without parentheses
 
 error: `Time.alpha` is a field, not a method
-  --> tests/fail/call_empty_parens_window_images.12am:13:31
+  --> tests/fail/call_empty_parens_window_images.12am:13:32
    |
-13 | render system show when: Time.alpha() >= 0.5
-   |                               ^^^^^ read it without parentheses
+13 | render system show, when: Time.alpha() >= 0.5
+   |                                ^^^^^ read it without parentheses
 
 error: `Time.alpha` is a field, not a method
   --> tests/fail/call_empty_parens_window_images.12am:14:18
@@ -29,16 +29,16 @@ error: `Time.alpha` is a field, not a method
    |                  ^^^^^ read it without parentheses
 
 error: `active?` takes no arguments
-  --> tests/fail/call_empty_parens_window_images.12am:17:26
+  --> tests/fail/call_empty_parens_window_images.12am:17:27
    |
-17 | system step when: active?() && World.count() > 0
-   |                          ^^ write `active?` without parentheses
+17 | system step, when: active?() && World.count() > 0
+   |                           ^^ write `active?` without parentheses
 
 error: `World.count` with no arguments takes no parentheses
-  --> tests/fail/call_empty_parens_window_images.12am:17:43
+  --> tests/fail/call_empty_parens_window_images.12am:17:44
    |
-17 | system step when: active?() && World.count() > 0
-   |                                           ^^ write `World.count` without parentheses
+17 | system step, when: active?() && World.count() > 0
+   |                                            ^^ write `World.count` without parentheses
 
 error: `Window.width` is a field, not a method
   --> tests/fail/call_empty_parens_window_images.12am:21:13

@@ -1520,22 +1520,30 @@ fn compare_draws(expected: &str, actual: &str, tolerance: Option<f64>) -> Result
         ));
     }
     // A line that draws: `  Draw.NAME(` and the shape's numbers, then
-    // `Color(...)`, and optionally `, angle: N` on `rect` and `image`.
-    fn parts(line: &str) -> Option<(&str, Vec<&str>, &str, bool)> {
+    // `Color(...)`, optionally `, angle: N` on `rect`/`image`, and optionally
+    // `, z: N` on any shape.
+    fn parts(line: &str) -> Option<(&str, Vec<&str>, &str, bool, bool)> {
         let rest = line.strip_prefix("  Draw.")?.strip_suffix(')')?;
         let (name, rest) = rest.split_once('(')?;
         let at = rest.rfind("Color(")?;
         let mut numbers: Vec<&str> = rest[..at].strip_suffix(", ")?.split(", ").collect();
         let after_color = &rest[at..];
+        let (before_z, z_opt) = match after_color.split_once(", z: ") {
+            Some((head, z)) => (head, Some(z)),
+            None => (after_color, None),
+        };
         let (color, rotated) = if matches!(name, "rect" | "image")
-            && let Some((color, angle)) = after_color.split_once(", angle: ")
+            && let Some((color, angle)) = before_z.split_once(", angle: ")
         {
             numbers.push(angle);
             (color, true)
         } else {
-            (after_color, false)
+            (before_z, false)
         };
-        Some((name, numbers, color, rotated))
+        if let Some(z) = z_opt {
+            numbers.push(z);
+        }
+        Some((name, numbers, color, rotated, z_opt.is_some()))
     }
     let mut largest: f64 = 0.0;
     for (index, (expected, actual)) in expected.lines().zip(actual.lines()).enumerate() {
@@ -1544,8 +1552,8 @@ fn compare_draws(expected: &str, actual: &str, tolerance: Option<f64>) -> Result
         }
         let differs = || format!("line {}: expected `{expected}`, got `{actual}`", index + 1);
         let (
-            Some((name, numbers, color, rotated)),
-            Some((actual_name, actual_numbers, actual_color, actual_rotated)),
+            Some((name, numbers, color, rotated, has_z)),
+            Some((actual_name, actual_numbers, actual_color, actual_rotated, actual_has_z)),
         ) = (parts(expected), parts(actual))
         else {
             return Err(differs());
@@ -1553,6 +1561,7 @@ fn compare_draws(expected: &str, actual: &str, tolerance: Option<f64>) -> Result
         if name != actual_name
             || color != actual_color
             || rotated != actual_rotated
+            || has_z != actual_has_z
             || numbers.len() != actual_numbers.len()
         {
             return Err(differs());
@@ -10106,7 +10115,7 @@ def make_one() -> Entity
   return spawn(Pos(1))
 end
 
-system step when: active?()
+system step, when: active?()
   emit(Ping)
   every Entity, Pos do |e, p|
     if p.x() > 10
@@ -10115,7 +10124,7 @@ system step when: active?()
   end
 end
 
-render system show when: Time.alpha() >= 0.0
+render system show, when: Time.alpha() >= 0.0
   a = Time.alpha()
   Draw.image(a, 0.0, FLIP, 1.0, Color(255, 255, 255))
   Draw.image(2.0, 0.0, FRAME, 1.0, Color(255, 255, 255))
@@ -10265,7 +10274,7 @@ def make_one -> Entity
   return spawn Pos(1)
 end
 
-system step when: active?
+system step, when: active?
   emit Ping
   every Entity, Pos do |e, p|
     if p.x > 10
@@ -10274,7 +10283,7 @@ system step when: active?
   end
 end
 
-render system show when: Time.alpha >= 0.0
+render system show, when: Time.alpha >= 0.0
   a = Time.alpha
   Draw.image(a, 0.0, FLIP, 1.0, Color(255, 255, 255))
   Draw.image(2.0, 0.0, FRAME, 1.0, Color(255, 255, 255))

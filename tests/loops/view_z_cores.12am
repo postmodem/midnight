@@ -1,0 +1,16 @@
+# expect: an `every` loop drawing with `z:` stays on `cores`
+
+component Sprite
+  id: Int
+  y: Float
+end
+
+render system draw_sprites, layer: 0
+  w = Color(255, 255, 255)
+  every Sprite do |s|
+    Draw.rect(s.id, s.y, 2, 2, w, z: s.y)
+  end
+end
+
+Window.open("ZCores", 64, 64)
+World.run

@@ -317,10 +317,16 @@ impl<'p> Scan<'_, 'p> {
             StmtKind::ViewReset => {
                 self.effect(EffectKind::Does(Deed::ViewReset), span);
             }
-            StmtKind::Draw { args, .. } => {
+            StmtKind::Draw { args, angle, z, .. } => {
                 self.effect(EffectKind::Draw, span);
                 for arg in args {
                     self.expr(arg, depth);
+                }
+                if let Some(angle) = angle {
+                    self.expr(angle, depth);
+                }
+                if let Some(z) = z {
+                    self.expr(z, depth);
                 }
             }
         }
@@ -783,7 +789,16 @@ impl Weigher<'_> {
                 total.plus(8)
             }
             StmtKind::ViewReset => Poly::constant(8),
-            StmtKind::Draw { args, .. } => self.exprs(args, locals).plus(8),
+            StmtKind::Draw { args, angle, z, .. } => {
+                let mut total = self.exprs(args, locals);
+                if let Some(angle) = angle {
+                    total.add(self.expr(angle, locals));
+                }
+                if let Some(z) = z {
+                    total.add(self.expr(z, locals));
+                }
+                total.plus(8)
+            }
         }
     }
 
@@ -1294,9 +1309,9 @@ pub(super) fn analyze(program: &mut Program) {
         walk::block(&mut func.body.block, &mut number);
     }
     for system in &mut program.systems {
-        if let Some(guard) = &mut system.guard {
-            walk::block(&mut guard.block, &mut number);
-        }
+        system.visit_header_bodies_mut(|_, body| {
+            walk::block(&mut body.block, &mut number);
+        });
         walk::block(&mut system.body.block, &mut number);
     }
     walk::block(&mut program.main.block, &mut number);
@@ -1345,9 +1360,9 @@ pub(super) fn analyze(program: &mut Program) {
             analysis.body(&func.body.locals, &scanned.outer);
         }
         for system in &program.systems {
-            if let Some(guard) = &system.guard {
-                let outer = scan(&analysis.unfit, &guard.locals, &guard.block).outer;
-                analysis.body(&guard.locals, &outer);
+            for (_, body) in system.header_bodies() {
+                let outer = scan(&analysis.unfit, &body.locals, &body.block).outer;
+                analysis.body(&body.locals, &outer);
             }
             let body = &system.body;
             let outer = scan(&analysis.unfit, &body.locals, &body.block).outer;
@@ -1381,9 +1396,9 @@ pub(super) fn analyze(program: &mut Program) {
         walk::block(&mut func.body.block, &mut place);
     }
     for system in &mut program.systems {
-        if let Some(guard) = &mut system.guard {
-            walk::block(&mut guard.block, &mut place);
-        }
+        system.visit_header_bodies_mut(|_, body| {
+            walk::block(&mut body.block, &mut place);
+        });
         walk::block(&mut system.body.block, &mut place);
     }
     walk::block(&mut program.main.block, &mut place);

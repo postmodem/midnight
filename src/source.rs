@@ -334,6 +334,16 @@ pub fn with_builtins(sources: &mut SourceMap, items: Vec<ast::Item>) -> ast::Pro
             collect_names(&tokens, &mut names, &mut has_render);
         }
     }
+    let has_camera_clause = items.iter().any(|item| {
+        matches!(
+            item,
+            ast::Item::System(system)
+                if system
+                    .clauses
+                    .iter()
+                    .any(|clause| clause.kind == ast::SystemClauseKind::Camera)
+        )
+    });
     let window = has_render || WINDOW_NAMES.iter().any(|name| names.contains(*name));
     let keys = names.contains("Key") || names.contains("MouseButton");
     let mut parts = Vec::new();
@@ -343,7 +353,7 @@ pub fn with_builtins(sources: &mut SourceMap, items: Vec<ast::Item>) -> ast::Pro
     if window || names.contains("Filter") {
         parts.push(FILTER);
     }
-    if names.contains("Camera2D") {
+    if names.contains("Camera2D") || has_camera_clause {
         parts.push(CAMERA2D);
     }
     if window || keys {

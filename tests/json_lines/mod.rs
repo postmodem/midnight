@@ -596,6 +596,34 @@ fn answer_text(line: &Value) -> Result<Vec<String>, String> {
             )]
         }
         "draws" => {
+            let members = line.members().ok_or("a draws answer is an object")?;
+            let top_keys: Vec<&str> = members.iter().map(|(k, _)| k.as_str()).collect();
+            let mut expected_top = vec![
+                "kind",
+                "name",
+                "command",
+                "line",
+                "tick",
+                "frame_tick",
+                "width",
+                "height",
+                "background",
+            ];
+            let has_view = line.get("view").is_some();
+            if has_view {
+                expected_top.push("view");
+            }
+            let has_states = line.get("states").is_some();
+            if has_states {
+                expected_top.push("states");
+            }
+            expected_top.extend(["count", "from", "draws"]);
+            if top_keys != expected_top {
+                return Err(format!(
+                    "unexpected members in draws answer: {}",
+                    line.text()
+                ));
+            }
             let draws = line.array("draws")?;
             let count = line.int("count")?;
             let from = line.int("from")?;
@@ -619,6 +647,129 @@ fn answer_text(line: &Value) -> Result<Vec<String>, String> {
                     color_text(line.get("background").ok_or("no background")?)?
                 ),
             ];
+            let mut default_filter = "Crisp";
+            if let Some(view) = line.get("view") {
+                let vmembers = view.members().ok_or("`view` must be an object")?;
+                let vkeys: Vec<&str> = vmembers.iter().map(|(k, _)| k.as_str()).collect();
+                let mode = view.str("mode")?;
+                let mut expected_vkeys = vec!["mode"];
+                match mode {
+                    "fit" | "integer" => {
+                        expected_vkeys.extend(["width", "height", "letterbox"]);
+                    }
+                    "expand" => {
+                        expected_vkeys.extend(["width", "height"]);
+                    }
+                    "window" => {
+                        if view.get("filter").is_none() {
+                            return Err(format!(
+                                "`view` with mode `window` must include `filter`: {}",
+                                view.text()
+                            ));
+                        }
+                    }
+                    _ => return Err(format!("unknown view mode `{mode}`")),
+                }
+                if view.get("filter").is_some() {
+                    expected_vkeys.push("filter");
+                }
+                if vkeys != expected_vkeys {
+                    return Err(format!("unexpected members in `view`: {}", view.text()));
+                }
+                if mode != "window" {
+                    lines.push(format!(
+                        "  View.{mode}({}, {})",
+                        view.int("width")?,
+                        view.int("height")?
+                    ));
+                    if matches!(mode, "fit" | "integer") {
+                        lines.push(format!(
+                            "  View.letterbox = {}",
+                            color_text(view.get("letterbox").ok_or("no letterbox")?)?
+                        ));
+                    }
+                }
+                if let Some(filter) = view.get("filter") {
+                    let f = filter.as_str().ok_or("`filter` must be a string")?;
+                    if !matches!(f, "Pixel" | "Smooth") {
+                        return Err(format!("invalid non-default view filter `{f}`"));
+                    }
+                    default_filter = f;
+                    lines.push(format!("  View.filter = Filter::{f}"));
+                }
+            }
+            #[derive(Clone, PartialEq, Eq)]
+            struct ViewStateText {
+                layer: i64,
+                camera: Option<[String; 4]>,
+                filter: String,
+            }
+            let mut parsed_states: Vec<ViewStateText> = Vec::new();
+            if let Some(states) = line.get("states") {
+                let items = states.as_array().ok_or("`states` must be an array")?;
+                if items.is_empty() {
+                    return Err("`states` must be omitted when empty".to_string());
+                }
+                for st in items {
+                    let smembers = st.members().ok_or("state entry must be an object")?;
+                    let skeys: Vec<&str> = smembers.iter().map(|(k, _)| k.as_str()).collect();
+                    let mut expected_skeys = vec!["layer"];
+                    if st.get("camera").is_some() {
+                        expected_skeys.push("camera");
+                    }
+                    if st.get("filter").is_some() {
+                        expected_skeys.push("filter");
+                    }
+                    if skeys != expected_skeys {
+                        return Err(format!("unexpected members in state: {}", st.text()));
+                    }
+                    let layer = st.int("layer")?;
+                    let camera = if let Some(cam) = st.get("camera") {
+                        let cmembers = cam.members().ok_or("`camera` must be an object")?;
+                        let ckeys: Vec<&str> = cmembers.iter().map(|(k, _)| k.as_str()).collect();
+                        if ckeys != ["x", "y", "zoom", "angle"] {
+                            return Err(format!("unexpected members in camera: {}", cam.text()));
+                        }
+                        Some([
+                            number_text(cam.get("x").ok_or("no camera.x")?)?,
+                            number_text(cam.get("y").ok_or("no camera.y")?)?,
+                            number_text(cam.get("zoom").ok_or("no camera.zoom")?)?,
+                            number_text(cam.get("angle").ok_or("no camera.angle")?)?,
+                        ])
+                    } else {
+                        None
+                    };
+                    let filter = if let Some(fval) = st.get("filter") {
+                        let f = fval.as_str().ok_or("state `filter` must be a string")?;
+                        if !matches!(f, "Crisp" | "Pixel" | "Smooth") {
+                            return Err(format!("unknown filter `{f}`"));
+                        }
+                        if f == default_filter {
+                            return Err(format!(
+                                "state `filter` `{f}` equals default filter and must be omitted"
+                            ));
+                        }
+                        f.to_string()
+                    } else {
+                        default_filter.to_string()
+                    };
+                    if layer == 0 && camera.is_none() && filter == default_filter {
+                        return Err("default state must not appear in `states`".to_string());
+                    }
+                    parsed_states.push(ViewStateText {
+                        layer,
+                        camera,
+                        filter,
+                    });
+                }
+            }
+            let default_state = ViewStateText {
+                layer: 0,
+                camera: None,
+                filter: default_filter.to_string(),
+            };
+            let mut cur_state = default_state.clone();
+            let mut next_new_state = 0usize;
             for draw in draws {
                 let shape = draw.str("shape")?;
                 let (_, names) = SHAPES
@@ -627,7 +778,7 @@ fn answer_text(line: &Value) -> Result<Vec<String>, String> {
                     .ok_or_else(|| format!("no shape `{shape}`"))?;
                 let members = draw.members().ok_or("a draw is an object")?;
                 let keys: Vec<&str> = members.iter().map(|(key, _)| key.as_str()).collect();
-                let mut expected_keys = Vec::with_capacity(names.len() + 3);
+                let mut expected_keys = Vec::with_capacity(names.len() + 5);
                 expected_keys.push("shape");
                 expected_keys.extend_from_slice(names);
                 expected_keys.push("color");
@@ -635,8 +786,50 @@ fn answer_text(line: &Value) -> Result<Vec<String>, String> {
                 if has_angle {
                     expected_keys.push("angle");
                 }
+                let has_z = draw.get("z").is_some();
+                if has_z {
+                    expected_keys.push("z");
+                }
+                let state_idx = if let Some(sv) = draw.get("state") {
+                    expected_keys.push("state");
+                    let idx = sv.as_i64().ok_or("`state` must be an integer")?;
+                    if idx < 0 || (idx as usize) >= parsed_states.len() {
+                        return Err(format!("`state` index {idx} out of range"));
+                    }
+                    let u = idx as usize;
+                    if u > next_new_state {
+                        return Err(format!(
+                            "`states` not ordered by first appearance: saw {u} before {next_new_state}"
+                        ));
+                    }
+                    if u == next_new_state {
+                        next_new_state += 1;
+                    }
+                    Some(u)
+                } else {
+                    None
+                };
                 if keys != expected_keys {
                     return Err(format!("unexpected members in draw: {}", draw.text()));
+                }
+                let target_state = match state_idx {
+                    Some(idx) => &parsed_states[idx],
+                    None => &default_state,
+                };
+                if *target_state != cur_state {
+                    let mut st_parts = vec![format!("layer: {}", target_state.layer)];
+                    if let Some([x, y, zoom, angle]) = &target_state.camera {
+                        st_parts.push(format!(
+                            "camera: Camera2D(x: {x}, y: {y}, zoom: {zoom}, angle: {angle})"
+                        ));
+                    } else if cur_state.camera.is_some() {
+                        st_parts.push("camera: screen".to_string());
+                    }
+                    if target_state.filter != default_filter || cur_state.filter != default_filter {
+                        st_parts.push(format!("filter: Filter::{}", target_state.filter));
+                    }
+                    lines.push(format!("  View.state({})", st_parts.join(", ")));
+                    cur_state = target_state.clone();
                 }
                 let mut args = Vec::new();
                 for name in names.iter() {
@@ -657,7 +850,16 @@ fn answer_text(line: &Value) -> Result<Vec<String>, String> {
                         number_text(draw.get("angle").ok_or("no `angle`")?)?
                     ));
                 }
+                if has_z {
+                    args.push(format!(
+                        "z: {}",
+                        number_text(draw.get("z").ok_or("no `z`")?)?
+                    ));
+                }
                 lines.push(format!("  Draw.{shape}({})", args.join(", ")));
+            }
+            if next_new_state != parsed_states.len() {
+                return Err("`states` contains an unused entry".to_string());
             }
             lines
         }
@@ -1659,6 +1861,68 @@ mod tests {
         ] {
             let values: Vec<Value> = bad.iter().map(|line| parse_line(line).unwrap()).collect();
             assert!(tidy_text(&values).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn draws_view_states_and_z_round_trip_and_reject_bad_schema() {
+        let good = parse_line(concat!(
+            r#"{"kind":"answer","name":"draws","command":"draws","line":2,"tick":1,"frame_tick":1,"width":640,"height":400,"background":[16,16,32,255],"#,
+            r#""view":{"mode":"integer","width":320,"height":200,"letterbox":[4,4,10,255],"filter":"Pixel"},"#,
+            r#""states":[{"layer":0,"camera":{"x":160.0,"y":100.0,"zoom":1.5,"angle":0.0}},{"layer":10,"filter":"Crisp"}],"#,
+            r#""count":2,"from":0,"draws":["#,
+            r#"{"shape":"image","x":135.5,"y":44.5,"image":{"name":"CAR","flip_x":false,"flip_y":false},"scale":2.0,"color":[235,76,66,255],"angle":0.0,"z":48.0,"state":0},"#,
+            r#"{"shape":"text","x":8.0,"y":8.0,"text":"HI","size":12.0,"color":[255,255,255,255],"state":1}"#,
+            r#"]}"#,
+        ))
+        .unwrap();
+        assert_eq!(
+            runtime_text(&[good]).unwrap(),
+            concat!(
+                "midnight: drive: draws: 1 tick, 640x400, 2 draws\n",
+                "midnight: drive:   Window.background = Color(16, 16, 32, 255)\n",
+                "midnight: drive:   View.integer(320, 200)\n",
+                "midnight: drive:   View.letterbox = Color(4, 4, 10, 255)\n",
+                "midnight: drive:   View.filter = Filter::Pixel\n",
+                "midnight: drive:   View.state(layer: 0, camera: Camera2D(x: 160.0, y: 100.0, zoom: 1.5, angle: 0.0))\n",
+                "midnight: drive:   Draw.image(135.5, 44.5, CAR, 2.0, Color(235, 76, 66, 255), angle: 0.0, z: 48.0)\n",
+                "midnight: drive:   View.state(layer: 10, camera: screen, filter: Filter::Crisp)\n",
+                "midnight: drive:   Draw.text(8.0, 8.0, \"HI\", 12.0, Color(255, 255, 255, 255))\n",
+            )
+        );
+
+        let window_smooth = parse_line(concat!(
+            r#"{"kind":"answer","name":"draws","command":"draws","line":2,"tick":1,"frame_tick":1,"width":320,"height":200,"background":[0,0,0,255],"#,
+            r#""view":{"mode":"window","filter":"Smooth"},"#,
+            r#""count":1,"from":0,"draws":[{"shape":"circle","x":1.0,"y":2.0,"radius":3.0,"color":[1,2,3,255],"z":-0.0}]}"#,
+        ))
+        .unwrap();
+        assert_eq!(
+            runtime_text(&[window_smooth]).unwrap(),
+            concat!(
+                "midnight: drive: draws: 1 tick, 320x200, 1 draw\n",
+                "midnight: drive:   Window.background = Color(0, 0, 0, 255)\n",
+                "midnight: drive:   View.filter = Filter::Smooth\n",
+                "midnight: drive:   Draw.circle(1.0, 2.0, 3.0, Color(1, 2, 3, 255), z: -0.0)\n",
+            )
+        );
+
+        for bad in [
+            // `filter: "Crisp"` must be omitted from `view`.
+            r#"{"kind":"answer","name":"draws","command":"draws","line":2,"tick":1,"frame_tick":1,"width":320,"height":200,"background":[0,0,0,255],"view":{"mode":"fit","width":320,"height":200,"letterbox":[0,0,0,255],"filter":"Crisp"},"count":0,"from":0,"draws":[]}"#,
+            // `mode: "window"` requires `filter`.
+            r#"{"kind":"answer","name":"draws","command":"draws","line":2,"tick":1,"frame_tick":1,"width":320,"height":200,"background":[0,0,0,255],"view":{"mode":"window"},"count":0,"from":0,"draws":[]}"#,
+            // Empty `states` must be omitted.
+            r#"{"kind":"answer","name":"draws","command":"draws","line":2,"tick":1,"frame_tick":1,"width":320,"height":200,"background":[0,0,0,255],"states":[],"count":0,"from":0,"draws":[]}"#,
+            // Unused entry in `states`.
+            r#"{"kind":"answer","name":"draws","command":"draws","line":2,"tick":1,"frame_tick":1,"width":320,"height":200,"background":[0,0,0,255],"states":[{"layer":1},{"layer":2}],"count":1,"from":0,"draws":[{"shape":"circle","x":1.0,"y":2.0,"radius":3.0,"color":[1,2,3,255],"state":0}]}"#,
+            // Wrong key order (`state` before `z`).
+            r#"{"kind":"answer","name":"draws","command":"draws","line":2,"tick":1,"frame_tick":1,"width":320,"height":200,"background":[0,0,0,255],"states":[{"layer":1}],"count":1,"from":0,"draws":[{"shape":"circle","x":1.0,"y":2.0,"radius":3.0,"color":[1,2,3,255],"state":0,"z":1.0}]}"#,
+            // Wrong top-level key order (`states` before `view`).
+            r#"{"kind":"answer","name":"draws","command":"draws","line":2,"tick":1,"frame_tick":1,"width":320,"height":200,"background":[0,0,0,255],"states":[{"layer":1}],"view":{"mode":"expand","width":320,"height":200},"count":1,"from":0,"draws":[{"shape":"circle","x":1.0,"y":2.0,"radius":3.0,"color":[1,2,3,255],"state":0}]}"#,
+        ] {
+            let value = parse_line(bad).unwrap();
+            assert!(runtime_text(&[value]).is_err(), "{bad}");
         }
     }
 }

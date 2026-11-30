@@ -1,0 +1,32 @@
+# Independent `every` mixing draws with and without `z:` stays `Run::Cores` and
+# produces identical sorted output across all thread schedules.
+
+component Sprite
+  id: Int
+  y: Float
+  has_z: Bool
+end
+
+render system draw_sprites, layer: 0
+  w = Color(255, 255, 255)
+  every Sprite do |s|
+    if s.has_z
+      Draw.rect(s.id, s.y, 2, 2, w, z: s.y)
+    else
+      Draw.circle(s.id, s.y, 1, w)
+    end
+  end
+end
+
+# 90 sprites: some without z: (sort as 0.0), some negative z:, some positive z:, ties.
+90.times do |i|
+  if i % 3 == 0
+    spawn Sprite(i, 0.0, false)
+  else
+    spawn Sprite(i, (45 - i) * 0.5, true)
+  end
+end
+
+Window.open("ZCores", 160, 120)
+World.run
+puts "done"

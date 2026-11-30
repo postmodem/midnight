@@ -1,0 +1,21 @@
+# expect: `z:` is rejected inside a `gpu render system` and `strict gpu render system`
+# at: lines 13 and 19
+
+component P
+  x: Float32 = 0.0
+end
+
+WHITE = Color(255, 255, 255)
+Window.open("GpuZ", 64, 64)
+
+gpu render system gpu_z
+  every P do |p|
+    Draw.rect(p.x, 0, 4, 4, WHITE, z: 1.0)
+  end
+end
+
+strict gpu render system strict_gpu_z
+  every P do |p|
+    Draw.circle(p.x, 0, 2, WHITE, z: 2.0)
+  end
+end

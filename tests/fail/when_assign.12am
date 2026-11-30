@@ -5,5 +5,5 @@ resource Game
   x: Int = 0
 end
 
-system move when: Game.x = 1
+system move, when: Game.x = 1
 end

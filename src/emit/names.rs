@@ -131,6 +131,18 @@ pub fn guard(name: &str) -> String {
     format!("SG_{}", sanitize(name))
 }
 
+pub fn clause_layer(name: &str) -> String {
+    format!("SL_{}", sanitize(name))
+}
+
+pub fn clause_camera(name: &str) -> String {
+    format!("SC_{}", sanitize(name))
+}
+
+pub fn clause_filter(name: &str) -> String {
+    format!("SF_{}", sanitize(name))
+}
+
 pub fn constant(name: &str) -> String {
     format!("C_{}", sanitize(name))
 }

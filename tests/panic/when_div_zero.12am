@@ -4,7 +4,7 @@ resource Calc
   denom: Int = 0
 end
 
-system guarded when: 10 / Calc.denom > 1
+system guarded, when: 10 / Calc.denom > 1
   puts "unreachable"
 end
 
