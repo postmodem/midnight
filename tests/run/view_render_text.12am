@@ -1,0 +1,24 @@
+# Text-only permutation (MN_TEXT without MN_IMAGES): View.fit, View.filter,
+# Draw.text under Filter::Crisp, Filter::Pixel, and Filter::Smooth, including
+# rotated Camera2D and z: ordering.
+
+render system world_pixel, layer: 0, camera: Camera2D(x: 80.0, y: 50.0, zoom: 1.25, angle: 0.2), filter: Filter::Pixel
+  Draw.text(24.0, 26.0, "PIXEL\nCAM", 12.0, Color(240, 220, 90), z: 2.0)
+  Draw.rect(20.0, 22.0, 64.0, 34.0, Color(40, 60, 90), z: 1.0)
+end
+
+render system world_smooth, layer: 1, camera: Camera2D(x: 80.0, y: 50.0, zoom: 1.5, angle: -0.15), filter: Filter::Smooth
+  Draw.text(56.0, 56.0, "SMOOTH", 10.0, Color(120, 230, 180, 220))
+end
+
+render system hud, layer: 10, filter: Filter::Crisp
+  Draw.text(4.0, 4.0, "HUD 01", 12.0, Color(255, 255, 255))
+end
+
+Window.background = Color(18, 22, 34)
+View.letterbox = Color(6, 6, 10)
+View.fit(160, 100)
+View.filter = Filter::Pixel
+Window.open("ViewText", 220, 110)
+World.run
+puts "text-ok"

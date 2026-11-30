@@ -1,0 +1,73 @@
+# Plain shapes (no MN_TEXT, no MN_IMAGES): View.fit/integer/expand,
+# distinct letterbox vs. alpha-0 background (including tick 0 empty frame),
+# hardware scissor clipping, rotated Camera2D with Time.alpha interpolation,
+# degenerate camera and z: NaN omission, and Filter::Crisp/Pixel/Smooth.
+
+resource State
+  step: Int = 0
+  cam_x_prev: Float = 80.0
+  cam_x: Float = 80.0
+  cam_angle_prev: Float = 0.0
+  cam_angle: Float = 0.0
+end
+
+def nan_val -> Float
+  0.0 / 0.0
+end
+
+system advance
+  State.step += 1
+  State.cam_x_prev = State.cam_x
+  State.cam_angle_prev = State.cam_angle
+  State.cam_x = 80.0 + State.step.to_f * 10.0
+  State.cam_angle = State.step.to_f * 0.35
+  if State.step == 2
+    View.integer(160, 100)
+  elsif State.step == 3
+    View.expand(160, 100)
+  end
+end
+
+render system bg_scissor, layer: -10, filter: Filter::Crisp
+  # Oversized rect must be clipped strictly to the logical viewport.
+  Draw.rect(-40, -40, 240, 180, Color(28, 42, 68, 255))
+end
+
+def smooth_cam -> Camera2D
+  cx = State.cam_x_prev + (State.cam_x - State.cam_x_prev) * Time.alpha
+  ca = State.cam_angle_prev + (State.cam_angle - State.cam_angle_prev) * Time.alpha
+  Camera2D(x: cx, y: 50.0, zoom: 1.35, angle: ca)
+end
+
+render system world_smooth, layer: 0, camera: smooth_cam, filter: Filter::Smooth
+  # Upright & rotated rects, normal & sub-pixel circle/line, triangle & sliver, z: NaN.
+  Draw.rect(50.0, 28.0, 26.0, 18.0, Color(220, 80, 60), z: 2.0)
+  Draw.rect(86.0, 32.0, 24.0, 14.0, Color(60, 190, 120), angle: 0.45, z: 1.0)
+  Draw.circle(72.0, 62.0, 12.0, Color(240, 200, 50, 210), z: 3.0)
+  Draw.circle(96.0, 62.0, 0.25, Color(255, 255, 255), z: 3.5)
+  Draw.line(42.0, 22.0, 122.0, 78.0, 3.0, Color(100, 180, 255), z: 4.0)
+  Draw.line(42.0, 76.0, 122.0, 24.0, 0.35, Color(255, 140, 220), z: 4.5)
+  Draw.triangle(62.0, 20.0, 104.0, 24.0, 78.0, 48.0, Color(180, 120, 240, 200), z: 5.0)
+  Draw.triangle(48.0, 70.0, 118.0, 72.0, 83.0, 71.2, Color(255, 255, 180), z: 5.5)
+  Draw.rect(0.0, 0.0, 160.0, 100.0, Color(255, 0, 255), z: nan_val)
+end
+
+render system world_pixel, layer: 2, camera: Camera2D(x: 80.0, y: 50.0, zoom: 1.1, angle: 0.0), filter: Filter::Pixel
+  Draw.rect(18.0, 18.0, 16.0, 12.0, Color(240, 120, 40))
+  Draw.circle(26.0, 72.0, 7.5, Color(80, 220, 220))
+end
+
+render system degenerate_cam, layer: 5, camera: Camera2D(x: 80.0, y: 50.0, zoom: 0.0, angle: 0.0)
+  Draw.rect(0.0, 0.0, 160.0, 100.0, Color(255, 0, 0))
+end
+
+render system hud_crisp, layer: 10, filter: Filter::Crisp
+  Draw.rect(4.0, 4.0, 24.0, 6.0, Color(245, 245, 250))
+end
+
+Window.background = Color(20, 30, 50, 0)
+View.letterbox = Color(12, 8, 24)
+View.fit(160, 100)
+Window.open("ViewShapes", 240, 120)
+World.run
+puts "done"

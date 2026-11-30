@@ -80,12 +80,66 @@ pub struct ImageAsset {
     pub rgba: Vec<u8>,
 }
 
+/// Logical view scaling mode of a frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ViewMode {
+    #[default]
+    Window,
+    Fit(u32, u32),
+    Integer(u32, u32),
+    Expand(u32, u32),
+}
+
+/// 2D filter mode for a frame or span.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FilterMode {
+    #[default]
+    Crisp,
+    Pixel,
+    Smooth,
+}
+
+/// 2D camera state as written in `View.state(camera: Camera2D(...))`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Camera {
+    pub x: f64,
+    pub y: f64,
+    pub zoom: f64,
+    pub angle: f64,
+}
+
+/// Per-draw view state `(layer, camera, filter)`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ViewState {
+    pub layer: i64,
+    pub camera: Option<Camera>,
+    pub filter: FilterMode,
+}
+
+/// Frame-wide view configuration parsed from `draws` header lines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ViewConfig {
+    pub mode: ViewMode,
+    pub letterbox: [u8; 4],
+    pub filter: FilterMode,
+}
+
+impl Default for ViewConfig {
+    fn default() -> Self {
+        Self {
+            mode: ViewMode::Window,
+            letterbox: [0, 0, 0, 255],
+            filter: FilterMode::Crisp,
+        }
+    }
+}
+
 /// One draw: its shape, its numbers in the order of the statement's
 /// arguments (unused ones zero; for text `x`, `y` and `size`; for an image
 /// `x`, `y` and `scale`), its color, the text of a draw of text, the
 /// image of a draw of an image (`None` for other shapes and for `Image()`),
-/// and the optional rotation angle in radians for `Draw.rect` and
-/// `Draw.image`.
+/// the optional rotation angle in radians for `Draw.rect` and `Draw.image`,
+/// the optional `z:` sort key, and the active `ViewState` of the span.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Draw {
     pub shape: Shape,
@@ -94,15 +148,18 @@ pub struct Draw {
     pub text: String,
     pub image: Option<ImageRef>,
     pub angle: Option<f32>,
+    pub z: Option<f32>,
+    pub state: ViewState,
 }
 
 /// A frame as `draws` lists it: the window's size in points, its
-/// background and its draws in order.
-#[derive(Clone, Debug, PartialEq)]
+/// background, its logical view configuration, and its draws in order.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Frame {
     pub width: u32,
     pub height: u32,
     pub background: [u8; 4],
+    pub view: ViewConfig,
     pub draws: Vec<Draw>,
 }
 
@@ -116,6 +173,93 @@ fn color(text: &str) -> Option<([u8; 4], &str)> {
         .map(|byte| byte.parse().ok())
         .collect::<Option<_>>()?;
     Some((bytes.try_into().ok()?, rest))
+}
+
+fn parse_filter(text: &str) -> Option<FilterMode> {
+    match text {
+        "Filter::Crisp" => Some(FilterMode::Crisp),
+        "Filter::Pixel" => Some(FilterMode::Pixel),
+        "Filter::Smooth" => Some(FilterMode::Smooth),
+        _ => None,
+    }
+}
+
+fn parse_view_mode_line(line: &str) -> Option<ViewMode> {
+    let rest = line.strip_prefix("  View.")?;
+    let (mode_name, rest) = rest.split_once('(')?;
+    let inside = rest.strip_suffix(')')?;
+    let (ws, hs) = inside.split_once(", ")?;
+    let w = ws.parse::<u32>().ok().filter(|&v| v > 0)?;
+    let h = hs.parse::<u32>().ok().filter(|&v| v > 0)?;
+    match mode_name {
+        "fit" => Some(ViewMode::Fit(w, h)),
+        "integer" => Some(ViewMode::Integer(w, h)),
+        "expand" => Some(ViewMode::Expand(w, h)),
+        _ => None,
+    }
+}
+
+fn parse_f64_token(text: &str) -> Option<f64> {
+    match text {
+        "NaN" => Some(f64::NAN),
+        "Infinity" => Some(f64::INFINITY),
+        "-Infinity" => Some(f64::NEG_INFINITY),
+        _ => text.parse::<f64>().ok(),
+    }
+}
+
+fn parse_f32_token(text: &str) -> Option<f32> {
+    match text {
+        "NaN" => Some(f32::NAN),
+        "Infinity" => Some(f32::INFINITY),
+        "-Infinity" => Some(f32::NEG_INFINITY),
+        _ => text.parse::<f32>().ok(),
+    }
+}
+
+fn parse_view_state(line: &str, default_filter: FilterMode) -> Result<ViewState, String> {
+    let parsed = (|| {
+        let mut rest = line
+            .strip_prefix("  View.state(layer: ")?
+            .strip_suffix(')')?;
+        let (layer_str, after_layer) = match rest.split_once(", ") {
+            Some((l, r)) => (l, r),
+            None => (rest, ""),
+        };
+        let layer = layer_str.parse::<i64>().ok()?;
+        rest = after_layer;
+        let mut camera = None;
+        if let Some(after_cam) = rest.strip_prefix("camera: ") {
+            if let Some(after_screen) = after_cam.strip_prefix("screen") {
+                rest = after_screen.strip_prefix(", ").unwrap_or(after_screen);
+            } else if let Some(cam_body) = after_cam.strip_prefix("Camera2D(x: ") {
+                let (xs, cam_body) = cam_body.split_once(", y: ")?;
+                let (ys, cam_body) = cam_body.split_once(", zoom: ")?;
+                let (zs, cam_body) = cam_body.split_once(", angle: ")?;
+                let (as_, after_paren) = cam_body.split_once(')')?;
+                camera = Some(Camera {
+                    x: parse_f64_token(xs)?,
+                    y: parse_f64_token(ys)?,
+                    zoom: parse_f64_token(zs)?,
+                    angle: parse_f64_token(as_)?,
+                });
+                rest = after_paren.strip_prefix(", ").unwrap_or(after_paren);
+            } else {
+                return None;
+            }
+        }
+        let mut filter = default_filter;
+        if let Some(after_filter) = rest.strip_prefix("filter: ") {
+            filter = parse_filter(after_filter)?;
+            rest = "";
+        }
+        rest.is_empty().then_some(ViewState {
+            layer,
+            camera,
+            filter,
+        })
+    })();
+    parsed.ok_or_else(|| format!("not a view state: {line}"))
 }
 
 /// The string written in Midnight's quoted form at the start of `text`, as
@@ -169,8 +313,9 @@ fn page_size(head: &str) -> Option<(u32, u32)> {
 
 /// Reads the lines of one `draws` answer, or of several pages of one frame
 /// one after another, with or without `midnight: drive: ` before each.
-/// Every page must give the size and background of the first; the frame
-/// has the draws of every page in order.
+/// Every page must give the size, background, and view configuration of the
+/// first; each page resets its active `View.state(...)` to the frame default
+/// before listing draws.
 pub fn parse(answer: &str) -> Result<Frame, String> {
     let mut lines = answer
         .lines()
@@ -187,9 +332,43 @@ pub fn parse(answer: &str) -> Result<Frame, String> {
             .filter(|(_, rest)| rest.is_empty())
             .map(|(bytes, _)| bytes)
             .ok_or_else(|| format!("not a background: {line}"))?;
+        let mut view = ViewConfig::default();
+        if let Some(next_line) = lines.peek().copied()
+            && let Some(mode) = parse_view_mode_line(next_line)
+        {
+            lines.next();
+            view.mode = mode;
+            if matches!(mode, ViewMode::Fit(_, _) | ViewMode::Integer(_, _)) {
+                let lb_line = lines.next().unwrap_or_default();
+                view.letterbox = lb_line
+                    .strip_prefix("  View.letterbox = ")
+                    .and_then(color)
+                    .filter(|(_, rest)| rest.is_empty())
+                    .map(|(bytes, _)| bytes)
+                    .ok_or_else(|| format!("not a letterbox color: {lb_line}"))?;
+            }
+        }
+        if let Some(next_line) = lines.peek().copied()
+            && let Some(after) = next_line.strip_prefix("  View.filter = ")
+        {
+            lines.next();
+            view.filter =
+                parse_filter(after).ok_or_else(|| format!("not a view filter: {next_line}"))?;
+        }
+        let mut active_state = ViewState {
+            layer: 0,
+            camera: None,
+            filter: view.filter,
+        };
         let mut page = Vec::new();
         while let Some(line) = lines.next_if(|line| page_size(line).is_none()) {
-            page.push(parse_draw(line)?);
+            if line.starts_with("  View.state(") {
+                active_state = parse_view_state(line, view.filter)?;
+            } else {
+                let mut draw = parse_draw(line)?;
+                draw.state = active_state;
+                page.push(draw);
+            }
         }
         match &mut frame {
             None => {
@@ -197,12 +376,13 @@ pub fn parse(answer: &str) -> Result<Frame, String> {
                     width: size.0,
                     height: size.1,
                     background,
+                    view,
                     draws: page,
                 })
             }
             Some(frame)
-                if (frame.width, frame.height, frame.background)
-                    == (size.0, size.1, background) =>
+                if (frame.width, frame.height, frame.background, frame.view)
+                    == (size.0, size.1, background, view) =>
             {
                 frame.draws.extend(page)
             }
@@ -281,26 +461,37 @@ fn parse_draw(line: &str) -> Result<Draw, String> {
                 rest = after;
             }
             let (digits, after) = rest.split_once(", ")?;
-            *number = digits.parse().ok()?;
+            *number = parse_f32_token(digits)?;
             rest = after;
         }
         let (color, rest) = color(rest)?;
-        let (angle, rest) = if let Some(after) = rest.strip_prefix(", angle: ") {
+        let mut rest = rest.strip_suffix(')')?;
+        let mut angle = None;
+        if let Some(after) = rest.strip_prefix(", angle: ") {
             if shape != Shape::Rect && shape != Shape::Image {
                 return None;
             }
-            let digits = after.strip_suffix(')')?;
-            (Some(digits.parse::<f32>().ok()?), ")")
-        } else {
-            (None, rest)
-        };
-        (rest == ")").then_some(Draw {
+            let (digits, after_angle) = match after.split_once(", ") {
+                Some((d, _)) => (d, &after[d.len()..]),
+                None => (after, ""),
+            };
+            angle = Some(parse_f32_token(digits)?);
+            rest = after_angle;
+        }
+        let mut z = None;
+        if let Some(after) = rest.strip_prefix(", z: ") {
+            z = Some(parse_f32_token(after)?);
+            rest = "";
+        }
+        rest.is_empty().then_some(Draw {
             shape,
             n,
             color,
             text,
             image,
             angle,
+            z,
+            state: ViewState::default(),
         })
     })();
     draw.ok_or_else(|| format!("not a draw: {line}"))
@@ -947,6 +1138,7 @@ fn bounds(draw: &Draw) -> ((f32, f32), (f32, f32)) {
 
 /// The pixels, of `count` of `step` points each, whose centers may lie
 /// from `low` to `high`, with two more on each side.
+#[cfg(test)]
 fn pixel_span(low: f32, high: f32, step: f32, count: u32) -> std::ops::Range<u32> {
     if low.is_nan() || high.is_nan() {
         return 0..0;
@@ -960,11 +1152,568 @@ fn pixel_span(low: f32, high: f32, step: f32, count: u32) -> std::ops::Range<u32
     first as u32..last.max(first) as u32
 }
 
+struct Viewport {
+    vp_x: i64,
+    vp_y: i64,
+    vp_w: i64,
+    vp_h: i64,
+    view_w: f64,
+    view_h: f64,
+}
+
+/// Computes the physical viewport rectangle and logical view dimensions,
+/// matching `view_compute_rect` in `runtime/midnight_window_state.c`.
+fn compute_viewport(mode: ViewMode, ww: u32, wh: u32, pw: u32, ph: u32) -> Viewport {
+    let (ww, wh, pw, ph) = (i64::from(ww), i64::from(wh), i64::from(pw), i64::from(ph));
+    match mode {
+        ViewMode::Window => Viewport {
+            vp_x: 0,
+            vp_y: 0,
+            vp_w: pw,
+            vp_h: ph,
+            view_w: ww as f64,
+            view_h: wh as f64,
+        },
+        ViewMode::Integer(rw, rh) if pw >= i64::from(rw) && ph >= i64::from(rh) => {
+            let (rw, rh) = (i64::from(rw), i64::from(rh));
+            let k = (pw / rw).min(ph / rh);
+            let vp_w = rw * k;
+            let vp_h = rh * k;
+            Viewport {
+                vp_x: (pw - vp_w) / 2,
+                vp_y: (ph - vp_h) / 2,
+                vp_w,
+                vp_h,
+                view_w: rw as f64,
+                view_h: rh as f64,
+            }
+        }
+        ViewMode::Fit(rw, rh) | ViewMode::Integer(rw, rh) => {
+            let (rw, rh) = (i64::from(rw), i64::from(rh));
+            let (vp_w, vp_h) = if pw * rh <= ph * rw {
+                let h = ((2 * rh * pw + rw) / (2 * rw)).clamp(1, ph);
+                (pw, h)
+            } else {
+                let w = ((2 * rw * ph + rh) / (2 * rh)).clamp(1, pw);
+                (w, ph)
+            };
+            Viewport {
+                vp_x: (pw - vp_w) / 2,
+                vp_y: (ph - vp_h) / 2,
+                vp_w,
+                vp_h,
+                view_w: rw as f64,
+                view_h: rh as f64,
+            }
+        }
+        ViewMode::Expand(rw, rh) => {
+            let (rw, rh) = (i64::from(rw), i64::from(rh));
+            let (view_w, view_h) = if pw * rh <= ph * rw {
+                let scale = pw as f64 / rw as f64;
+                (rw as f64, ph as f64 / scale)
+            } else {
+                let scale = ph as f64 / rh as f64;
+                (pw as f64 / scale, rh as f64)
+            };
+            Viewport {
+                vp_x: 0,
+                vp_y: 0,
+                vp_w: pw,
+                vp_h: ph,
+                view_w,
+                view_h,
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Uniform2D {
+    inv_px: (f32, f32),
+    fwd_px: (f32, f32),
+    origin_px: (f32, f32),
+    cam_pos: (f32, f32),
+    cs: (f32, f32),
+    raw_identity: bool,
+    has_camera: bool,
+    rotated: bool,
+    degenerate_cam: bool,
+    filter: FilterMode,
+}
+
+impl Uniform2D {
+    fn new(frame: &Frame, pw: u32, ph: u32, vp: &Viewport, state: &ViewState) -> Self {
+        let mut u = Self {
+            inv_px: (0.0, 0.0),
+            fwd_px: (0.0, 0.0),
+            origin_px: (0.0, 0.0),
+            cam_pos: (0.0, 0.0),
+            cs: (1.0, 0.0),
+            raw_identity: false,
+            has_camera: state.camera.is_some(),
+            rotated: false,
+            degenerate_cam: false,
+            filter: state.filter,
+        };
+        if !u.has_camera
+            && vp.vp_x == 0
+            && vp.vp_y == 0
+            && vp.vp_w == i64::from(pw)
+            && vp.vp_h == i64::from(ph)
+            && vp.view_w == f64::from(frame.width)
+            && vp.view_h == f64::from(frame.height)
+        {
+            u.raw_identity = true;
+            u.inv_px = (
+                frame.width as f32 / pw as f32,
+                frame.height as f32 / ph as f32,
+            );
+            u.fwd_px = (
+                pw as f32 / frame.width as f32,
+                ph as f32 / frame.height as f32,
+            );
+            return u;
+        }
+        let Some(cam) = state.camera else {
+            u.inv_px = (
+                (vp.view_w / vp.vp_w as f64) as f32,
+                (vp.view_h / vp.vp_h as f64) as f32,
+            );
+            u.fwd_px = (
+                (vp.vp_w as f64 / vp.view_w) as f32,
+                (vp.vp_h as f64 / vp.view_h) as f32,
+            );
+            u.origin_px = (vp.vp_x as f32, vp.vp_y as f32);
+            return u;
+        };
+        let cx = cam.x as f32;
+        let cy = cam.y as f32;
+        let cz = cam.zoom as f32;
+        let ca = cam.angle as f32;
+        let mut ok = cam.x.is_finite()
+            && cam.y.is_finite()
+            && cam.zoom.is_finite()
+            && cam.angle.is_finite()
+            && cam.zoom > 0.0
+            && cx.is_finite()
+            && cy.is_finite()
+            && cz.is_finite()
+            && ca.is_finite()
+            && cz > 0.0;
+        let (mut inv_x, mut inv_y, mut fwd_x, mut fwd_y) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+        if ok {
+            inv_x = (vp.view_w / (vp.vp_w as f64 * cam.zoom)) as f32;
+            inv_y = (vp.view_h / (vp.vp_h as f64 * cam.zoom)) as f32;
+            fwd_x = ((vp.vp_w as f64 * cam.zoom) / vp.view_w) as f32;
+            fwd_y = ((vp.vp_h as f64 * cam.zoom) / vp.view_h) as f32;
+            ok = inv_x.is_finite()
+                && inv_y.is_finite()
+                && fwd_x.is_finite()
+                && fwd_y.is_finite()
+                && inv_x > 0.0
+                && inv_y > 0.0
+                && fwd_x > 0.0
+                && fwd_y > 0.0;
+        }
+        if !ok {
+            u.degenerate_cam = true;
+            return u;
+        }
+        u.inv_px = (inv_x, inv_y);
+        u.fwd_px = (fwd_x, fwd_y);
+        u.origin_px = (
+            (vp.vp_x as f64 + vp.vp_w as f64 * 0.5) as f32,
+            (vp.vp_y as f64 + vp.vp_h as f64 * 0.5) as f32,
+        );
+        u.cam_pos = (cx, cy);
+        let abits = ca.to_bits();
+        if (abits & 0x7f80_0000) != 0 {
+            let (s, c) = u32_sincosf(abits);
+            u.cs = (c, s);
+            u.rotated = true;
+        }
+        u
+    }
+
+    fn fwd_pt(&self, x: f32, y: f32) -> (f32, f32) {
+        if !self.has_camera {
+            return (
+                self.origin_px.0 + x * self.fwd_px.0,
+                self.origin_px.1 + y * self.fwd_px.1,
+            );
+        }
+        let dx = x - self.cam_pos.0;
+        let dy = y - self.cam_pos.1;
+        let (rx, ry) = if self.rotated {
+            (
+                dx * self.cs.0 + dy * self.cs.1,
+                -dx * self.cs.1 + dy * self.cs.0,
+            )
+        } else {
+            (dx, dy)
+        };
+        (
+            self.origin_px.0 + rx * self.fwd_px.0,
+            self.origin_px.1 + ry * self.fwd_px.1,
+        )
+    }
+
+    fn inv_pt_crisp(&self, px: f32, py: f32) -> (f32, f32) {
+        if self.raw_identity {
+            return (px * self.inv_px.0, py * self.inv_px.1);
+        }
+        if !self.has_camera {
+            return (
+                (px - self.origin_px.0) * self.inv_px.0,
+                (py - self.origin_px.1) * self.inv_px.1,
+            );
+        }
+        let uc = (px - self.origin_px.0) * self.inv_px.0;
+        let vc = (py - self.origin_px.1) * self.inv_px.1;
+        if self.rotated {
+            (
+                self.cam_pos.0 + (uc * self.cs.0 - vc * self.cs.1),
+                self.cam_pos.1 + (uc * self.cs.1 + vc * self.cs.0),
+            )
+        } else {
+            (self.cam_pos.0 + uc, self.cam_pos.1 + vc)
+        }
+    }
+
+    fn inv_pt_smooth(&self, px: f32, py: f32) -> (f32, f32) {
+        self.inv_pt_crisp(px, py)
+    }
+}
+
+fn projected_pixel_span(
+    bounds: ((f32, f32), (f32, f32)),
+    u: &Uniform2D,
+    sc_x: std::ops::Range<u32>,
+    sc_y: std::ops::Range<u32>,
+) -> (std::ops::Range<u32>, std::ops::Range<u32>) {
+    let ((x0, x1), (y0, y1)) = bounds;
+    let clamp_range = |lo: f32, hi: f32, sc: std::ops::Range<u32>| -> std::ops::Range<u32> {
+        let a = if lo.is_nan() {
+            sc.start
+        } else {
+            ((lo.floor() as i64).saturating_sub(2)).clamp(i64::from(sc.start), i64::from(sc.end))
+                as u32
+        };
+        let b = if hi.is_nan() {
+            sc.end
+        } else {
+            ((hi.ceil() as i64).saturating_add(2)).clamp(i64::from(sc.start), i64::from(sc.end))
+                as u32
+        };
+        a..b.max(a)
+    };
+    if !u.rotated {
+        let p_lo = u.fwd_pt(x0, y0);
+        let p_hi = u.fwd_pt(x1, y1);
+        (
+            clamp_range(p_lo.0, p_hi.0, sc_x),
+            clamp_range(p_lo.1, p_hi.1, sc_y),
+        )
+    } else if !x0.is_finite() || !x1.is_finite() || !y0.is_finite() || !y1.is_finite() {
+        (sc_x, sc_y)
+    } else {
+        let all = [
+            u.fwd_pt(x0, y0),
+            u.fwd_pt(x1, y0),
+            u.fwd_pt(x0, y1),
+            u.fwd_pt(x1, y1),
+        ];
+        if all.iter().any(|(x, y)| x.is_nan() || y.is_nan()) {
+            return (sc_x, sc_y);
+        }
+        let min_x = all.iter().map(|p| p.0).fold(f32::INFINITY, f32::min);
+        let max_x = all.iter().map(|p| p.0).fold(f32::NEG_INFINITY, f32::max);
+        let min_y = all.iter().map(|p| p.1).fold(f32::INFINITY, f32::min);
+        let max_y = all.iter().map(|p| p.1).fold(f32::NEG_INFINITY, f32::max);
+        (
+            clamp_range(min_x, max_x, sc_x),
+            clamp_range(min_y, max_y, sc_y),
+        )
+    }
+}
+
+fn len2(x: f32, y: f32) -> f32 {
+    (x * x + y * y).sqrt()
+}
+
+fn premul_over(out_rgb: [f32; 3], out_a: f32, pixel: &mut [u8]) {
+    let inv = 1.0 - out_a;
+    for (byte, &src) in pixel.iter_mut().zip(out_rgb.iter()).take(3) {
+        let dst = *byte as f32 / 255.0;
+        let v = (src + inv * dst).clamp(0.0, 1.0);
+        *byte = (v * 255.0 + 0.5).floor() as u8;
+    }
+    pixel[3] = 255;
+}
+
+fn tri_box_cov(q0: (f32, f32), q1: (f32, f32), q2: (f32, f32)) -> f32 {
+    let mut poly_a = [(0.0f32, 0.0f32); 8];
+    let mut poly_b = [(0.0f32, 0.0f32); 8];
+    poly_a[0] = q0;
+    poly_a[1] = q1;
+    poly_a[2] = q2;
+    let mut n = 3usize;
+
+    let mut m = 0usize;
+    for i in 0..n {
+        let a = poly_a[i];
+        let b = poly_a[if i + 1 == n { 0 } else { i + 1 }];
+        let ia = a.0 >= -0.5;
+        let ib = b.0 >= -0.5;
+        if ia != ib {
+            let t = (-0.5 - a.0) / (b.0 - a.0);
+            poly_b[m] = (-0.5, a.1 + (b.1 - a.1) * t);
+            m += 1;
+        }
+        if ib {
+            poly_b[m] = b;
+            m += 1;
+        }
+    }
+    if m < 3 {
+        return 0.0;
+    }
+
+    n = 0;
+    for i in 0..m {
+        let a = poly_b[i];
+        let b = poly_b[if i + 1 == m { 0 } else { i + 1 }];
+        let ia = a.0 <= 0.5;
+        let ib = b.0 <= 0.5;
+        if ia != ib {
+            let t = (0.5 - a.0) / (b.0 - a.0);
+            poly_a[n] = (0.5, a.1 + (b.1 - a.1) * t);
+            n += 1;
+        }
+        if ib {
+            poly_a[n] = b;
+            n += 1;
+        }
+    }
+    if n < 3 {
+        return 0.0;
+    }
+
+    m = 0;
+    for i in 0..n {
+        let a = poly_a[i];
+        let b = poly_a[if i + 1 == n { 0 } else { i + 1 }];
+        let ia = a.1 >= -0.5;
+        let ib = b.1 >= -0.5;
+        if ia != ib {
+            let t = (-0.5 - a.1) / (b.1 - a.1);
+            poly_b[m] = (a.0 + (b.0 - a.0) * t, -0.5);
+            m += 1;
+        }
+        if ib {
+            poly_b[m] = b;
+            m += 1;
+        }
+    }
+    if m < 3 {
+        return 0.0;
+    }
+
+    n = 0;
+    for i in 0..m {
+        let a = poly_b[i];
+        let b = poly_b[if i + 1 == m { 0 } else { i + 1 }];
+        let ia = a.1 <= 0.5;
+        let ib = b.1 <= 0.5;
+        if ia != ib {
+            let t = (0.5 - a.1) / (b.1 - a.1);
+            poly_a[n] = (a.0 + (b.0 - a.0) * t, 0.5);
+            n += 1;
+        }
+        if ib {
+            poly_a[n] = b;
+            n += 1;
+        }
+    }
+    if n < 3 {
+        return 0.0;
+    }
+
+    let mut area2 = 0.0f32;
+    for i in 0..n {
+        let a = poly_a[i];
+        let b = poly_a[if i + 1 == n { 0 } else { i + 1 }];
+        area2 += a.0 * b.1 - b.0 * a.1;
+    }
+    let area = (0.5 * area2).abs();
+    if area.is_nan() {
+        0.0
+    } else {
+        area.clamp(0.0, 1.0)
+    }
+}
+
+fn sharp_weight(f: f32, d: f32) -> f32 {
+    let d_c = d.clamp(1e-6, 1.0);
+    let u_lin = ((f - 0.5) / d_c + 0.5).clamp(0.0, 1.0);
+    u_lin * u_lin * (3.0 - 2.0 * u_lin)
+}
+
+fn shape_valid(draw: &Draw) -> bool {
+    let n = draw.n;
+    match draw.shape {
+        Shape::Rect => {
+            !n[0].is_nan()
+                && !n[1].is_nan()
+                && !n[2].is_nan()
+                && !n[3].is_nan()
+                && n[2] > 0.0
+                && n[3] > 0.0
+                && !matches!(rotation(draw.angle), Rotation::Invalid)
+        }
+        Shape::Circle => !n[0].is_nan() && !n[1].is_nan() && !n[2].is_nan() && n[2] > 0.0,
+        Shape::Line => {
+            !n[0].is_nan()
+                && !n[1].is_nan()
+                && !n[2].is_nan()
+                && !n[3].is_nan()
+                && !n[4].is_nan()
+                && n[4] > 0.0
+        }
+        Shape::Triangle => !n.iter().any(|v| v.is_nan()),
+        Shape::Text | Shape::Image => true,
+    }
+}
+
+fn smooth_shape_cov(draw: &Draw, u: &Uniform2D, p: (f32, f32), c: (f32, f32)) -> f32 {
+    let n = draw.n;
+    let s_px = 0.5 * (u.fwd_px.0 + u.fwd_px.1);
+    match draw.shape {
+        Shape::Rect => {
+            let rot = rotation(draw.angle);
+            let (v_cs, is_rot) = match rot {
+                Rotation::Upright => ((1.0f32, 0.0f32), false),
+                Rotation::Turned(s, cos) => ((cos, s), true),
+                Rotation::Invalid => return 0.0,
+            };
+            if !is_rot && !u.rotated {
+                let x1 = n[0] + n[2];
+                let y1 = n[1] + n[3];
+                if x1.is_nan() || y1.is_nan() {
+                    return 0.0;
+                }
+                let lo_px = u.fwd_pt(n[0], n[1]);
+                let hi_px = u.fwd_pt(x1, y1);
+                let cx = ((hi_px.0 - p.0).min(0.5) + (p.0 - lo_px.0).min(0.5)).clamp(0.0, 1.0);
+                let cy = ((hi_px.1 - p.1).min(0.5) + (p.1 - lo_px.1).min(0.5)).clamp(0.0, 1.0);
+                cx * cy
+            } else {
+                let net_cs = (
+                    v_cs.0 * u.cs.0 + v_cs.1 * u.cs.1,
+                    v_cs.1 * u.cs.0 - v_cs.0 * u.cs.1,
+                );
+                let center = (n[0] + n[2] * 0.5, n[1] + n[3] * 0.5);
+                let off = (c.0 - center.0, c.1 - center.1);
+                let (dx, dy) = if is_rot {
+                    (
+                        off.0 * v_cs.0 + off.1 * v_cs.1,
+                        off.1 * v_cs.0 - off.0 * v_cs.1,
+                    )
+                } else {
+                    off
+                };
+                let sx = len2(net_cs.0 * u.fwd_px.0, net_cs.1 * u.fwd_px.1);
+                let sy = len2(-net_cs.1 * u.fwd_px.0, net_cs.0 * u.fwd_px.1);
+                let lx = dx * sx;
+                let ly = dy * sy;
+                let hx = (n[2] * 0.5) * sx;
+                let hy = (n[3] * 0.5) * sy;
+                let cx = ((hx - lx).min(0.5) + (hx + lx).min(0.5)).clamp(0.0, 1.0);
+                let cy = ((hy - ly).min(0.5) + (hy + ly).min(0.5)).clamp(0.0, 1.0);
+                cx * cy
+            }
+        }
+        Shape::Circle => {
+            let center_px = u.fwd_pt(n[0], n[1]);
+            let r_px = n[2] * s_px;
+            let dist = len2(p.0 - center_px.0, p.1 - center_px.1);
+            let radial = ((r_px - dist).min(0.5) + (r_px + dist).min(0.5)).clamp(0.0, 1.0);
+            radial * (2.0 * r_px).min(1.0)
+        }
+        Shape::Line => {
+            let a_px = u.fwd_pt(n[0], n[1]);
+            let b_px = u.fwd_pt(n[2], n[3]);
+            let r_px = n[4] * 0.5 * s_px;
+            let ba = (b_px.0 - a_px.0, b_px.1 - a_px.1);
+            let pa = (p.0 - a_px.0, p.1 - a_px.1);
+            let l2 = ba.0 * ba.0 + ba.1 * ba.1;
+            let h = if l2 == 0.0 {
+                0.0
+            } else {
+                ((pa.0 * ba.0 + pa.1 * ba.1) / l2).clamp(0.0, 1.0)
+            };
+            let sd = len2(pa.0 - ba.0 * h, pa.1 - ba.1 * h);
+            ((r_px - sd).min(0.5) + (r_px + sd).min(0.5)).clamp(0.0, 1.0)
+        }
+        Shape::Triangle => {
+            let v0 = u.fwd_pt(n[0], n[1]);
+            let v1 = u.fwd_pt(n[2], n[3]);
+            let v2 = u.fwd_pt(n[4], n[5]);
+            let q0 = (v0.0 - p.0, v0.1 - p.1);
+            let q1 = (v1.0 - p.0, v1.1 - p.1);
+            let q2 = (v2.0 - p.0, v2.1 - p.1);
+            if ((q1.0 - q0.0) * (q2.1 - q0.1) - (q1.1 - q0.1) * (q2.0 - q0.0)).abs() == 0.0 {
+                0.0
+            } else {
+                tri_box_cov(q0, q1, q2)
+            }
+        }
+        Shape::Text | Shape::Image => 0.0,
+    }
+}
+
+fn smooth_cell_cov(cell: &Cell, u: &Uniform2D, c: (f32, f32)) -> f32 {
+    let tx = (c.0 - cell.x) / cell.u - cell.column as f32;
+    let ty = (c.1 - cell.y) / cell.u - cell.row as f32;
+    if !(-1.0..=7.0).contains(&tx) || !(-1.0..=13.0).contains(&ty) {
+        return 0.0;
+    }
+    let dx = len2(u.cs.0 * u.inv_px.0, -u.cs.1 * u.inv_px.1) / cell.u;
+    let dy = len2(u.cs.1 * u.inv_px.0, u.cs.0 * u.inv_px.1) / cell.u;
+    let tcx = tx - 0.5;
+    let tcy = ty - 0.5;
+    let bx = tcx.floor() as i32;
+    let by = tcy.floor() as i32;
+    let fx = tcx - bx as f32;
+    let fy = tcy - by as f32;
+    let wx = sharp_weight(fx, dx);
+    let wy = sharp_weight(fy, dy);
+    let rows = &font().glyphs[cell.glyph];
+    let sample = |col: i32, row: i32| -> f32 {
+        if !(0..6).contains(&col) || !(0..12).contains(&row) {
+            0.0
+        } else if rows[row as usize] & (1 << col) != 0 {
+            1.0
+        } else {
+            0.0
+        }
+    };
+    let g00 = sample(bx, by);
+    let g10 = sample(bx + 1, by);
+    let g01 = sample(bx, by + 1);
+    let g11 = sample(bx + 1, by + 1);
+    let top = g00 * (1.0 - wx) + g10 * wx;
+    let bot = g01 * (1.0 - wx) + g11 * wx;
+    top * (1.0 - wy) + bot * wy
+}
+
 /// Draws one `Draw.image` statement onto `picture`.
 fn render_image(
     draw: &Draw,
     images: &HashMap<String, ImageAsset>,
-    step: (f32, f32),
+    u: &Uniform2D,
+    sc_x: std::ops::Range<u32>,
+    sc_y: std::ops::Range<u32>,
     picture: &mut Picture,
 ) {
     let [x, y, scale, ..] = draw.n;
@@ -996,7 +1745,6 @@ fn render_image(
     }
     let (fx, fy, sw) = image.orientation();
     let (g, r_dim) = if sw { (h, w) } else { (w, h) };
-    let (step_x, step_y) = step;
     let ((x0, x1), (y0, y1), pivot) = match rot {
         Rotation::Upright => (
             (texel_bound(x, 0, scale), texel_bound(x, g, scale)),
@@ -1011,60 +1759,183 @@ fn render_image(
         }
         Rotation::Invalid => return,
     };
-    let columns = pixel_span(x0, x1, step_x, picture.width);
-    let rows = pixel_span(y0, y1, step_y, picture.height);
-    for j in rows {
-        let py = (j as f32 + 0.5) * step_y;
-        let upright_r = if pivot.is_none() {
-            match texel_index(y, r_dim, scale, py) {
-                Some(r) => Some(r),
-                None => continue,
+    let (columns, rows) = projected_pixel_span(((x0, x1), (y0, y1)), u, sc_x, sc_y);
+    if u.filter == FilterMode::Crisp {
+        for j in rows {
+            let py = j as f32 + 0.5;
+            for i in columns.clone() {
+                let px = i as f32 + 0.5;
+                let (cx_pt, cy_pt) = u.inv_pt_crisp(px, py);
+                let (col, row) = match pivot {
+                    None => {
+                        let Some(c) = texel_index(x, g, scale, cx_pt) else {
+                            continue;
+                        };
+                        let Some(r) = texel_index(y, r_dim, scale, cy_pt) else {
+                            continue;
+                        };
+                        (c, r)
+                    }
+                    Some((cx, cy, s, cos)) => {
+                        let (qx, qy) = inverse_rotate(cx_pt, cy_pt, cx, cy, s, cos);
+                        let Some(c) = texel_index(x, g, scale, qx) else {
+                            continue;
+                        };
+                        let Some(r) = texel_index(y, r_dim, scale, qy) else {
+                            continue;
+                        };
+                        (c, r)
+                    }
+                };
+                let gc = if fx { g - 1 - col } else { col };
+                let gr = if fy { r_dim - 1 - row } else { row };
+                let (tc, tr) = if sw { (gr, gc) } else { (gc, gr) };
+                let texel_at = ((oy + tr) as usize * asset.width as usize + (ox + tc) as usize) * 4;
+                let Some(t) = asset.rgba.get(texel_at..texel_at + 4) else {
+                    continue;
+                };
+                let m = tint([t[0], t[1], t[2], t[3]], draw.color);
+                if m[3] == 0 {
+                    continue;
+                }
+                let at = j as usize * picture.width as usize + i as usize;
+                let pixel = &mut picture.rgba[at * 4..at * 4 + 4];
+                if m[3] == 255 {
+                    pixel[..3].copy_from_slice(&m[..3]);
+                    pixel[3] = 255;
+                    picture.layers[at] = 0;
+                } else {
+                    for (byte, color) in pixel.iter_mut().zip(m).take(3) {
+                        *byte = over(m[3], color, *byte);
+                    }
+                    picture.layers[at] += 1;
+                }
             }
-        } else {
-            None
+        }
+        return;
+    }
+
+    let bw = (g as f32) * scale;
+    let bh = (r_dim as f32) * scale;
+    let (v_cs, is_rot) = match rot {
+        Rotation::Upright => ((1.0f32, 0.0f32), false),
+        Rotation::Turned(s, cos) => ((cos, s), true),
+        Rotation::Invalid => return,
+    };
+    let net_cs = (
+        v_cs.0 * u.cs.0 + v_cs.1 * u.cs.1,
+        v_cs.1 * u.cs.0 - v_cs.0 * u.cs.1,
+    );
+    let k = [
+        draw.color[0] as f32 / 255.0,
+        draw.color[1] as f32 / 255.0,
+        draw.color[2] as f32 / 255.0,
+        draw.color[3] as f32 / 255.0,
+    ];
+    let sample_pm = |gx_i: i32, gy_i: i32| -> [f32; 4] {
+        let mut gc = gx_i.clamp(0, g as i32 - 1) as u32;
+        let mut gr = gy_i.clamp(0, r_dim as i32 - 1) as u32;
+        if fx {
+            gc = g - 1 - gc;
+        }
+        if fy {
+            gr = r_dim - 1 - gr;
+        }
+        let (tc, tr) = if sw { (gr, gc) } else { (gc, gr) };
+        let texel_at = ((oy + tr) as usize * asset.width as usize + (ox + tc) as usize) * 4;
+        let Some(t) = asset.rgba.get(texel_at..texel_at + 4) else {
+            return [0.0; 4];
         };
+        let a = t[3] as f32 / 255.0;
+        [
+            (t[0] as f32 / 255.0) * a,
+            (t[1] as f32 / 255.0) * a,
+            (t[2] as f32 / 255.0) * a,
+            a,
+        ]
+    };
+
+    for j in rows {
+        let py = j as f32 + 0.5;
         for i in columns.clone() {
-            let px = (i as f32 + 0.5) * step_x;
-            let (c, r) = match pivot {
-                None => {
-                    let Some(c) = texel_index(x, g, scale, px) else {
-                        continue;
-                    };
-                    (c, upright_r.unwrap())
+            let px = i as f32 + 0.5;
+            let c = u.inv_pt_smooth(px, py);
+            let (qx, qy, edge_cov) = if !is_rot && !u.rotated {
+                let bx1 = x + bw;
+                let by1 = y + bh;
+                if bx1.is_nan() || by1.is_nan() {
+                    continue;
                 }
-                Some((cx, cy, s, cos)) => {
-                    let (qx, qy) = inverse_rotate(px, py, cx, cy, s, cos);
-                    let Some(c) = texel_index(x, g, scale, qx) else {
-                        continue;
-                    };
-                    let Some(r) = texel_index(y, r_dim, scale, qy) else {
-                        continue;
-                    };
-                    (c, r)
-                }
+                let lo_px = u.fwd_pt(x, y);
+                let hi_px = u.fwd_pt(bx1, by1);
+                let cx = ((hi_px.0 - px).min(0.5) + (px - lo_px.0).min(0.5)).clamp(0.0, 1.0);
+                let cy = ((hi_px.1 - py).min(0.5) + (py - lo_px.1).min(0.5)).clamp(0.0, 1.0);
+                (c.0, c.1, cx * cy)
+            } else {
+                let center = (x + bw * 0.5, y + bh * 0.5);
+                let off = (c.0 - center.0, c.1 - center.1);
+                let (dx, dy, qx, qy) = if is_rot {
+                    let dx = off.0 * v_cs.0 + off.1 * v_cs.1;
+                    let dy = off.1 * v_cs.0 - off.0 * v_cs.1;
+                    (dx, dy, center.0 + dx, center.1 + dy)
+                } else {
+                    (off.0, off.1, c.0, c.1)
+                };
+                let sx = len2(net_cs.0 * u.fwd_px.0, net_cs.1 * u.fwd_px.1);
+                let sy = len2(-net_cs.1 * u.fwd_px.0, net_cs.0 * u.fwd_px.1);
+                let lx = dx * sx;
+                let ly = dy * sy;
+                let hx = (bw * 0.5) * sx;
+                let hy = (bh * 0.5) * sy;
+                let cx = ((hx - lx).min(0.5) + (hx + lx).min(0.5)).clamp(0.0, 1.0);
+                let cy = ((hy - ly).min(0.5) + (hy + ly).min(0.5)).clamp(0.0, 1.0);
+                (qx, qy, cx * cy)
             };
-            let gc = if fx { g - 1 - c } else { c };
-            let gr = if fy { r_dim - 1 - r } else { r };
-            let (tc, tr) = if sw { (gr, gc) } else { (gc, gr) };
-            let texel_at = ((oy + tr) as usize * asset.width as usize + (ox + tc) as usize) * 4;
-            let Some(t) = asset.rgba.get(texel_at..texel_at + 4) else {
+            if edge_cov <= 0.0 || edge_cov.is_nan() {
                 continue;
+            }
+            let tx = (qx - x) / scale;
+            let ty = (qy - y) / scale;
+            let tcx = tx - 0.5;
+            let tcy = ty - 0.5;
+            let bx = tcx.floor() as i32;
+            let by = tcy.floor() as i32;
+            let frac_x = tcx - bx as f32;
+            let frac_y = tcy - by as f32;
+            let (wx, wy) = if u.filter == FilterMode::Pixel {
+                let dx = len2(net_cs.0 * u.inv_px.0, net_cs.1 * u.inv_px.1) / scale;
+                let dy = len2(-net_cs.1 * u.inv_px.0, net_cs.0 * u.inv_px.1) / scale;
+                (sharp_weight(frac_x, dx), sharp_weight(frac_y, dy))
+            } else {
+                (frac_x, frac_y)
             };
-            let m = tint([t[0], t[1], t[2], t[3]], draw.color);
-            if m[3] == 0 {
+            let t00 = sample_pm(bx, by);
+            let t10 = sample_pm(bx + 1, by);
+            let t01 = sample_pm(bx, by + 1);
+            let t11 = sample_pm(bx + 1, by + 1);
+            let mut pm = [0.0f32; 4];
+            for ch in 0..4 {
+                let top = t00[ch] * (1.0 - wx) + t10[ch] * wx;
+                let bot = t01[ch] * (1.0 - wx) + t11[ch] * wx;
+                pm[ch] = top * (1.0 - wy) + bot * wy;
+            }
+            let out_rgb = [
+                pm[0] * k[0] * k[3] * edge_cov,
+                pm[1] * k[1] * k[3] * edge_cov,
+                pm[2] * k[2] * k[3] * edge_cov,
+            ];
+            let out_a = pm[3] * k[3] * edge_cov;
+            if out_a <= 0.0 {
                 continue;
             }
             let at = j as usize * picture.width as usize + i as usize;
             let pixel = &mut picture.rgba[at * 4..at * 4 + 4];
-            if m[3] == 255 {
-                pixel[..3].copy_from_slice(&m[..3]);
-                pixel[3] = 255;
-                picture.layers[at] = 0;
+            premul_over(out_rgb, out_a, pixel);
+            let unblended = (wx == 0.0 || wx == 1.0) && (wy == 0.0 || wy == 1.0) && edge_cov == 1.0;
+            if out_a >= 1.0 {
+                picture.layers[at] = if unblended { 0 } else { 2 };
             } else {
-                for (byte, color) in pixel.iter_mut().zip(m).take(3) {
-                    *byte = over(m[3], color, *byte);
-                }
-                picture.layers[at] += 1;
+                picture.layers[at] += 2;
             }
         }
     }
@@ -1083,27 +1954,67 @@ pub fn render_with_images(
     pixel_height: u32,
     images: &HashMap<String, ImageAsset>,
 ) -> Picture {
+    let vp = compute_viewport(
+        frame.view.mode,
+        frame.width,
+        frame.height,
+        pixel_width,
+        pixel_height,
+    );
     let count = pixel_width as usize * pixel_height as usize;
-    let [r, g, b, _] = frame.background;
-    let mut picture = Picture {
-        width: pixel_width,
-        height: pixel_height,
-        rgba: [r, g, b, 255].repeat(count),
-        layers: vec![0u32; count],
+    let [bg_r, bg_g, bg_b, _] = frame.background;
+    let [lb_r, lb_g, lb_b, _] = frame.view.letterbox;
+    let has_bars = !(vp.vp_x == 0
+        && vp.vp_y == 0
+        && vp.vp_w == i64::from(pixel_width)
+        && vp.vp_h == i64::from(pixel_height));
+    let sc_x0 = vp.vp_x.clamp(0, i64::from(pixel_width)) as u32;
+    let sc_x1 = (vp.vp_x + vp.vp_w).clamp(0, i64::from(pixel_width)) as u32;
+    let sc_y0 = vp.vp_y.clamp(0, i64::from(pixel_height)) as u32;
+    let sc_y1 = (vp.vp_y + vp.vp_h).clamp(0, i64::from(pixel_height)) as u32;
+
+    let mut picture = if has_bars {
+        let mut rgba = [lb_r, lb_g, lb_b, 255].repeat(count);
+        for j in sc_y0..sc_y1 {
+            for i in sc_x0..sc_x1 {
+                let at = (j as usize * pixel_width as usize + i as usize) * 4;
+                rgba[at..at + 4].copy_from_slice(&[bg_r, bg_g, bg_b, 255]);
+            }
+        }
+        Picture {
+            width: pixel_width,
+            height: pixel_height,
+            rgba,
+            layers: vec![0u32; count],
+        }
+    } else {
+        Picture {
+            width: pixel_width,
+            height: pixel_height,
+            rgba: [bg_r, bg_g, bg_b, 255].repeat(count),
+            layers: vec![0u32; count],
+        }
     };
-    let step_x = frame.width as f32 / pixel_width as f32;
-    let step_y = frame.height as f32 / pixel_height as f32;
+
     for draw in &frame.draws {
+        if draw.z.is_some_and(f32::is_nan) {
+            continue;
+        }
         let a = draw.color[3];
         if a == 0 {
             continue;
         }
-        if draw.shape == Shape::Image {
-            render_image(draw, images, (step_x, step_y), &mut picture);
+        let u = Uniform2D::new(frame, pixel_width, pixel_height, &vp, &draw.state);
+        if u.degenerate_cam {
             continue;
         }
-        // A draw of text is the cells of its characters, which never
-        // overlap; any other draw is its shape.
+        if draw.shape == Shape::Image {
+            render_image(draw, images, &u, sc_x0..sc_x1, sc_y0..sc_y1, &mut picture);
+            continue;
+        }
+        if !shape_valid(draw) {
+            continue;
+        }
         let parts: Vec<(_, Option<Cell>)> = if draw.shape == Shape::Text {
             cells(draw)
                 .into_iter()
@@ -1112,30 +2023,68 @@ pub fn render_with_images(
         } else {
             vec![(bounds(draw), None)]
         };
-        for (((x0, x1), (y0, y1)), cell) in parts {
-            let columns = pixel_span(x0, x1, step_x, pixel_width);
-            let rows = pixel_span(y0, y1, step_y, pixel_height);
-            for j in rows {
-                let py = (j as f32 + 0.5) * step_y;
-                for i in columns.clone() {
-                    let px = (i as f32 + 0.5) * step_x;
-                    let hit = match &cell {
-                        Some(cell) => cell.covers(px, py),
-                        None => covers(draw, px, py),
-                    };
-                    if !hit {
-                        continue;
-                    }
-                    let at = j as usize * pixel_width as usize + i as usize;
-                    let pixel = &mut picture.rgba[at * 4..at * 4 + 4];
-                    if a == 255 {
-                        pixel[..3].copy_from_slice(&draw.color[..3]);
-                        picture.layers[at] = 0;
-                    } else {
-                        for (byte, color) in pixel.iter_mut().zip(draw.color).take(3) {
-                            *byte = over(a, color, *byte);
+        let col_f = [
+            draw.color[0] as f32 / 255.0,
+            draw.color[1] as f32 / 255.0,
+            draw.color[2] as f32 / 255.0,
+            draw.color[3] as f32 / 255.0,
+        ];
+        for (part_bounds, cell) in parts {
+            let (columns, rows) = projected_pixel_span(part_bounds, &u, sc_x0..sc_x1, sc_y0..sc_y1);
+            if u.filter == FilterMode::Crisp {
+                for j in rows {
+                    let py = j as f32 + 0.5;
+                    for i in columns.clone() {
+                        let px = i as f32 + 0.5;
+                        let (cx, cy) = u.inv_pt_crisp(px, py);
+                        let hit = match &cell {
+                            Some(cell) => cell.covers(cx, cy),
+                            None => covers(draw, cx, cy),
+                        };
+                        if !hit {
+                            continue;
                         }
-                        picture.layers[at] += 1;
+                        let at = j as usize * pixel_width as usize + i as usize;
+                        let pixel = &mut picture.rgba[at * 4..at * 4 + 4];
+                        if a == 255 {
+                            pixel[..3].copy_from_slice(&draw.color[..3]);
+                            picture.layers[at] = 0;
+                        } else {
+                            for (byte, color) in pixel.iter_mut().zip(draw.color).take(3) {
+                                *byte = over(a, color, *byte);
+                            }
+                            picture.layers[at] += 1;
+                        }
+                    }
+                }
+            } else {
+                for j in rows {
+                    let py = j as f32 + 0.5;
+                    for i in columns.clone() {
+                        let px = i as f32 + 0.5;
+                        let c = u.inv_pt_smooth(px, py);
+                        let cov = match &cell {
+                            Some(cell) => smooth_cell_cov(cell, &u, c),
+                            None => smooth_shape_cov(draw, &u, (px, py), c),
+                        };
+                        if cov <= 0.0 || cov.is_nan() {
+                            continue;
+                        }
+                        let a_eff = col_f[3] * cov;
+                        if a_eff <= 0.0 {
+                            continue;
+                        }
+                        let at = j as usize * pixel_width as usize + i as usize;
+                        let pixel = &mut picture.rgba[at * 4..at * 4 + 4];
+                        if cov >= 1.0 && a == 255 {
+                            pixel[..3].copy_from_slice(&draw.color[..3]);
+                            pixel[3] = 255;
+                            picture.layers[at] = 0;
+                        } else {
+                            let out_rgb = [col_f[0] * a_eff, col_f[1] * a_eff, col_f[2] * a_eff];
+                            premul_over(out_rgb, a_eff, pixel);
+                            picture.layers[at] += 2;
+                        }
                     }
                 }
             }
@@ -1145,8 +2094,8 @@ pub fn render_with_images(
 }
 
 /// Whether `rgba`, a frame from a device, agrees with `picture`: every
-/// pixel opaque, and each of its three bytes within the pixel's number of
-/// translucent layers of the picture's. Says where it does not.
+/// pixel opaque, and each of its three bytes within the pixel's tolerance
+/// of the picture's. Says where it does not.
 pub fn agrees(picture: &Picture, rgba: &[u8]) -> Result<(), String> {
     if rgba.len() != picture.rgba.len() {
         return Err(format!(
@@ -1172,7 +2121,7 @@ pub fn agrees(picture: &Picture, rgba: &[u8]) -> Result<(), String> {
         None => Ok(()),
         Some((at, got, want, layers)) => Err(format!(
             "{wrong} of {} pixels disagree; the first, column {} row {}, is {got:?} \
-             where the reference renderer has {want:?} under {layers} translucent draws",
+             where the reference renderer has {want:?} within tolerance {layers}",
             picture.layers.len(),
             at % picture.width as usize,
             at / picture.width as usize
@@ -1196,6 +2145,8 @@ mod tests {
             text: String::new(),
             image: None,
             angle: None,
+            z: None,
+            state: ViewState::default(),
         }
     }
 
@@ -1434,6 +2385,7 @@ mod tests {
                     width: 320,
                     height: 200,
                     background: [0, 0, 0, 255],
+                    view: ViewConfig::default(),
                     draws: vec![shape.clone()],
                 };
                 let picture = render(&frame, pixels.0, pixels.1);
@@ -1501,6 +2453,7 @@ mod tests {
             width: 2,
             height: 1,
             background: [0, 0, 0, 7],
+            view: ViewConfig::default(),
             draws: vec![
                 Draw {
                     color: [255, 255, 255, 128],
@@ -1700,6 +2653,7 @@ mod tests {
                         width: 320,
                         height: 200,
                         background: [0, 0, 0, 255],
+                        view: ViewConfig::default(),
                         draws: vec![draw.clone()],
                     };
                     let picture = render(&frame, pixels.0, pixels.1);
@@ -1811,6 +2765,7 @@ mod tests {
                 width: 128,
                 height: 128,
                 background: [0, 0, 0, 255],
+                view: ViewConfig::default(),
                 draws: vec![draw],
             };
             assert!(
@@ -2024,6 +2979,7 @@ mod tests {
                         width: 320,
                         height: 200,
                         background: [0, 0, 0, 255],
+                        view: ViewConfig::default(),
                         draws: vec![image_draw(
                             x,
                             y,
@@ -2069,6 +3025,7 @@ mod tests {
             width: 64,
             height: 64,
             background: [0, 0, 0, 255],
+            view: ViewConfig::default(),
             draws: vec![image_draw(
                 10.0,
                 20.0,
@@ -2095,6 +3052,7 @@ mod tests {
             width: 64,
             height: 64,
             background: [0, 0, 0, 255],
+            view: ViewConfig::default(),
             draws: vec![image_draw(
                 10.0,
                 20.0,
@@ -2141,6 +3099,7 @@ mod tests {
                         width: 320,
                         height: 200,
                         background: [0, 0, 0, 255],
+                        view: ViewConfig::default(),
                         draws: vec![image_draw(
                             x,
                             y,
@@ -2207,6 +3166,7 @@ mod tests {
                 width: 8002,
                 height: 1,
                 background: [0, 0, 0, 255],
+                view: ViewConfig::default(),
                 draws: vec![image_draw(
                     x,
                     y,
@@ -2247,6 +3207,7 @@ mod tests {
                 width: 320,
                 height: 2,
                 background: [0, 0, 0, 255],
+                view: ViewConfig::default(),
                 draws: vec![image_draw(
                     neg_x,
                     0.0,
@@ -2304,6 +3265,7 @@ mod tests {
                     width: size.0,
                     height: size.1,
                     background: [0, 0, 0, 255],
+                    view: ViewConfig::default(),
                     draws: vec![image_draw(
                         x,
                         y,
@@ -2395,6 +3357,7 @@ mod tests {
                 width: 16,
                 height: 16,
                 background: [0, 0, 0, 255],
+                view: ViewConfig::default(),
                 draws: vec![image_draw(
                     3.0,
                     4.0,
@@ -2426,6 +3389,7 @@ mod tests {
             width: 16,
             height: 16,
             background: [0, 0, 0, 255],
+            view: ViewConfig::default(),
             draws: vec![image_draw(
                 0.0,
                 0.0,
@@ -2478,6 +3442,7 @@ mod tests {
                 width: 4,
                 height: 1,
                 background: bg,
+                view: ViewConfig::default(),
                 draws: vec![
                     Draw {
                         color: under_rect,
@@ -2555,6 +3520,7 @@ mod tests {
                 width: 16,
                 height: 16,
                 background: [12, 34, 56, 255],
+                view: ViewConfig::default(),
                 draws: vec![d.clone()],
             };
             let picture = render_with_images(&frame, 16, 16, &images);
@@ -2570,6 +3536,7 @@ mod tests {
             width: 16,
             height: 16,
             background: [12, 34, 56, 255],
+            view: ViewConfig::default(),
             draws: vec![image_draw(0.0, 0.0, hero, 1.0, WHITE)],
         };
         assert!(
@@ -2610,6 +3577,7 @@ mod tests {
                         width: window_width,
                         height: image_scale,
                         background: [0, 0, 0, 255],
+                        view: ViewConfig::default(),
                         draws: vec![image_draw(
                             0.0,
                             0.0,
@@ -2894,6 +3862,7 @@ mod tests {
                 width: 64,
                 height: 64,
                 background: [0, 0, 0, 255],
+                view: ViewConfig::default(),
                 draws: vec![image_draw(ox as f32, oy as f32, Some(iref), 1.0, WHITE)],
             };
             let picture = render_with_images(&frame, 64, 64, &images);
@@ -2964,6 +3933,7 @@ mod tests {
             width: 300,
             height: 200,
             background: [0, 0, 0, 255],
+            view: ViewConfig::default(),
             draws: vec![draw(Shape::Rect, &[x, y, width, height])],
         };
         let want_rect = render(&upright_rect, 450, 300);
@@ -2997,6 +3967,7 @@ mod tests {
                 width: 300,
                 height: 200,
                 background: [0, 0, 0, 255],
+                view: ViewConfig::default(),
                 draws: vec![image_draw(x, y, iref.clone(), scale, WHITE)],
             };
             let want_img = render_with_images(&upright_img, 450, 300, &images);
@@ -3061,12 +4032,14 @@ mod tests {
                             width: 320,
                             height: 200,
                             background: [0, 0, 0, 255],
+                            view: ViewConfig::default(),
                             draws: vec![draw(Shape::Rect, &[x, y, bw, bh]).with_angle(angle)],
                         };
                         let img_frame = Frame {
                             width: 320,
                             height: 200,
                             background: [0, 0, 0, 255],
+                            view: ViewConfig::default(),
                             draws: vec![
                                 image_draw(x, y, Some(iref.clone()), scale, WHITE)
                                     .with_angle(angle),
@@ -3100,6 +4073,7 @@ mod tests {
                 width: 32,
                 height: 32,
                 background: bg,
+                view: ViewConfig::default(),
                 draws: vec![rect],
             };
             let rect_pic = render(&rect_frame, 32, 32);
@@ -3119,6 +4093,7 @@ mod tests {
                     width: 32,
                     height: 32,
                     background: bg,
+                    view: ViewConfig::default(),
                     draws: vec![img],
                 };
                 let img_pic = render_with_images(&img_frame, 32, 32, &images);
@@ -3153,6 +4128,7 @@ mod tests {
                 width: 64,
                 height: 64,
                 background: [0, 0, 0, 255],
+                view: ViewConfig::default(),
                 draws: vec![rect.clone()],
             };
             let rect_pic = render(&rect_frame, 64, 64);
@@ -3178,6 +4154,7 @@ mod tests {
                 width: 64,
                 height: 64,
                 background: [0, 0, 0, 255],
+                view: ViewConfig::default(),
                 draws: vec![img],
             };
             let img_pic = render_with_images(&img_frame, 64, 64, &images);
@@ -3201,6 +4178,199 @@ mod tests {
             }
             assert_eq!(painted, rect_drawn.len(), "angle={angle}");
         }
+    }
+
+    #[test]
+    fn view_headers_states_and_z_are_parsed_and_reset_per_page() {
+        let answer = "\
+midnight: drive: draws: 2 ticks, 640x400, 3 draws, 0 to 1
+midnight: drive:   Window.background = Color(16, 16, 32, 255)
+midnight: drive:   View.integer(320, 200)
+midnight: drive:   View.letterbox = Color(4, 4, 10, 255)
+midnight: drive:   View.filter = Filter::Pixel
+midnight: drive:   View.state(layer: 0, camera: Camera2D(x: 160.0, y: 100.0, zoom: 1.5, angle: 0.25))
+midnight: drive:   Draw.rect(10.0, 20.0, 30.0, 40.0, Color(255, 0, 0, 255), angle: 0.5, z: -0.0)
+midnight: drive:   View.state(layer: 10, camera: screen, filter: Filter::Crisp)
+midnight: drive:   Draw.circle(5.0, 6.0, 2.0, Color(0, 255, 0, 255), z: NaN)
+midnight: drive: draws from 2: 2 ticks, 640x400, 3 draws, 2 to 2
+midnight: drive:   Window.background = Color(16, 16, 32, 255)
+midnight: drive:   View.integer(320, 200)
+midnight: drive:   View.letterbox = Color(4, 4, 10, 255)
+midnight: drive:   View.filter = Filter::Pixel
+midnight: drive:   Draw.line(0.0, 0.0, 10.0, 10.0, 1.0, Color(0, 0, 255, 255), z: 5.0)
+";
+        let frame = parse(answer).unwrap();
+        assert_eq!(frame.view.mode, ViewMode::Integer(320, 200));
+        assert_eq!(frame.view.letterbox, [4, 4, 10, 255]);
+        assert_eq!(frame.view.filter, FilterMode::Pixel);
+        assert_eq!(frame.draws.len(), 3);
+        assert_eq!(
+            frame.draws[0].state,
+            ViewState {
+                layer: 0,
+                camera: Some(Camera {
+                    x: 160.0,
+                    y: 100.0,
+                    zoom: 1.5,
+                    angle: 0.25,
+                }),
+                filter: FilterMode::Pixel,
+            }
+        );
+        assert_eq!(frame.draws[0].angle, Some(0.5));
+        assert!(frame.draws[0].z.unwrap() == 0.0 && frame.draws[0].z.unwrap().is_sign_negative());
+        assert_eq!(
+            frame.draws[1].state,
+            ViewState {
+                layer: 10,
+                camera: None,
+                filter: FilterMode::Crisp,
+            }
+        );
+        assert!(frame.draws[1].z.unwrap().is_nan());
+        // Page 2 resets state back to frame default (layer 0, screen, Filter::Pixel).
+        assert_eq!(
+            frame.draws[2].state,
+            ViewState {
+                layer: 0,
+                camera: None,
+                filter: FilterMode::Pixel,
+            }
+        );
+        assert_eq!(frame.draws[2].z, Some(5.0));
+    }
+
+    #[test]
+    fn nan_z_and_degenerate_camera_cover_nothing() {
+        let mut nan_draw = draw(Shape::Rect, &[0.0, 0.0, 16.0, 16.0]);
+        nan_draw.z = Some(f32::NAN);
+        let mut deg_draws = vec![nan_draw];
+        for cam in [
+            Camera {
+                x: 8.0,
+                y: 8.0,
+                zoom: 0.0,
+                angle: 0.0,
+            },
+            Camera {
+                x: 8.0,
+                y: 8.0,
+                zoom: -2.0,
+                angle: 0.0,
+            },
+            Camera {
+                x: f64::NAN,
+                y: 8.0,
+                zoom: 1.0,
+                angle: 0.0,
+            },
+            Camera {
+                x: 8.0,
+                y: 8.0,
+                zoom: 1.0,
+                angle: f64::INFINITY,
+            },
+        ] {
+            let mut d = draw(Shape::Rect, &[0.0, 0.0, 16.0, 16.0]);
+            d.state.camera = Some(cam);
+            deg_draws.push(d);
+        }
+        let frame = Frame {
+            width: 16,
+            height: 16,
+            background: [10, 20, 30, 255],
+            view: ViewConfig::default(),
+            draws: deg_draws,
+        };
+        let pic = render(&frame, 16, 16);
+        assert_eq!(pic.rgba, [10, 20, 30, 255].repeat(256));
+    }
+
+    #[test]
+    fn view_letterbox_and_scissor_clip_draws() {
+        let frame = Frame {
+            width: 30,
+            height: 25,
+            background: [10, 20, 30, 255],
+            view: ViewConfig {
+                mode: ViewMode::Integer(10, 10),
+                letterbox: [1, 2, 3, 255],
+                filter: FilterMode::Crisp,
+            },
+            draws: vec![draw(Shape::Rect, &[-10.0, -10.0, 30.0, 30.0]).with([200, 100, 50, 255])],
+        };
+        // k = 2 -> vp = 20x20 centered at (5, 2) inside 30x25.
+        let pic = render(&frame, 30, 25);
+        for j in 0..25u32 {
+            for i in 0..30u32 {
+                let at = (j * 30 + i) as usize * 4;
+                let inside = (5..25).contains(&i) && (2..22).contains(&j);
+                let want = if inside {
+                    [200, 100, 50, 255]
+                } else {
+                    [1, 2, 3, 255]
+                };
+                assert_eq!(&pic.rgba[at..at + 4], &want, "({i}, {j})");
+            }
+        }
+    }
+
+    #[test]
+    fn smooth_shapes_and_premultiplied_images_no_dark_halos_or_sheet_bleed() {
+        // 2x1 sheet (2 frames of 2x1 each): frame 0 has opaque red next to
+        // transparent green (0, 255, 0, 0); frame 1 is opaque bright green.
+        let sheet = ImageAsset {
+            width: 4,
+            height: 1,
+            cell_width: 2,
+            cell_height: 1,
+            columns: 2,
+            frames: 2,
+            rgba: vec![
+                255, 0, 0, 255, 0, 255, 0, 0, // frame 0
+                0, 255, 0, 255, 0, 255, 0, 255, // frame 1
+            ],
+        };
+        let mut images = HashMap::new();
+        images.insert("S".to_string(), sheet);
+        let mut img_draw = image_draw(
+            0.0,
+            0.0,
+            Some(image_ref("S", Some(0), false, false)),
+            2.0,
+            WHITE,
+        );
+        img_draw.state.filter = FilterMode::Smooth;
+        let frame = Frame {
+            width: 4,
+            height: 2,
+            background: [255, 255, 255, 255],
+            view: ViewConfig {
+                mode: ViewMode::Window,
+                letterbox: [0, 0, 0, 255],
+                filter: FilterMode::Smooth,
+            },
+            draws: vec![img_draw],
+        };
+        let pic = render_with_images(&frame, 4, 2, &images);
+        // Every pixel must have zero green darkening below its blue channel
+        // (no dark halo and no green bleed from frame 1 or transparent RGB).
+        for px in pic.rgba.chunks_exact(4) {
+            assert_eq!(px[0], 255, "red stays 255 over white: {px:?}");
+            assert_eq!(px[1], px[2], "no green tint bleed: {px:?}");
+        }
+        // Aligned upright rect under Filter::Smooth has exact 0 tolerance inside.
+        let mut rect = draw(Shape::Rect, &[1.0, 1.0, 2.0, 2.0]).with([10, 20, 30, 255]);
+        rect.state.filter = FilterMode::Smooth;
+        let rect_frame = Frame {
+            width: 4,
+            height: 4,
+            background: [0, 0, 0, 255],
+            view: ViewConfig::default(),
+            draws: vec![rect],
+        };
+        let rect_pic = render(&rect_frame, 4, 4);
+        assert!(rect_pic.layers.iter().all(|&l| l == 0));
     }
 
     impl Draw {

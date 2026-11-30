@@ -1,0 +1,12 @@
+draws: 1 tick, 220x110, 4 draws
+  Window.background = Color(18, 22, 34, 255)
+  View.fit(160, 100)
+  View.letterbox = Color(6, 6, 10, 255)
+  View.filter = Filter::Pixel
+  View.state(layer: 0, camera: Camera2D(x: 80.0, y: 50.0, zoom: 1.25, angle: 0.2))
+  Draw.rect(20.0, 22.0, 64.0, 34.0, Color(40, 60, 90, 255), z: 1.0)
+  Draw.text(24.0, 26.0, "PIXEL\nCAM", 12.0, Color(240, 220, 90, 255), z: 2.0)
+  View.state(layer: 1, camera: Camera2D(x: 80.0, y: 50.0, zoom: 1.5, angle: -0.15), filter: Filter::Smooth)
+  Draw.text(56.0, 56.0, "SMOOTH", 10.0, Color(120, 230, 180, 220))
+  View.state(layer: 10, camera: screen, filter: Filter::Crisp)
+  Draw.text(4.0, 4.0, "HUD 01", 12.0, Color(255, 255, 255, 255))

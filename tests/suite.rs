@@ -2981,6 +2981,97 @@ fn window_drawn() {
     ));
 }
 
+/// GPU mode: forces `records_send` in `runtime/midnight_render_2d.c` to flush
+/// every 4 draw records via `-DMN_RECORDS_CAP=4`, verifying that reopening
+/// the render pass restores the active pipeline (`Filter::Smooth` / `Pixel` /
+/// `Crisp`), active dynamic camera uniform offset, and letterbox scissor rect.
+#[test]
+fn window_records_flush_restores_state() {
+    let Some(device) = Device::from_env() else {
+        return;
+    };
+    let base_flags = std::env::var("MIDNIGHT_GPU_FLAGS")
+        .expect("GPU mode needs MIDNIGHT_GPU_FLAGS, which the dev shell and the flake set");
+    let capped_flags = format!("{base_flags} -DMN_RECORDS_CAP=4");
+    let dir = scratch("records-flush");
+    let source = dir.join("flush.12am");
+    std::fs::write(
+        &source,
+        "\
+render system world, layer: 0, camera: Camera2D(x: 80.0, y: 50.0, zoom: 1.2, angle: 0.3), filter: Filter::Smooth
+  i = 0
+  while i < 12
+    x = -30.0 + i.to_f * 18.0
+    Draw.rect(x, 10.0, 22.0, 80.0, Color(40 + i * 15, 110, 200 - i * 10, 210), angle: 0.2)
+    i += 1
+  end
+end
+
+render system overlay, layer: 1, filter: Filter::Crisp
+  j = 0
+  while j < 8
+    Draw.rect(-20.0 + j.to_f * 24.0, -10.0, 16.0, 120.0, Color(230, 80 + j * 15, 60, 180))
+    j += 1
+  end
+end
+
+Window.background = Color(20, 30, 48)
+View.letterbox = Color(10, 6, 18)
+View.fit(160, 100)
+Window.open(\"Flush\", 240, 120)
+World.run
+",
+    )
+    .expect("write flush program");
+
+    for mode in MODES {
+        let exe = std::path::absolute(exe_path(&dir, &source, mode)).expect("absolute path");
+        let mut cmd = midnight();
+        cmd.arg("build").arg(&source).arg("-o").arg(&exe);
+        if mode == Mode::Debug {
+            cmd.arg("--debug");
+        }
+        cmd.env("MIDNIGHT_GPU_FLAGS", &capped_flags);
+        let out = cmd.output().expect("build flush program");
+        assert!(
+            out.status.success(),
+            "build ({mode:?}) failed:\n{}",
+            text(&out.stderr)
+        );
+        for scale in [None, Some("1.5")] {
+            let files = dir.join(format!("run-{mode:?}-{}", scale.unwrap_or("1")));
+            std::fs::create_dir_all(&files).expect("create capture dir");
+            let drive = files.join("commands.drive");
+            let script = match scale {
+                Some(s) => format!("scale {s}\ntick\ndraws\ncapture flush.png\nclose\ntick\n"),
+                None => "tick\ndraws\ncapture flush.png\nclose\ntick\n".to_string(),
+            };
+            std::fs::write(&drive, script).expect("write drive");
+            let mut command = Command::new(&exe);
+            command
+                .env("MIDNIGHT_WINDOW", "headless")
+                .env("MIDNIGHT_DRIVE", &drive);
+            no_display(&mut command);
+            on_device(&mut command, device);
+            command.current_dir(&files);
+            let mut run = run_within(&mut command, RUN_LIMIT);
+            device_said(&mut run, device).expect("device info");
+            assert_eq!(
+                (run.status, run.stderr.as_str()),
+                (Some(0), ""),
+                "flush ({mode:?}, scale {scale:?}) failed:\n--- answers\n{}--- stderr\n{}",
+                run.drive,
+                run.stderr
+            );
+            let count = check_drawn(&run.drive, &files, &HashMap::new()).unwrap_or_else(|e| {
+                panic!("flush ({mode:?}, scale {scale:?}) mismatch: {e}");
+            });
+            assert_eq!(count, 1);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The CRC-32 of PNG and of zlib's gzip.
 fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = !0u32;
@@ -3210,7 +3301,7 @@ fn frame_crc(width: u32, height: u32, rgb: [u8; 3]) -> u32 {
         width,
         height,
         background: [rgb[0], rgb[1], rgb[2], 255],
-        draws: Vec::new(),
+        ..render::Frame::default()
     };
     crc32(&render::render(&frame, width, height).rgba)
 }

@@ -44,12 +44,45 @@ static const uint8_t mn_image_bytes[] = {
 #endif
 #endif
 
+typedef struct MnUniform2D {
+    float inv_px[2];
+    float fwd_px[2];
+    float origin_px[2];
+    float cam_pos[2];
+    float cs[2];
+    float vp_lo_px[2];
+    float vp_hi_px[2];
+    float pixels[2];
+    uint32_t flags;
+    uint32_t pad0;
+    uint32_t pad1;
+    uint32_t pad2;
+} MnUniform2D;
+
+_Static_assert(sizeof(MnUniform2D) == 80, "MnUniform2D must be 80 bytes");
+
+typedef struct PassState {
+    WGPURenderPipeline pipeline;
+    uint32_t dyn_offset;
+    uint32_t scissor_x;
+    uint32_t scissor_y;
+    uint32_t scissor_w;
+    uint32_t scissor_h;
+} PassState;
+
 static struct {
-    /* What renders shapes: the pipeline, its uniform buffer and their
-     * binding, and the buffer that records from CPU memory are sent to,
-     * with how many it holds. */
+    /* What renders shapes: the Crisp pipeline, lazy Pixel/Smooth pipeline,
+     * shader module and layouts, dynamic uniform buffer and CPU staging
+     * buffer, bind group, and the vertex buffer for CPU draw records. */
     WGPURenderPipeline shapes;
+    WGPURenderPipeline shapes_smooth;
+    WGPUShaderModule shape_module;
+    WGPUBindGroupLayout shape_bind_layout;
+    WGPUPipelineLayout shape_pipeline_layout;
     WGPUBuffer shape_uniform;
+    uint32_t uniform_stride;
+    size_t uniform_capacity;
+    uint8_t *uniform_staging;
     WGPUBuffer shape_zeros;
     WGPUBindGroup shape_group;
     WGPUBuffer records;
@@ -64,6 +97,8 @@ static struct {
     /* The image texels and declaration table, bound in the shape pipeline. */
     WGPUBuffer image_texels;
     WGPUBuffer image_table;
+    uint64_t image_texels_size;
+    uint64_t image_table_size;
 #endif
 } win;
 
@@ -93,23 +128,250 @@ static WGPUStringView view(const char *text) {
     return (WGPUStringView){text, WGPU_STRLEN};
 }
 
+/* ---- Exact pure-u32 32-bit sin/cos for Camera2D uniforms ----------------- */
+
+static uint32_t f32_to_u32(float x) {
+    uint32_t b;
+    memcpy(&b, &x, sizeof b);
+    return b;
+}
+
+static float u32_to_f32(uint32_t b) {
+    float x;
+    memcpy(&x, &b, sizeof x);
+    return x;
+}
+
+static uint32_t clz32(uint32_t x) {
+    uint32_t n = 0;
+    if ((x & 0xffff0000u) == 0u) {
+        n += 16u;
+        x <<= 16u;
+    }
+    if ((x & 0xff000000u) == 0u) {
+        n += 8u;
+        x <<= 8u;
+    }
+    if ((x & 0xf0000000u) == 0u) {
+        n += 4u;
+        x <<= 4u;
+    }
+    if ((x & 0xc0000000u) == 0u) {
+        n += 2u;
+        x <<= 2u;
+    }
+    if ((x & 0x80000000u) == 0u) {
+        n += 1u;
+    }
+    return n;
+}
+
+static void mul32x32(uint32_t a, uint32_t b, uint32_t *hi, uint32_t *lo) {
+    uint32_t a0 = a & 0xffffu;
+    uint32_t a1 = a >> 16u;
+    uint32_t b0 = b & 0xffffu;
+    uint32_t b1 = b >> 16u;
+    uint32_t p00 = a0 * b0;
+    uint32_t p01 = a0 * b1;
+    uint32_t p10 = a1 * b0;
+    uint32_t p11 = a1 * b1;
+    uint32_t mid = (p00 >> 16u) + (p01 & 0xffffu) + (p10 & 0xffffu);
+    *lo = (p00 & 0xffffu) | (mid << 16u);
+    *hi = p11 + (p01 >> 16u) + (p10 >> 16u) + (mid >> 16u);
+}
+
+static uint32_t mulhi_u32(uint32_t a, uint32_t b) {
+    uint32_t hi, lo;
+    mul32x32(a, b, &hi, &lo);
+    return hi + (lo >> 31u);
+}
+
+static uint32_t pack_f32_u32(uint32_t sign, int32_t exp, uint32_t sig,
+                             uint32_t sticky) {
+    uint32_t mant = sig >> 8u;
+    uint32_t rem = sig & 0xffu;
+    if (rem > 0x80u || (rem == 0x80u && (sticky != 0u || (mant & 1u) != 0u))) {
+        mant += 1u;
+        if (mant == 0x01000000u) {
+            mant = 0x00800000u;
+            exp += 1;
+        }
+    }
+    int32_t bexp = exp + 127;
+    if (bexp >= 255) return sign | 0x7f800000u;
+    if (bexp <= 0) return sign;
+    return sign | ((uint32_t)bexp << 23u) | (mant & 0x007fffffu);
+}
+
+static uint32_t eval_s_minimax(uint32_t uu) {
+    uint32_t p = 0x00052f21u;
+    p = 0x0099654fu - mulhi_u32(p, uu);
+    p = 0x0a335dd6u - mulhi_u32(p, uu);
+    p = 0x52aef396u - mulhi_u32(p, uu);
+    p = 0xc90fdaa2u - mulhi_u32(p, uu);
+    return p;
+}
+
+static uint32_t eval_c_minimax(uint32_t uu) {
+    uint32_t p = 0x0000d077u;
+    p = 0x001e1e7du - mulhi_u32(p, uu);
+    p = 0x02aba774u - mulhi_u32(p, uu);
+    p = 0x20783e0fu - mulhi_u32(p, uu);
+    p = 0x9de9e64eu - mulhi_u32(p, uu);
+    p = 0x80000000u - mulhi_u32(p, uu);
+    return p;
+}
+
+static uint32_t pack_ts(uint32_t sign, uint32_t t_sig, int32_t t_exp,
+                        uint32_t s_q31) {
+    if (t_sig == 0u) return sign;
+    uint32_t hi, lo;
+    mul32x32(t_sig, s_q31, &hi, &lo);
+    if (hi >= 0x80000000u) {
+        return pack_f32_u32(sign, t_exp + 1, hi, lo);
+    }
+    return pack_f32_u32(sign, t_exp, (hi << 1u) | (lo >> 31u), lo << 1u);
+}
+
+static uint32_t pack_c(uint32_t sign, uint32_t c_q31) {
+    if (c_q31 >= 0x80000000u) return sign | 0x3f800000u;
+    return pack_f32_u32(sign, -1, c_q31 << 1u, 0u);
+}
+
+static void mn_u32_sincosf(uint32_t xb, float *out_s, float *out_c) {
+    uint32_t sign = xb & 0x80000000u;
+    uint32_t ax = xb & 0x7fffffffu;
+    if (ax >= 0x7f800000u) {
+        *out_s = u32_to_f32(0x7fc00000u);
+        *out_c = u32_to_f32(0x7fc00000u);
+        return;
+    }
+    if (ax < 0x39800000u) {
+        uint32_t s = ax < 0x00800000u ? sign : xb;
+        *out_s = u32_to_f32(s);
+        *out_c = u32_to_f32(0x3f800000u);
+        return;
+    }
+    static const uint32_t W[7] = {
+        0xa2f9836eu, 0x4e441529u, 0xfc2757d1u, 0xf534ddc0u,
+        0xdb629599u, 0x3c439041u, 0xfe5163abu,
+    };
+    int32_t e = (int32_t)(ax >> 23u) - 127;
+    uint32_t m = (ax & 0x007fffffu) | 0x00800000u;
+    uint32_t B = e > 25 ? (uint32_t)(e - 25) : 0u;
+    uint32_t wi = B >> 5u;
+    uint32_t bi = B & 31u;
+    if (wi > 3u) wi = 3u;
+    uint32_t w0 = W[wi];
+    uint32_t w1 = W[wi + 1u];
+    uint32_t w2 = W[wi + 2u];
+    uint32_t w3 = W[wi + 3u];
+    uint32_t c0 = w0, c1 = w1, c2 = w2;
+    if (bi != 0u) {
+        uint32_t rbi = 32u - bi;
+        c0 = (w0 << bi) | (w1 >> rbi);
+        c1 = (w1 << bi) | (w2 >> rbi);
+        c2 = (w2 << bi) | (w3 >> rbi);
+    }
+    uint32_t pr2_hi, pr2_lo, pr1_hi, pr1_lo, pr0_hi, pr0_lo;
+    mul32x32(m, c2, &pr2_hi, &pr2_lo);
+    mul32x32(m, c1, &pr1_hi, &pr1_lo);
+    mul32x32(m, c0, &pr0_hi, &pr0_lo);
+    uint32_t p0 = pr2_lo;
+    uint32_t p1 = pr1_lo + pr2_hi;
+    uint32_t cy1 = p1 < pr1_lo ? 1u : 0u;
+    uint32_t t_sum = pr0_lo + pr1_hi;
+    uint32_t cy2a = t_sum < pr0_lo ? 1u : 0u;
+    uint32_t p2 = t_sum + cy1;
+    uint32_t cy2b = p2 < t_sum ? 1u : 0u;
+    uint32_t p3 = pr0_hi + cy2a + cy2b;
+    uint32_t v2 = (p3 << 2u) | (p2 >> 30u);
+    uint32_t v1 = (p2 << 2u) | (p1 >> 30u);
+    uint32_t v0 = (p1 << 2u) | (p0 >> 30u);
+    uint32_t q = 0u, f_hi = 0u, f_lo = 0u;
+    if (e >= 25) {
+        q = v2 & 3u;
+        f_hi = v1;
+        f_lo = v0;
+    } else {
+        uint32_t s = (uint32_t)(25 - e);
+        if (s < 32u) {
+            uint32_t rs = 32u - s;
+            q = (v2 >> s) & 3u;
+            f_hi = (v2 << rs) | (v1 >> s);
+            f_lo = (v1 << rs) | (v0 >> s);
+        } else {
+            uint32_t s2 = s - 32u;
+            q = 0u;
+            if (s2 == 0u) {
+                f_hi = v2;
+                f_lo = v1;
+            } else {
+                uint32_t rs2 = 32u - s2;
+                f_hi = v2 >> s2;
+                f_lo = (v2 << rs2) | (v1 >> s2);
+            }
+        }
+    }
+    uint32_t t_neg = 0u;
+    uint32_t hi = f_hi, lo = f_lo;
+    if (f_hi >= 0x80000000u) {
+        q = (q + 1u) & 3u;
+        t_neg = 1u;
+        lo = 0u - f_lo;
+        hi = (0u - f_hi) - (f_lo != 0u ? 1u : 0u);
+    }
+    uint32_t t_hi = hi + (lo >> 31u);
+    uint32_t t_sig = 0u;
+    int32_t t_exp = -127;
+    if (hi != 0u) {
+        uint32_t lz = clz32(hi);
+        t_sig = lz == 0u ? hi : ((hi << lz) | (lo >> (32u - lz)));
+        t_exp = -(int32_t)lz - 1;
+    } else if (lo != 0u) {
+        uint32_t lz = clz32(lo);
+        t_sig = lo << lz;
+        t_exp = -(int32_t)lz - 33;
+    }
+    uint32_t uu = mulhi_u32(t_hi, t_hi);
+    uint32_t s_val = eval_s_minimax(uu);
+    uint32_t c_val = eval_c_minimax(uu);
+    uint32_t qc = (q + 1u) & 3u;
+    uint32_t sb, cb;
+    if ((q & 1u) == 0u) {
+        sb = pack_ts(sign ^ (((q >> 1u) ^ t_neg) << 31u), t_sig, t_exp, s_val);
+        cb = pack_c((qc >> 1u) << 31u, c_val);
+    } else {
+        sb = pack_c(sign ^ ((q >> 1u) << 31u), c_val);
+        cb = pack_ts(((qc >> 1u) ^ t_neg) << 31u, t_sig, t_exp, s_val);
+    }
+    *out_s = u32_to_f32(sb);
+    *out_c = u32_to_f32(cb);
+}
+
 /* ---- The frame ----------------------------------------------------------- */
 
 /* Renders the records of a frame. Each record is an instance of six
- * vertices: the smallest upright rectangle of pixels that holds its shape,
- * one pixel larger on every side and cut to the frame. The fragment stage
- * decides which pixels the shape covers, from the pixel's center in
- * points, by the tests of the reference's "Which pixels a shape covers".
- * Every product there passes through `mul`, an exclusive-or of its bits
- * with a word that is zero and known only when the shader runs, so that
- * each operation is rounded on its own. */
+ * vertices: the smallest upright rectangle of physical pixels that holds its
+ * projected shape, one pixel larger on every side and clamped to the viewport.
+ * `fs` implements Filter::Crisp with strict unfused arithmetic (`mn_z`
+ * barrier). `fs_smooth` implements Filter::Pixel and Filter::Smooth with
+ * pixel-space analytic coverage and premultiplied 2x2 storage-buffer
+ * filtering. */
 static const char *SHAPE_WGSL =
     "struct U {\n"
-    "  inv: vec2<f32>,\n"    /* points a pixel, width / pixel_width */
-    "  scale: vec2<f32>,\n"  /* pixels a point, for the rectangle of pixels */
-    "  pixels: vec2<f32>,\n" /* the frame's size in pixels */
+    "  inv_px: vec2<f32>,\n"
+    "  fwd_px: vec2<f32>,\n"
+    "  origin_px: vec2<f32>,\n"
+    "  cam_pos: vec2<f32>,\n"
+    "  cs: vec2<f32>,\n"
+    "  vp_lo_px: vec2<f32>,\n"
+    "  vp_hi_px: vec2<f32>,\n"
+    "  pixels: vec2<f32>,\n"
+    "  flags: u32,\n"
     "  _pad0: u32,\n"
     "  _pad1: u32,\n"
+    "  _pad2: u32,\n"
     "};\n"
     "@group(0) @binding(0) var<uniform> u: U;\n"
 #ifdef MN_TEXT
@@ -140,6 +402,10 @@ static const char *SHAPE_WGSL =
     "\n"
     "fn is_nan(bits: u32) -> bool {\n"
     "  return (bits & 0x7f800000u) == 0x7f800000u && (bits & 0x007fffffu) != 0u;\n"
+    "}\n"
+    "\n"
+    "fn is_nonfinite(bits: u32) -> bool {\n"
+    "  return (bits & 0x7f800000u) == 0x7f800000u;\n"
     "}\n"
     "\n"
     "fn mul(x: f32, y: f32) -> f32 {\n"
@@ -383,6 +649,35 @@ static const char *SHAPE_WGSL =
     "  return vec2<f32>(add(pivot.x, rx), add(pivot.y, ry));\n"
     "}\n"
     "\n"
+    "fn fwd_pt(pt: vec2<f32>) -> vec2<f32> {\n"
+    "  if ((u.flags & 2u) == 0u) {\n"
+    "    return u.origin_px + pt * u.fwd_px;\n"
+    "  }\n"
+    "  let d = pt - u.cam_pos;\n"
+    "  var r = d;\n"
+    "  if ((u.flags & 4u) != 0u) {\n"
+    "    r = vec2<f32>(d.x * u.cs.x + d.y * u.cs.y, -d.x * u.cs.y + d.y * u.cs.x);\n"
+    "  }\n"
+    "  return u.origin_px + r * u.fwd_px;\n"
+    "}\n"
+    "\n"
+    "fn inv_pt_smooth(p: vec2<f32>) -> vec2<f32> {\n"
+    "  if ((u.flags & 1u) != 0u) {\n"
+    "    return p * u.inv_px;\n"
+    "  }\n"
+    "  let uv = (p - u.origin_px) * u.inv_px;\n"
+    "  if ((u.flags & 2u) == 0u) {\n"
+    "    return uv;\n"
+    "  }\n"
+    "  if ((u.flags & 4u) != 0u) {\n"
+    "    return vec2<f32>(\n"
+    "      u.cam_pos.x + (uv.x * u.cs.x - uv.y * u.cs.y),\n"
+    "      u.cam_pos.y + (uv.x * u.cs.y + uv.y * u.cs.x)\n"
+    "    );\n"
+    "  }\n"
+    "  return u.cam_pos + uv;\n"
+    "}\n"
+    "\n"
     "@vertex\n"
     "fn vs(@builtin(vertex_index) vi: u32, @location(0) a: vec4<u32>,\n"
     "      @location(1) b: vec4<u32>) -> V {\n"
@@ -416,8 +711,6 @@ static const char *SHAPE_WGSL =
     "      hi = vec2<f32>(max(max(p[0], p[2]), p[4]), max(max(p[1], p[3]), p[5]));\n"
     "    }\n"
 #ifdef MN_TEXT
-    /* A glyph: its cell, six columns and twelve rows of the font's
-     * pixels. */
     "    case 6u: {\n"
     "      shown = !(is_nan(a.y) || is_nan(a.z) || is_nan(a.w)) && p[2] > 0.0;\n"
     "      let c0 = i32(b.y);\n"
@@ -488,19 +781,51 @@ static const char *SHAPE_WGSL =
     "    default: {\n"
     "    }\n"
     "  }\n"
-    "  var plo = vec2<f32>(0.0, 0.0);\n"
-    "  var phi = u.pixels;\n"
-    "  if (!is_nan(bitcast<u32>(lo.x))) {\n"
-    "    plo.x = clamp(floor(lo.x * u.scale.x) - 1.0, 0.0, u.pixels.x);\n"
+    "  if ((u.flags & 8u) != 0u) {\n"
+    "    shown = false;\n"
     "  }\n"
-    "  if (!is_nan(bitcast<u32>(lo.y))) {\n"
-    "    plo.y = clamp(floor(lo.y * u.scale.y) - 1.0, 0.0, u.pixels.y);\n"
-    "  }\n"
-    "  if (!is_nan(bitcast<u32>(hi.x))) {\n"
-    "    phi.x = clamp(ceil(hi.x * u.scale.x) + 1.0, 0.0, u.pixels.x);\n"
-    "  }\n"
-    "  if (!is_nan(bitcast<u32>(hi.y))) {\n"
-    "    phi.y = clamp(ceil(hi.y * u.scale.y) + 1.0, 0.0, u.pixels.y);\n"
+    "  var plo = u.vp_lo_px;\n"
+    "  var phi = u.vp_hi_px;\n"
+    "  if (shown) {\n"
+    "    if ((u.flags & 4u) == 0u) {\n"
+    "      let p_lo = fwd_pt(lo);\n"
+    "      let p_hi = fwd_pt(hi);\n"
+    "      if (!is_nan(bitcast<u32>(p_lo.x))) {\n"
+    "        plo.x = clamp(floor(p_lo.x) - 1.0, u.vp_lo_px.x, u.vp_hi_px.x);\n"
+    "      }\n"
+    "      if (!is_nan(bitcast<u32>(p_lo.y))) {\n"
+    "        plo.y = clamp(floor(p_lo.y) - 1.0, u.vp_lo_px.y, u.vp_hi_px.y);\n"
+    "      }\n"
+    "      if (!is_nan(bitcast<u32>(p_hi.x))) {\n"
+    "        phi.x = clamp(ceil(p_hi.x) + 1.0, u.vp_lo_px.x, u.vp_hi_px.x);\n"
+    "      }\n"
+    "      if (!is_nan(bitcast<u32>(p_hi.y))) {\n"
+    "        phi.y = clamp(ceil(p_hi.y) + 1.0, u.vp_lo_px.y, u.vp_hi_px.y);\n"
+    "      }\n"
+    "    } else {\n"
+    "      let bad = is_nonfinite(bitcast<u32>(lo.x)) || is_nonfinite(bitcast<u32>(lo.y)) ||\n"
+    "                is_nonfinite(bitcast<u32>(hi.x)) || is_nonfinite(bitcast<u32>(hi.y));\n"
+    "      if (!bad) {\n"
+    "        let c00 = fwd_pt(vec2<f32>(lo.x, lo.y));\n"
+    "        let c10 = fwd_pt(vec2<f32>(hi.x, lo.y));\n"
+    "        let c01 = fwd_pt(vec2<f32>(lo.x, hi.y));\n"
+    "        let c11 = fwd_pt(vec2<f32>(hi.x, hi.y));\n"
+    "        let mn = min(min(c00, c10), min(c01, c11));\n"
+    "        let mx = max(max(c00, c10), max(c01, c11));\n"
+    "        if (!is_nan(bitcast<u32>(mn.x))) {\n"
+    "          plo.x = clamp(floor(mn.x) - 1.0, u.vp_lo_px.x, u.vp_hi_px.x);\n"
+    "        }\n"
+    "        if (!is_nan(bitcast<u32>(mn.y))) {\n"
+    "          plo.y = clamp(floor(mn.y) - 1.0, u.vp_lo_px.y, u.vp_hi_px.y);\n"
+    "        }\n"
+    "        if (!is_nan(bitcast<u32>(mx.x))) {\n"
+    "          phi.x = clamp(ceil(mx.x) + 1.0, u.vp_lo_px.x, u.vp_hi_px.x);\n"
+    "        }\n"
+    "        if (!is_nan(bitcast<u32>(mx.y))) {\n"
+    "          phi.y = clamp(ceil(mx.y) + 1.0, u.vp_lo_px.y, u.vp_hi_px.y);\n"
+    "        }\n"
+    "      }\n"
+    "    }\n"
     "  }\n"
     "  let k = vec2<bool>(vi == 1u || vi == 4u || vi == 5u, vi == 2u || vi == 3u || vi == 5u);\n"
     "  let px = select(plo, phi, k);\n"
@@ -515,14 +840,10 @@ static const char *SHAPE_WGSL =
     "  return o;\n"
     "}\n"
     "\n"
-    /* Whether a center exactly on an edge of direction d, with the inside
-     * on its right, counts: a left edge or a top edge, y down. */
     "fn on_edge_counts(d: vec2<f32>) -> bool {\n"
     "  return d.y < 0.0 || (d.y == 0.0 && d.x > 0.0);\n"
     "}\n"
     "\n"
-    /* The test of the edge from a to b at c, computed from the edge's two
-     * ends in one order whichever way it runs. */
     "fn edge(a: vec2<f32>, b: vec2<f32>, c: vec2<f32>) -> bool {\n"
     "  var e: f32;\n"
     "  if (b.x < a.x || (b.x == a.x && b.y < a.y)) {\n"
@@ -538,16 +859,10 @@ static const char *SHAPE_WGSL =
     "}\n"
     "\n"
 #ifdef MN_TEXT
-    /* The bound before column (or row) i of the font's pixels in a text
-     * from o whose pixels are s points: one product, then one sum. */
     "fn text_edge(o: f32, i: i32, s: f32) -> f32 {\n"
     "  return o + mul(f32(i), s);\n"
     "}\n"
     "\n"
-    /* The column (or row) e from lo - 1 to hi with text_edge(e) <= p <
-     * text_edge(e + 1): lo - 1 when p is before the bound of lo, hi when
-     * it is at or after the bound of hi. A division gives a first guess;
-     * the tests of the bounds move it to the answer, a step at a time. */
     "fn text_locate(o: f32, s: f32, p: f32, lo: i32, hi: i32) -> i32 {\n"
     "  let guess = clamp(floor((p - o) / s), f32(lo - 1), f32(hi));\n"
     "  var e = clamp(i32(guess), lo - 1, hi);\n"
@@ -561,6 +876,16 @@ static const char *SHAPE_WGSL =
     "    }\n"
     "  }\n"
     "  return e;\n"
+    "}\n"
+    "\n"
+    "fn font_sample(glyph: u32, col: i32, row: i32) -> f32 {\n"
+    "  if (col < 0 || col >= 6 || row < 0 || row >= 12) {\n"
+    "    return 0.0;\n"
+    "  }\n"
+    "  let j = u32(col);\n"
+    "  let r = u32(row);\n"
+    "  let word = font[glyph][r >> 2u];\n"
+    "  return select(0.0, 1.0, ((word >> ((r & 3u) * 6u + j)) & 1u) != 0u);\n"
     "}\n"
     "\n"
 #endif
@@ -606,10 +931,138 @@ static const char *SHAPE_WGSL =
     "  return -1;\n"
     "}\n"
     "\n"
+    "fn image_sample_pm(offset: u32, img_w: u32, ox: u32, oy: u32,\n"
+    "                   gw: u32, gh: u32, fx: bool, fy: bool, sw: bool,\n"
+    "                   gx_i: i32, gy_i: i32) -> vec4<f32> {\n"
+    "  var gc = u32(clamp(gx_i, 0, i32(gw) - 1));\n"
+    "  var gr = u32(clamp(gy_i, 0, i32(gh) - 1));\n"
+    "  if (fx) {\n"
+    "    gc = gw - 1u - gc;\n"
+    "  }\n"
+    "  if (fy) {\n"
+    "    gr = gh - 1u - gr;\n"
+    "  }\n"
+    "  let tc = select(gc, gr, sw);\n"
+    "  let tr = select(gr, gc, sw);\n"
+    "  let idx = offset + (oy + tr) * img_w + (ox + tc);\n"
+    "  if (idx >= arrayLength(&texels)) {\n"
+    "    return vec4<f32>(0.0, 0.0, 0.0, 0.0);\n"
+    "  }\n"
+    "  let raw = unpack4x8unorm(texels[idx]);\n"
+    "  return vec4<f32>(raw.rgb * raw.a, raw.a);\n"
+    "}\n"
+    "\n"
 #endif
+    "fn tri_box_cov(q0: vec2<f32>, q1: vec2<f32>, q2: vec2<f32>) -> f32 {\n"
+    "  var poly_a: array<vec2<f32>, 8>;\n"
+    "  var poly_b: array<vec2<f32>, 8>;\n"
+    "  poly_a[0] = q0;\n"
+    "  poly_a[1] = q1;\n"
+    "  poly_a[2] = q2;\n"
+    "  var n = 3u;\n"
+    "  var m = 0u;\n"
+    "  /* Plane 0: x >= -0.5 */\n"
+    "  for (var i = 0u; i < n; i = i + 1u) {\n"
+    "    let a = poly_a[i];\n"
+    "    let b = poly_a[select(i + 1u, 0u, i + 1u == n)];\n"
+    "    let ia = a.x >= -0.5;\n"
+    "    let ib = b.x >= -0.5;\n"
+    "    if (ia != ib) {\n"
+    "      let t = (-0.5 - a.x) / (b.x - a.x);\n"
+    "      poly_b[m] = vec2<f32>(-0.5, a.y + (b.y - a.y) * t);\n"
+    "      m = m + 1u;\n"
+    "    }\n"
+    "    if (ib) {\n"
+    "      poly_b[m] = b;\n"
+    "      m = m + 1u;\n"
+    "    }\n"
+    "  }\n"
+    "  if (m < 3u) { return 0.0; }\n"
+    "  n = 0u;\n"
+    "  /* Plane 1: x <= 0.5 */\n"
+    "  for (var i = 0u; i < m; i = i + 1u) {\n"
+    "    let a = poly_b[i];\n"
+    "    let b = poly_b[select(i + 1u, 0u, i + 1u == m)];\n"
+    "    let ia = a.x <= 0.5;\n"
+    "    let ib = b.x <= 0.5;\n"
+    "    if (ia != ib) {\n"
+    "      let t = (0.5 - a.x) / (b.x - a.x);\n"
+    "      poly_a[n] = vec2<f32>(0.5, a.y + (b.y - a.y) * t);\n"
+    "      n = n + 1u;\n"
+    "    }\n"
+    "    if (ib) {\n"
+    "      poly_a[n] = b;\n"
+    "      n = n + 1u;\n"
+    "    }\n"
+    "  }\n"
+    "  if (n < 3u) { return 0.0; }\n"
+    "  m = 0u;\n"
+    "  /* Plane 2: y >= -0.5 */\n"
+    "  for (var i = 0u; i < n; i = i + 1u) {\n"
+    "    let a = poly_a[i];\n"
+    "    let b = poly_a[select(i + 1u, 0u, i + 1u == n)];\n"
+    "    let ia = a.y >= -0.5;\n"
+    "    let ib = b.y >= -0.5;\n"
+    "    if (ia != ib) {\n"
+    "      let t = (-0.5 - a.y) / (b.y - a.y);\n"
+    "      poly_b[m] = vec2<f32>(a.x + (b.x - a.x) * t, -0.5);\n"
+    "      m = m + 1u;\n"
+    "    }\n"
+    "    if (ib) {\n"
+    "      poly_b[m] = b;\n"
+    "      m = m + 1u;\n"
+    "    }\n"
+    "  }\n"
+    "  if (m < 3u) { return 0.0; }\n"
+    "  n = 0u;\n"
+    "  /* Plane 3: y <= 0.5 */\n"
+    "  for (var i = 0u; i < m; i = i + 1u) {\n"
+    "    let a = poly_b[i];\n"
+    "    let b = poly_b[select(i + 1u, 0u, i + 1u == m)];\n"
+    "    let ia = a.y <= 0.5;\n"
+    "    let ib = b.y <= 0.5;\n"
+    "    if (ia != ib) {\n"
+    "      let t = (0.5 - a.y) / (b.y - a.y);\n"
+    "      poly_a[n] = vec2<f32>(a.x + (b.x - a.x) * t, 0.5);\n"
+    "      n = n + 1u;\n"
+    "    }\n"
+    "    if (ib) {\n"
+    "      poly_a[n] = b;\n"
+    "      n = n + 1u;\n"
+    "    }\n"
+    "  }\n"
+    "  if (n < 3u) { return 0.0; }\n"
+    "  var area2 = 0.0;\n"
+    "  for (var i = 0u; i < n; i = i + 1u) {\n"
+    "    let a = poly_a[i];\n"
+    "    let b = poly_a[select(i + 1u, 0u, i + 1u == n)];\n"
+    "    area2 = area2 + (a.x * b.y - b.x * a.y);\n"
+    "  }\n"
+    "  let area = abs(0.5 * area2);\n"
+    "  if (is_nan(bitcast<u32>(area))) { return 0.0; }\n"
+    "  return clamp(area, 0.0, 1.0);\n"
+    "}\n"
+    "\n"
     "@fragment\n"
     "fn fs(v: V) -> @location(0) vec4<f32> {\n"
-    "  let c = vec2<f32>(mul(v.pos.x, u.inv.x), mul(v.pos.y, u.inv.y));\n"
+    "  var c: vec2<f32>;\n"
+    "  if ((u.flags & 1u) != 0u) {\n"
+    "    c = vec2<f32>(mul(v.pos.x, u.inv_px.x), mul(v.pos.y, u.inv_px.y));\n"
+    "  } else if ((u.flags & 2u) == 0u) {\n"
+    "    c = vec2<f32>(mul(sub(v.pos.x, u.origin_px.x), u.inv_px.x),\n"
+    "                  mul(sub(v.pos.y, u.origin_px.y), u.inv_px.y));\n"
+    "  } else {\n"
+    "    let uc = mul(sub(v.pos.x, u.origin_px.x), u.inv_px.x);\n"
+    "    let vc = mul(sub(v.pos.y, u.origin_px.y), u.inv_px.y);\n"
+    "    if ((u.flags & 4u) != 0u) {\n"
+    "      c = vec2<f32>(\n"
+    "        add(u.cam_pos.x, sub(mul(uc, u.cs.x), mul(vc, u.cs.y))),\n"
+    "        add(u.cam_pos.y, add(mul(uc, u.cs.y), mul(vc, u.cs.x)))\n"
+    "      );\n"
+    "    } else {\n"
+    "      c = vec2<f32>(add(u.cam_pos.x, uc), add(u.cam_pos.y, vc));\n"
+    "    }\n"
+    "  }\n"
     "  let n0 = bitcast<f32>(v.a.y);\n"
     "  let n1 = bitcast<f32>(v.a.z);\n"
     "  let n2 = bitcast<f32>(v.a.w);\n"
@@ -753,6 +1206,211 @@ static const char *SHAPE_WGSL =
 #else
     "  return unpack4x8unorm(v.b.w);\n"
 #endif
+    "}\n"
+    "\n"
+    "@fragment\n"
+    "fn fs_smooth(v: V) -> @location(0) vec4<f32> {\n"
+    "  let p = v.pos.xy;\n"
+    "  let c = inv_pt_smooth(p);\n"
+    "  let n0 = bitcast<f32>(v.a.y);\n"
+    "  let n1 = bitcast<f32>(v.a.z);\n"
+    "  let n2 = bitcast<f32>(v.a.w);\n"
+    "  let n3 = bitcast<f32>(v.b.x);\n"
+    "  let n4 = bitcast<f32>(v.b.y);\n"
+    "  let n5 = bitcast<f32>(v.b.z);\n"
+    "  let s_px = 0.5 * (u.fwd_px.x + u.fwd_px.y);\n"
+    "  let net_cs = vec2<f32>(\n"
+    "    v.cs.x * u.cs.x + v.cs.y * u.cs.y,\n"
+    "    v.cs.y * u.cs.x - v.cs.x * u.cs.y\n"
+    "  );\n"
+    "  var cov = 0.0;\n"
+    "  switch v.a.x {\n"
+    "    case 1u, 9u: {\n"
+    "      let is_rect_rot = v.a.x == 9u && (v.b.y & 0x7f800000u) != 0u;\n"
+    "      if (!is_rect_rot && (u.flags & 4u) == 0u) {\n"
+    "        let x1 = n0 + n2;\n"
+    "        let y1 = n1 + n3;\n"
+    "        if (!is_nan(bitcast<u32>(x1)) && !is_nan(bitcast<u32>(y1))) {\n"
+    "          let lo_px = fwd_pt(vec2<f32>(n0, n1));\n"
+    "          let hi_px = fwd_pt(vec2<f32>(x1, y1));\n"
+    "          let cx = clamp(min(0.5, hi_px.x - p.x) + min(0.5, p.x - lo_px.x), 0.0, 1.0);\n"
+    "          let cy = clamp(min(0.5, hi_px.y - p.y) + min(0.5, p.y - lo_px.y), 0.0, 1.0);\n"
+    "          cov = cx * cy;\n"
+    "        }\n"
+    "      } else {\n"
+    "        let center = vec2<f32>(n0 + n2 * 0.5, n1 + n3 * 0.5);\n"
+    "        let off = c - center;\n"
+    "        var dx = off.x;\n"
+    "        var dy = off.y;\n"
+    "        if (is_rect_rot) {\n"
+    "          dx = off.x * v.cs.x + off.y * v.cs.y;\n"
+    "          dy = off.y * v.cs.x - off.x * v.cs.y;\n"
+    "        }\n"
+    "        let sx = length(vec2<f32>(net_cs.x * u.fwd_px.x, net_cs.y * u.fwd_px.y));\n"
+    "        let sy = length(vec2<f32>(-net_cs.y * u.fwd_px.x, net_cs.x * u.fwd_px.y));\n"
+    "        let lx = dx * sx;\n"
+    "        let ly = dy * sy;\n"
+    "        let hx = (n2 * 0.5) * sx;\n"
+    "        let hy = (n3 * 0.5) * sy;\n"
+    "        let cx = clamp(min(0.5, hx - lx) + min(0.5, hx + lx), 0.0, 1.0);\n"
+    "        let cy = clamp(min(0.5, hy - ly) + min(0.5, hy + ly), 0.0, 1.0);\n"
+    "        cov = cx * cy;\n"
+    "      }\n"
+    "    }\n"
+    "    case 2u: {\n"
+    "      let center_px = fwd_pt(vec2<f32>(n0, n1));\n"
+    "      let r_px = n2 * s_px;\n"
+    "      let dist = length(p - center_px);\n"
+    "      let radial = clamp(min(0.5, r_px - dist) + min(0.5, r_px + dist), 0.0, 1.0);\n"
+    "      cov = radial * min(1.0, 2.0 * r_px);\n"
+    "    }\n"
+    "    case 3u: {\n"
+    "      let a_px = fwd_pt(vec2<f32>(n0, n1));\n"
+    "      let b_px = fwd_pt(vec2<f32>(n2, n3));\n"
+    "      let r_px = n4 * 0.5 * s_px;\n"
+    "      let ba = b_px - a_px;\n"
+    "      let pa = p - a_px;\n"
+    "      let l2 = dot(ba, ba);\n"
+    "      let h = select(clamp(dot(pa, ba) / l2, 0.0, 1.0), 0.0, l2 == 0.0);\n"
+    "      let sd = length(pa - ba * h);\n"
+    "      cov = clamp(min(0.5, r_px - sd) + min(0.5, r_px + sd), 0.0, 1.0);\n"
+    "    }\n"
+    "    case 4u: {\n"
+    "      let q0 = fwd_pt(vec2<f32>(n0, n1)) - p;\n"
+    "      let q1 = fwd_pt(vec2<f32>(n2, n3)) - p;\n"
+    "      let q2 = fwd_pt(vec2<f32>(n4, n5)) - p;\n"
+    "      if (abs((q1.x - q0.x) * (q2.y - q0.y) - (q1.y - q0.y) * (q2.x - q0.x)) != 0.0) {\n"
+    "        cov = tri_box_cov(q0, q1, q2);\n"
+    "      }\n"
+    "    }\n"
+#ifdef MN_TEXT
+    "    case 6u: {\n"
+    "      let c0 = i32(v.b.y);\n"
+    "      let r0 = i32(v.b.z);\n"
+    "      let t = vec2<f32>((c.x - n0) / n2 - f32(c0), (c.y - n1) / n2 - f32(r0));\n"
+    "      if (t.x < -1.0 || t.x > 7.0 || t.y < -1.0 || t.y > 13.0) {\n"
+    "        discard;\n"
+    "      }\n"
+    "      let d = vec2<f32>(\n"
+    "        length(vec2<f32>(u.cs.x * u.inv_px.x, -u.cs.y * u.inv_px.y)) / n2,\n"
+    "        length(vec2<f32>(u.cs.y * u.inv_px.x, u.cs.x * u.inv_px.y)) / n2\n"
+    "      );\n"
+    "      let tc = t - vec2<f32>(0.5, 0.5);\n"
+    "      let base = vec2<i32>(floor(tc));\n"
+    "      let f = tc - vec2<f32>(base);\n"
+    "      let d_c = clamp(d, vec2<f32>(1e-6, 1e-6), vec2<f32>(1.0, 1.0));\n"
+    "      let u_lin = clamp((f - vec2<f32>(0.5, 0.5)) / d_c + vec2<f32>(0.5, 0.5),\n"
+    "                        vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 1.0));\n"
+    "      let w = u_lin * u_lin * (vec2<f32>(3.0, 3.0) - 2.0 * u_lin);\n"
+    "      let glyph = min(v.b.x, " FONT_COUNT(MN_FONT_REPLACEMENT) "u);\n"
+    "      let g00 = font_sample(glyph, base.x, base.y);\n"
+    "      let g10 = font_sample(glyph, base.x + 1, base.y);\n"
+    "      let g01 = font_sample(glyph, base.x, base.y + 1);\n"
+    "      let g11 = font_sample(glyph, base.x + 1, base.y + 1);\n"
+    "      cov = mix(mix(g00, g10, w.x), mix(g01, g11, w.x), w.y);\n"
+    "    }\n"
+#endif
+#ifdef MN_IMAGES
+    "    case 7u, 8u: {\n"
+    "      let id = v.b.x & 0xffffu;\n"
+    "      if (id == 0u || id >= arrayLength(&images)) {\n"
+    "        discard;\n"
+    "      }\n"
+    "      let info = images[id];\n"
+    "      let frame = v.b.y;\n"
+    "      if (frame >= info.frames || info.cell_w == 0u || info.cell_h == 0u || info.columns == 0u) {\n"
+    "        discard;\n"
+    "      }\n"
+    "      let sw = (v.b.x & 0x40000u) != 0u;\n"
+    "      let gw = select(info.cell_w, info.cell_h, sw);\n"
+    "      let gh = select(info.cell_h, info.cell_w, sw);\n"
+    "      let bw = f32(gw) * n2;\n"
+    "      let bh = f32(gh) * n2;\n"
+    "      let is_rot = v.a.x == 8u && (v.b.z & 0x7f800000u) != 0u;\n"
+    "      var qx = c.x;\n"
+    "      var qy = c.y;\n"
+    "      var edge_cov = 0.0;\n"
+    "      if (!is_rot && (u.flags & 4u) == 0u) {\n"
+    "        let x1 = n0 + bw;\n"
+    "        let y1 = n1 + bh;\n"
+    "        if (!is_nan(bitcast<u32>(x1)) && !is_nan(bitcast<u32>(y1))) {\n"
+    "          let lo_px = fwd_pt(vec2<f32>(n0, n1));\n"
+    "          let hi_px = fwd_pt(vec2<f32>(x1, y1));\n"
+    "          let cx = clamp(min(0.5, hi_px.x - p.x) + min(0.5, p.x - lo_px.x), 0.0, 1.0);\n"
+    "          let cy = clamp(min(0.5, hi_px.y - p.y) + min(0.5, p.y - lo_px.y), 0.0, 1.0);\n"
+    "          edge_cov = cx * cy;\n"
+    "        }\n"
+    "      } else {\n"
+    "        let center = vec2<f32>(n0 + bw * 0.5, n1 + bh * 0.5);\n"
+    "        let off = c - center;\n"
+    "        var dx = off.x;\n"
+    "        var dy = off.y;\n"
+    "        if (is_rot) {\n"
+    "          dx = off.x * v.cs.x + off.y * v.cs.y;\n"
+    "          dy = off.y * v.cs.x - off.x * v.cs.y;\n"
+    "          qx = center.x + dx;\n"
+    "          qy = center.y + dy;\n"
+    "        }\n"
+    "        let sx = length(vec2<f32>(net_cs.x * u.fwd_px.x, net_cs.y * u.fwd_px.y));\n"
+    "        let sy = length(vec2<f32>(-net_cs.y * u.fwd_px.x, net_cs.x * u.fwd_px.y));\n"
+    "        let lx = dx * sx;\n"
+    "        let ly = dy * sy;\n"
+    "        let hx = (bw * 0.5) * sx;\n"
+    "        let hy = (bh * 0.5) * sy;\n"
+    "        let cx = clamp(min(0.5, hx - lx) + min(0.5, hx + lx), 0.0, 1.0);\n"
+    "        let cy = clamp(min(0.5, hy - ly) + min(0.5, hy + ly), 0.0, 1.0);\n"
+    "        edge_cov = cx * cy;\n"
+    "      }\n"
+    "      if (edge_cov <= 0.0 || is_nan(bitcast<u32>(edge_cov))) {\n"
+    "        discard;\n"
+    "      }\n"
+    "      let t = vec2<f32>((qx - n0) / n2, (qy - n1) / n2);\n"
+    "      let tc = t - vec2<f32>(0.5, 0.5);\n"
+    "      let base = vec2<i32>(floor(tc));\n"
+    "      let f = tc - vec2<f32>(base);\n"
+    "      var w = f;\n"
+    "      if (((u.flags >> 4u) & 3u) == 1u) {\n"
+    "        let d = vec2<f32>(\n"
+    "          length(vec2<f32>(net_cs.x * u.inv_px.x, net_cs.y * u.inv_px.y)) / n2,\n"
+    "          length(vec2<f32>(-net_cs.y * u.inv_px.x, net_cs.x * u.inv_px.y)) / n2\n"
+    "        );\n"
+    "        let d_c = clamp(d, vec2<f32>(1e-6, 1e-6), vec2<f32>(1.0, 1.0));\n"
+    "        let u_lin = clamp((f - vec2<f32>(0.5, 0.5)) / d_c + vec2<f32>(0.5, 0.5),\n"
+    "                          vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 1.0));\n"
+    "        w = u_lin * u_lin * (vec2<f32>(3.0, 3.0) - 2.0 * u_lin);\n"
+    "      }\n"
+    "      let ox = (frame % info.columns) * info.cell_w;\n"
+    "      let oy = (frame / info.columns) * info.cell_h;\n"
+    "      let fx = (v.b.x & 0x10000u) != 0u;\n"
+    "      let fy = (v.b.x & 0x20000u) != 0u;\n"
+    "      let t00 = image_sample_pm(info.offset, info.width, ox, oy, gw, gh, fx, fy, sw, base.x, base.y);\n"
+    "      let t10 = image_sample_pm(info.offset, info.width, ox, oy, gw, gh, fx, fy, sw, base.x + 1, base.y);\n"
+    "      let t01 = image_sample_pm(info.offset, info.width, ox, oy, gw, gh, fx, fy, sw, base.x, base.y + 1);\n"
+    "      let t11 = image_sample_pm(info.offset, info.width, ox, oy, gw, gh, fx, fy, sw, base.x + 1, base.y + 1);\n"
+    "      let pm = mix(mix(t00, t10, w.x), mix(t01, t11, w.x), w.y);\n"
+    "      let k = unpack4x8unorm(v.b.w);\n"
+    "      let out = vec4<f32>(pm.rgb * k.rgb * k.a, pm.a * k.a) * edge_cov;\n"
+    "      if (out.a <= 0.0) {\n"
+    "        discard;\n"
+    "      }\n"
+    "      if (out.a >= 0.99999) {\n"
+    "        return vec4<f32>(floor(clamp(out.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * 255.0 + 0.5) / 255.0, 1.0);\n"
+    "      }\n"
+    "      return out;\n"
+    "    }\n"
+#endif
+    "    default: {\n"
+    "    }\n"
+    "  }\n"
+    "  if (cov <= 0.0 || is_nan(bitcast<u32>(cov))) {\n"
+    "    discard;\n"
+    "  }\n"
+    "  let col = unpack4x8unorm(v.b.w);\n"
+    "  let a_eff = col.a * cov;\n"
+    "  if (a_eff <= 0.0) {\n"
+    "    discard;\n"
+    "  }\n"
+    "  return vec4<f32>(col.rgb * a_eff, a_eff);\n"
     "}\n";
 
 static WGPUShaderModule shader_module(const char *code) {
@@ -764,18 +1422,154 @@ static WGPUShaderModule shader_module(const char *code) {
     return wgpuDeviceCreateShaderModule(mn_gpu_device(), &descriptor);
 }
 
-/* Makes the shape pipeline, its uniform buffer and their binding, unless
- * they are made. */
+static void shape_group_rebuild(void) {
+#if defined(MN_TEXT) && defined(MN_IMAGES)
+    enum { BINDINGS = 5 };
+#elif defined(MN_IMAGES)
+    enum { BINDINGS = 4 };
+#elif defined(MN_TEXT)
+    enum { BINDINGS = 3 };
+#else
+    enum { BINDINGS = 2 };
+#endif
+    if (win.shape_group) {
+        wgpuBindGroupRelease(win.shape_group);
+        win.shape_group = NULL;
+    }
+    WGPUBindGroupEntry binds[BINDINGS] = {0};
+    uint32_t bind_count = 0;
+    binds[bind_count].binding = 0;
+    binds[bind_count].buffer = win.shape_uniform;
+    binds[bind_count].offset = 0;
+    binds[bind_count].size = sizeof(MnUniform2D);
+    bind_count++;
+#ifdef MN_TEXT
+    binds[bind_count].binding = 1;
+    binds[bind_count].buffer = win.font;
+    binds[bind_count].size = sizeof mn_font_bits;
+    bind_count++;
+#endif
+#ifdef MN_IMAGES
+    binds[bind_count].binding = 2;
+    binds[bind_count].buffer = win.image_texels;
+    binds[bind_count].size = win.image_texels_size;
+    bind_count++;
+    binds[bind_count].binding = 3;
+    binds[bind_count].buffer = win.image_table;
+    binds[bind_count].size = win.image_table_size;
+    bind_count++;
+#endif
+    binds[bind_count].binding = 4;
+    binds[bind_count].buffer = win.shape_zeros;
+    binds[bind_count].size = 8;
+    bind_count++;
+    WGPUBindGroupDescriptor group_descriptor = {0};
+    group_descriptor.layout = win.shape_bind_layout;
+    group_descriptor.entryCount = bind_count;
+    group_descriptor.entries = binds;
+    win.shape_group = wgpuDeviceCreateBindGroup(mn_gpu_device(), &group_descriptor);
+    if (!win.shape_group) window_fail("can't build the pipeline that draws shapes");
+}
+
+static void shape_uniform_ensure(size_t slots) {
+    if (slots <= win.uniform_capacity && win.shape_uniform && win.shape_group) {
+        return;
+    }
+    size_t cap = win.uniform_capacity ? win.uniform_capacity : 16;
+    while (cap < slots) {
+        if (cap > SIZE_MAX / 2) mn_out_of_memory();
+        cap *= 2;
+    }
+    uint64_t bytes = (uint64_t)cap * (uint64_t)win.uniform_stride;
+    if (bytes > mn_gpu_largest_buffer()) {
+        window_fail("can't make a buffer of %llu bytes", (unsigned long long)bytes);
+    }
+    if (win.shape_uniform) {
+        wgpuBufferDestroy(win.shape_uniform);
+        wgpuBufferRelease(win.shape_uniform);
+        win.shape_uniform = NULL;
+    }
+    WGPUBufferDescriptor uniform_descriptor = {0};
+    uniform_descriptor.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
+    uniform_descriptor.size = bytes;
+    win.shape_uniform = wgpuDeviceCreateBuffer(mn_gpu_device(), &uniform_descriptor);
+    if (!win.shape_uniform) {
+        window_fail("can't make a buffer of %llu bytes", (unsigned long long)bytes);
+    }
+    win.uniform_staging = mn_realloc(win.uniform_staging, (size_t)bytes);
+    memset(win.uniform_staging, 0, (size_t)bytes);
+    win.uniform_capacity = cap;
+    shape_group_rebuild();
+}
+
+static WGPURenderPipeline shape_pipeline_build(const char *frag_entry,
+                                               bool premultiplied) {
+    WGPUVertexAttribute attributes[2] = {0};
+    attributes[0].format = WGPUVertexFormat_Uint32x4;
+    attributes[0].offset = 0;
+    attributes[0].shaderLocation = 0;
+    attributes[1].format = WGPUVertexFormat_Uint32x4;
+    attributes[1].offset = 16;
+    attributes[1].shaderLocation = 1;
+    WGPUVertexBufferLayout records = {0};
+    records.stepMode = WGPUVertexStepMode_Instance;
+    records.arrayStride = sizeof(MnDraw);
+    records.attributeCount = 2;
+    records.attributes = attributes;
+
+    WGPUBlendState blend = {0};
+    blend.color.operation = WGPUBlendOperation_Add;
+    blend.color.srcFactor =
+        premultiplied ? WGPUBlendFactor_One : WGPUBlendFactor_SrcAlpha;
+    blend.color.dstFactor = WGPUBlendFactor_OneMinusSrcAlpha;
+    blend.alpha.operation = WGPUBlendOperation_Add;
+    blend.alpha.srcFactor = WGPUBlendFactor_Zero;
+    blend.alpha.dstFactor = WGPUBlendFactor_One;
+
+    WGPUColorTargetState target = {0};
+    target.format = WGPUTextureFormat_RGBA8Unorm;
+    target.blend = &blend;
+    target.writeMask = WGPUColorWriteMask_All;
+
+    WGPUFragmentState fragment = {0};
+    fragment.module = win.shape_module;
+    fragment.entryPoint = view(frag_entry);
+    fragment.targetCount = 1;
+    fragment.targets = &target;
+
+    WGPURenderPipelineDescriptor descriptor = {0};
+    descriptor.layout = win.shape_pipeline_layout;
+    descriptor.vertex.module = win.shape_module;
+    descriptor.vertex.entryPoint = view("vs");
+    descriptor.vertex.bufferCount = 1;
+    descriptor.vertex.buffers = &records;
+    descriptor.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+    descriptor.primitive.cullMode = WGPUCullMode_None;
+    descriptor.multisample.count = 1;
+    descriptor.multisample.mask = ~0u;
+    descriptor.fragment = &fragment;
+
+    WGPURenderPipeline pipeline =
+        wgpuDeviceCreateRenderPipeline(mn_gpu_device(), &descriptor);
+    if (!pipeline) window_fail("can't build the pipeline that draws shapes");
+    return pipeline;
+}
+
+/* Makes the Crisp shape pipeline, layouts, and fixed buffers unless made. */
 static void shapes_make(void) {
     if (win.shapes) return;
     WGPUDevice device = mn_gpu_device();
-    WGPUShaderModule module = shader_module(SHAPE_WGSL);
+    WGPULimits limits = {0};
+    uint32_t align = 256u;
+    if (wgpuDeviceGetLimits(device, &limits) == WGPUStatus_Success &&
+        limits.minUniformBufferOffsetAlignment > align) {
+        align = limits.minUniformBufferOffsetAlignment;
+    }
+    win.uniform_stride =
+        (((uint32_t)sizeof(MnUniform2D) + align - 1u) / align) * align;
 
-    WGPUBufferDescriptor uniform_descriptor = {0};
-    uniform_descriptor.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
-    uniform_descriptor.size = 32;
-    win.shape_uniform = wgpuDeviceCreateBuffer(device, &uniform_descriptor);
-    if (!win.shape_uniform) window_fail("can't make a buffer of 32 bytes");
+    win.shape_module = shader_module(SHAPE_WGSL);
+    if (!win.shape_module) window_fail("can't build the pipeline that draws shapes");
 
     WGPUBufferDescriptor zeros_descriptor = {0};
     zeros_descriptor.usage = WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst;
@@ -844,13 +1638,16 @@ static void shapes_make(void) {
     wgpuQueueWriteBuffer(mn_gpu_queue(), win.image_table, 0, table_data,
                          (size_t)table_size);
     free(table_data);
+    win.image_texels_size = texels_size;
+    win.image_table_size = table_size;
 #endif
     WGPUBindGroupLayoutEntry entries[BINDINGS] = {0};
     uint32_t entry_count = 0;
     entries[entry_count].binding = 0;
     entries[entry_count].visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment;
     entries[entry_count].buffer.type = WGPUBufferBindingType_Uniform;
-    entries[entry_count].buffer.minBindingSize = 32;
+    entries[entry_count].buffer.hasDynamicOffset = true;
+    entries[entry_count].buffer.minBindingSize = sizeof(MnUniform2D);
     entry_count++;
 #ifdef MN_TEXT
     entries[entry_count].binding = 1;
@@ -876,104 +1673,45 @@ static void shapes_make(void) {
     entries[entry_count].buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
     entries[entry_count].buffer.minBindingSize = 8;
     entry_count++;
+
     WGPUBindGroupLayoutDescriptor layout_descriptor = {0};
     layout_descriptor.entryCount = entry_count;
     layout_descriptor.entries = entries;
-    WGPUBindGroupLayout layout = wgpuDeviceCreateBindGroupLayout(device, &layout_descriptor);
-    if (!layout) window_fail("can't build the pipeline that draws shapes");
+    win.shape_bind_layout =
+        wgpuDeviceCreateBindGroupLayout(device, &layout_descriptor);
+    if (!win.shape_bind_layout) {
+        window_fail("can't build the pipeline that draws shapes");
+    }
     WGPUPipelineLayoutDescriptor pipeline_layout_descriptor = {0};
     pipeline_layout_descriptor.bindGroupLayoutCount = 1;
-    pipeline_layout_descriptor.bindGroupLayouts = &layout;
-    WGPUPipelineLayout pipeline_layout =
+    pipeline_layout_descriptor.bindGroupLayouts = &win.shape_bind_layout;
+    win.shape_pipeline_layout =
         wgpuDeviceCreatePipelineLayout(device, &pipeline_layout_descriptor);
-    if (!pipeline_layout) window_fail("can't build the pipeline that draws shapes");
+    if (!win.shape_pipeline_layout) {
+        window_fail("can't build the pipeline that draws shapes");
+    }
 
-    WGPUBindGroupEntry binds[BINDINGS] = {0};
-    uint32_t bind_count = 0;
-    binds[bind_count].binding = 0;
-    binds[bind_count].buffer = win.shape_uniform;
-    binds[bind_count].size = 32;
-    bind_count++;
-#ifdef MN_TEXT
-    binds[bind_count].binding = 1;
-    binds[bind_count].buffer = win.font;
-    binds[bind_count].size = sizeof mn_font_bits;
-    bind_count++;
-#endif
-#ifdef MN_IMAGES
-    binds[bind_count].binding = 2;
-    binds[bind_count].buffer = win.image_texels;
-    binds[bind_count].size = texels_size;
-    bind_count++;
-    binds[bind_count].binding = 3;
-    binds[bind_count].buffer = win.image_table;
-    binds[bind_count].size = table_size;
-    bind_count++;
-#endif
-    binds[bind_count].binding = 4;
-    binds[bind_count].buffer = win.shape_zeros;
-    binds[bind_count].size = 8;
-    bind_count++;
-    WGPUBindGroupDescriptor group_descriptor = {0};
-    group_descriptor.layout = layout;
-    group_descriptor.entryCount = bind_count;
-    group_descriptor.entries = binds;
-    win.shape_group = wgpuDeviceCreateBindGroup(device, &group_descriptor);
-    if (!win.shape_group) window_fail("can't build the pipeline that draws shapes");
+    shape_uniform_ensure(16);
+    win.shapes = shape_pipeline_build("fs", false);
+}
 
-    /* A record: the kind and the first three numbers, then the other three
-     * and the color, each as 32-bit words. */
-    WGPUVertexAttribute attributes[2] = {0};
-    attributes[0].format = WGPUVertexFormat_Uint32x4;
-    attributes[0].offset = 0;
-    attributes[0].shaderLocation = 0;
-    attributes[1].format = WGPUVertexFormat_Uint32x4;
-    attributes[1].offset = 16;
-    attributes[1].shaderLocation = 1;
-    WGPUVertexBufferLayout records = {0};
-    records.stepMode = WGPUVertexStepMode_Instance;
-    records.arrayStride = sizeof(MnDraw);
-    records.attributeCount = 2;
-    records.attributes = attributes;
-
-    /* The color over the frame by its alpha; the frame's alpha stays. */
-    WGPUBlendState blend = {0};
-    blend.color.operation = WGPUBlendOperation_Add;
-    blend.color.srcFactor = WGPUBlendFactor_SrcAlpha;
-    blend.color.dstFactor = WGPUBlendFactor_OneMinusSrcAlpha;
-    blend.alpha.operation = WGPUBlendOperation_Add;
-    blend.alpha.srcFactor = WGPUBlendFactor_Zero;
-    blend.alpha.dstFactor = WGPUBlendFactor_One;
-    WGPUColorTargetState target = {0};
-    target.format = WGPUTextureFormat_RGBA8Unorm;
-    target.blend = &blend;
-    target.writeMask = WGPUColorWriteMask_All;
-    WGPUFragmentState fragment = {0};
-    fragment.module = module;
-    fragment.entryPoint = view("fs");
-    fragment.targetCount = 1;
-    fragment.targets = &target;
-    WGPURenderPipelineDescriptor descriptor = {0};
-    descriptor.layout = pipeline_layout;
-    descriptor.vertex.module = module;
-    descriptor.vertex.entryPoint = view("vs");
-    descriptor.vertex.bufferCount = 1;
-    descriptor.vertex.buffers = &records;
-    descriptor.primitive.topology = WGPUPrimitiveTopology_TriangleList;
-    descriptor.primitive.cullMode = WGPUCullMode_None;
-    descriptor.multisample.count = 1;
-    descriptor.multisample.mask = ~0u;
-    descriptor.fragment = &fragment;
-    win.shapes = wgpuDeviceCreateRenderPipeline(device, &descriptor);
-    if (!win.shapes) window_fail("can't build the pipeline that draws shapes");
-    wgpuPipelineLayoutRelease(pipeline_layout);
-    wgpuBindGroupLayoutRelease(layout);
-    wgpuShaderModuleRelease(module);
+/* Lazily builds the Filter::Pixel / Filter::Smooth premultiplied pipeline. */
+static void shapes_smooth_make(void) {
+    if (win.shapes_smooth) return;
+    win.shapes_smooth = shape_pipeline_build("fs_smooth", true);
 }
 
 static void shapes_drop(void) {
     if (win.shape_group) wgpuBindGroupRelease(win.shape_group);
     if (win.shapes) wgpuRenderPipelineRelease(win.shapes);
+    if (win.shapes_smooth) wgpuRenderPipelineRelease(win.shapes_smooth);
+    if (win.shape_pipeline_layout) {
+        wgpuPipelineLayoutRelease(win.shape_pipeline_layout);
+    }
+    if (win.shape_bind_layout) {
+        wgpuBindGroupLayoutRelease(win.shape_bind_layout);
+    }
+    if (win.shape_module) wgpuShaderModuleRelease(win.shape_module);
     if (win.shape_uniform) {
         wgpuBufferDestroy(win.shape_uniform);
         wgpuBufferRelease(win.shape_uniform);
@@ -986,9 +1724,17 @@ static void shapes_drop(void) {
         wgpuBufferDestroy(win.records);
         wgpuBufferRelease(win.records);
     }
+    free(win.uniform_staging);
     win.shape_group = NULL;
     win.shapes = NULL;
+    win.shapes_smooth = NULL;
+    win.shape_pipeline_layout = NULL;
+    win.shape_bind_layout = NULL;
+    win.shape_module = NULL;
     win.shape_uniform = NULL;
+    win.uniform_stride = 0;
+    win.uniform_capacity = 0;
+    win.uniform_staging = NULL;
     win.shape_zeros = NULL;
     win.records = NULL;
     win.records_capacity = 0;
@@ -1012,14 +1758,25 @@ static void shapes_drop(void) {
     }
     win.image_texels = NULL;
     win.image_table = NULL;
+    win.image_texels_size = 0;
+    win.image_table_size = 0;
 #endif
+}
+
+static uint64_t records_limit(void) {
+    uint64_t cap = mn_gpu_largest_buffer() / sizeof(MnDraw);
+#ifdef MN_RECORDS_CAP
+    if (cap > (uint64_t)MN_RECORDS_CAP) cap = (uint64_t)MN_RECORDS_CAP;
+#endif
+    return cap;
 }
 
 /* Makes the buffer of records hold `count` records, unless it does. */
 static void records_size(uint64_t count) {
     if (win.records_capacity >= count) return;
-    uint64_t cap = mn_gpu_largest_buffer() / sizeof(MnDraw);
+    uint64_t cap = records_limit();
     uint64_t grown = win.records_capacity ? win.records_capacity : 64;
+    if (grown > cap) grown = cap;
     while (grown < count) {
         if (grown >= cap / 2) {
             grown = count;
@@ -1043,11 +1800,112 @@ static void records_size(uint64_t count) {
     win.records_capacity = grown;
 }
 
+static uint8_t resolve_view_filter(const MnFrame *frame,
+                                   const MnViewState *vs) {
+    if (!vs || vs->filter == MN_FILTER_DEFAULT) return frame->default_filter;
+    return vs->filter;
+}
+
+static void fill_uniform_slot(MnUniform2D *u, const MnFrame *frame,
+                              const MnViewState *vs, bool force_screen_crisp) {
+    memset(u, 0, sizeof *u);
+    uint32_t pw = frame->width;
+    uint32_t ph = frame->height;
+    int64_t ww = frame->point_width;
+    int64_t wh = frame->point_height;
+    int64_t vp_x = frame->vp_x;
+    int64_t vp_y = frame->vp_y;
+    int64_t vp_w = frame->vp_w;
+    int64_t vp_h = frame->vp_h;
+    double vw = frame->view_w;
+    double vh = frame->view_h;
+    bool has_camera = !force_screen_crisp && vs && vs->has_camera;
+    uint8_t filter =
+        force_screen_crisp ? MN_FILTER_CRISP : resolve_view_filter(frame, vs);
+    uint32_t flags = ((uint32_t)(filter & 3u)) << 4u;
+
+    u->vp_lo_px[0] = (float)vp_x;
+    u->vp_lo_px[1] = (float)vp_y;
+    u->vp_hi_px[0] = (float)(vp_x + vp_w);
+    u->vp_hi_px[1] = (float)(vp_y + vp_h);
+    u->pixels[0] = (float)pw;
+    u->pixels[1] = (float)ph;
+    u->cs[0] = 1.0f;
+    u->cs[1] = 0.0f;
+
+    if (!has_camera && vp_x == 0 && vp_y == 0 && vp_w == (int64_t)pw &&
+        vp_h == (int64_t)ph && vw == (double)ww && vh == (double)wh) {
+        flags |= 1u;
+        u->inv_px[0] = (float)ww / (float)pw;
+        u->inv_px[1] = (float)wh / (float)ph;
+        u->fwd_px[0] = (float)pw / (float)ww;
+        u->fwd_px[1] = (float)ph / (float)wh;
+        u->origin_px[0] = 0.0f;
+        u->origin_px[1] = 0.0f;
+        u->flags = flags;
+        return;
+    }
+
+    if (!has_camera) {
+        u->inv_px[0] = (float)(vw / (double)vp_w);
+        u->inv_px[1] = (float)(vh / (double)vp_h);
+        u->fwd_px[0] = (float)((double)vp_w / vw);
+        u->fwd_px[1] = (float)((double)vp_h / vh);
+        u->origin_px[0] = (float)vp_x;
+        u->origin_px[1] = (float)vp_y;
+        u->flags = flags;
+        return;
+    }
+
+    flags |= 2u;
+    MnCamera2D cam = vs->camera;
+    float cx = (float)cam.x;
+    float cy = (float)cam.y;
+    float cz = (float)cam.zoom;
+    float ca = (float)cam.angle;
+    bool ok = isfinite(cam.x) && isfinite(cam.y) && isfinite(cam.zoom) &&
+              isfinite(cam.angle) && cam.zoom > 0.0 && isfinite(cx) &&
+              isfinite(cy) && isfinite(cz) && isfinite(ca) && cz > 0.0f;
+    float inv_x = 0.0f, inv_y = 0.0f, fwd_x = 0.0f, fwd_y = 0.0f;
+    if (ok) {
+        inv_x = (float)(vw / ((double)vp_w * cam.zoom));
+        inv_y = (float)(vh / ((double)vp_h * cam.zoom));
+        fwd_x = (float)(((double)vp_w * cam.zoom) / vw);
+        fwd_y = (float)(((double)vp_h * cam.zoom) / vh);
+        ok = isfinite(inv_x) && isfinite(inv_y) && isfinite(fwd_x) &&
+             isfinite(fwd_y) && inv_x > 0.0f && inv_y > 0.0f && fwd_x > 0.0f &&
+             fwd_y > 0.0f;
+    }
+    if (!ok) {
+        flags |= 8u;
+        u->flags = flags;
+        return;
+    }
+    u->inv_px[0] = inv_x;
+    u->inv_px[1] = inv_y;
+    u->fwd_px[0] = fwd_x;
+    u->fwd_px[1] = fwd_y;
+    u->origin_px[0] = (float)((double)vp_x + (double)vp_w * 0.5);
+    u->origin_px[1] = (float)((double)vp_y + (double)vp_h * 0.5);
+    u->cam_pos[0] = cx;
+    u->cam_pos[1] = cy;
+    uint32_t abits = f32_to_u32(ca);
+    if ((abits & 0x7f800000u) != 0u) {
+        float s = 0.0f, c = 1.0f;
+        mn_u32_sincosf(abits, &s, &c);
+        u->cs[0] = c;
+        u->cs[1] = s;
+        flags |= 4u;
+    }
+    u->flags = flags;
+}
+
 /* Begins a render pass into `target`, cleared to `clear` or, when
- * that is NULL, keeping what it holds. */
+ * that is NULL, keeping what it holds, and restores `state`. */
 static WGPURenderPassEncoder frame_pass(WGPUCommandEncoder encoder,
                                         WGPUTextureView target,
-                                        const MnColor *clear) {
+                                        const MnColor *clear,
+                                        const PassState *state) {
     WGPURenderPassColorAttachment attachment = {0};
     attachment.view = target;
     attachment.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
@@ -1062,18 +1920,22 @@ static WGPURenderPassEncoder frame_pass(WGPUCommandEncoder encoder,
     pass_descriptor.colorAttachments = &attachment;
     WGPURenderPassEncoder pass =
         wgpuCommandEncoderBeginRenderPass(encoder, &pass_descriptor);
-    wgpuRenderPassEncoderSetPipeline(pass, win.shapes);
-    wgpuRenderPassEncoderSetBindGroup(pass, 0, win.shape_group, 0, NULL);
+    wgpuRenderPassEncoderSetPipeline(pass, state->pipeline);
+    wgpuRenderPassEncoderSetBindGroup(pass, 0, win.shape_group, 1,
+                                      &state->dyn_offset);
+    wgpuRenderPassEncoderSetScissorRect(pass, state->scissor_x,
+                                        state->scissor_y, state->scissor_w,
+                                        state->scissor_h);
     return pass;
 }
 
 /* Sends `count` records at `records` to the buffer of records, at places no
  * recorded command reads, and draws them. When the buffer is full, the
  * commands so far are submitted and recording goes on in a new encoder and
- * pass. */
+ * pass with `state` restored. */
 static void records_send(WGPUCommandEncoder *encoder, WGPURenderPassEncoder *pass,
-                         WGPUTextureView target, uint64_t *used,
-                         const MnDraw *records, uint64_t count) {
+                         WGPUTextureView target, const PassState *state,
+                         uint64_t *used, const MnDraw *records, uint64_t count) {
     uint64_t done = 0;
     while (done < count) {
         if (*used == win.records_capacity) {
@@ -1082,7 +1944,7 @@ static void records_send(WGPUCommandEncoder *encoder, WGPURenderPassEncoder *pas
             mn_gpu_device_submit_commands(wgpuCommandEncoderFinish(*encoder, NULL), false);
             wgpuCommandEncoderRelease(*encoder);
             *encoder = wgpuDeviceCreateCommandEncoder(mn_gpu_device(), NULL);
-            *pass = frame_pass(*encoder, target, NULL);
+            *pass = frame_pass(*encoder, target, NULL, state);
             *used = 0;
         }
         uint64_t n = count - done;
@@ -1181,8 +2043,9 @@ static uint64_t span_glyph_count(const MnFrame *frame, const MnSpan *span, bool 
 /* Sends a span's records with each record of text replaced by the records
  * of its glyphs, GLYPHS_AT_ONCE at a time. */
 static void span_send_glyphs(WGPUCommandEncoder *encoder, WGPURenderPassEncoder *pass,
-                             WGPUTextureView target, uint64_t *used,
-                             const MnFrame *frame, const MnSpan *span) {
+                             WGPUTextureView target, const PassState *state,
+                             uint64_t *used, const MnFrame *frame,
+                             const MnSpan *span) {
     if (!win.glyphs) win.glyphs = mn_realloc(NULL, GLYPHS_AT_ONCE * sizeof(MnDraw));
     uint64_t made = 0;
     for (size_t r = 0; r < span->count; r++) {
@@ -1190,7 +2053,7 @@ static void span_send_glyphs(WGPUCommandEncoder *encoder, WGPURenderPassEncoder 
         if (record->kind != MN_DRAW_TEXT) {
             win.glyphs[made++] = *record;
             if (made == GLYPHS_AT_ONCE) {
-                records_send(encoder, pass, target, used, win.glyphs, made);
+                records_send(encoder, pass, target, state, used, win.glyphs, made);
                 made = 0;
             }
             continue;
@@ -1218,35 +2081,65 @@ static void span_send_glyphs(WGPUCommandEncoder *encoder, WGPURenderPassEncoder 
                 memcpy(&out->n[5], &row, sizeof row);
                 out->color = record->color;
                 if (made == GLYPHS_AT_ONCE) {
-                    records_send(encoder, pass, target, used, win.glyphs, made);
+                    records_send(encoder, pass, target, state, used, win.glyphs, made);
                     made = 0;
                 }
             }
             column += 6;
         }
     }
-    records_send(encoder, pass, target, used, win.glyphs, made);
+    records_send(encoder, pass, target, state, used, win.glyphs, made);
 }
 #endif
 
-/* Records the 2D rendering of `frame` into `target`: the background,
- * then each span's records in order, those of a GPU block from the buffer
- * the block wrote them to. Records in CPU memory are sent to the buffer of
- * records at places no recorded command reads; when the frame has more
- * than the buffer holds, the commands so far are submitted and recording
- * goes on in a new encoder, which is returned. */
+/* Records the 2D rendering of `frame` into `target`: letterbox/background
+ * clear, scissor clipping to the logical viewport, then each span's records
+ * in order, switching pipelines and dynamic uniform offsets per view state. */
 WGPUCommandEncoder mn_render_2d_record(WGPUCommandEncoder encoder,
                                        WGPUTextureView target,
                                        const MnFrame *frame) {
     shapes_make();
-    float uniform[8] = {0};
-    uniform[0] = (float)frame->point_width / (float)frame->width;
-    uniform[1] = (float)frame->point_height / (float)frame->height;
-    uniform[2] = (float)frame->width / (float)frame->point_width;
-    uniform[3] = (float)frame->height / (float)frame->point_height;
-    uniform[4] = (float)frame->width;
-    uniform[5] = (float)frame->height;
-    wgpuQueueWriteBuffer(mn_gpu_queue(), win.shape_uniform, 0, uniform, sizeof uniform);
+
+    bool has_bars = !(frame->vp_x == 0 && frame->vp_y == 0 &&
+                      frame->vp_w == (int64_t)frame->width &&
+                      frame->vp_h == (int64_t)frame->height);
+    bool need_bg_fill =
+        has_bars && (frame->letterbox.r != frame->background.r ||
+                     frame->letterbox.g != frame->background.g ||
+                     frame->letterbox.b != frame->background.b);
+
+    size_t view_slots = frame->view_count > 0 ? frame->view_count : 1;
+    size_t bg_slot = view_slots;
+    size_t total_slots = view_slots + (need_bg_fill ? 1 : 0);
+    shape_uniform_ensure(total_slots);
+
+    bool need_smooth = false;
+    if (frame->view_count == 0) {
+        MnUniform2D u;
+        fill_uniform_slot(&u, frame, NULL, false);
+        memcpy(win.uniform_staging, &u, sizeof u);
+    } else {
+        for (size_t i = 0; i < frame->view_count; i++) {
+            MnUniform2D u;
+            fill_uniform_slot(&u, frame, &frame->views[i], false);
+            memcpy(win.uniform_staging + i * (size_t)win.uniform_stride, &u,
+                   sizeof u);
+            if (resolve_view_filter(frame, &frame->views[i]) != MN_FILTER_CRISP) {
+                need_smooth = true;
+            }
+        }
+    }
+    if (need_bg_fill) {
+        MnUniform2D u;
+        fill_uniform_slot(&u, frame, NULL, true);
+        memcpy(win.uniform_staging + bg_slot * (size_t)win.uniform_stride, &u,
+               sizeof u);
+    }
+    if (need_smooth) shapes_smooth_make();
+
+    size_t upload_bytes = total_slots * (size_t)win.uniform_stride;
+    wgpuQueueWriteBuffer(mn_gpu_queue(), win.shape_uniform, 0,
+                         win.uniform_staging, upload_bytes);
 
 #ifdef MN_TEXT
     bool stack_texts[64];
@@ -1259,7 +2152,7 @@ WGPUCommandEncoder mn_render_2d_record(WGPUCommandEncoder encoder,
             ? stack_counts
             : mn_malloc(mn_mul(frame->span_count, sizeof(uint64_t)));
 #endif
-    uint64_t total = 0;
+    uint64_t total = need_bg_fill ? 1 : 0;
     for (size_t s = 0; s < frame->span_count; s++) {
         if (!frame->spans[s].records) continue;
 #ifdef MN_TEXT
@@ -1269,14 +2162,63 @@ WGPUCommandEncoder mn_render_2d_record(WGPUCommandEncoder encoder,
         total += frame->spans[s].count;
 #endif
     }
-    uint64_t most = mn_gpu_largest_buffer() / sizeof(MnDraw);
+    uint64_t most = records_limit();
     if (most > total) most = total;
     if (most != 0) records_size(most);
 
-    WGPURenderPassEncoder pass = frame_pass(encoder, target, &frame->background);
+    PassState pass_state = {0};
+    pass_state.scissor_x = (uint32_t)frame->vp_x;
+    pass_state.scissor_y = (uint32_t)frame->vp_y;
+    pass_state.scissor_w = (uint32_t)frame->vp_w;
+    pass_state.scissor_h = (uint32_t)frame->vp_h;
+    if (need_bg_fill) {
+        pass_state.pipeline = win.shapes;
+        pass_state.dyn_offset = (uint32_t)(bg_slot * (size_t)win.uniform_stride);
+    } else {
+        uint8_t f0 = frame->view_count > 0
+                         ? resolve_view_filter(frame, &frame->views[0])
+                         : frame->default_filter;
+        pass_state.pipeline =
+            (f0 != MN_FILTER_CRISP && win.shapes_smooth) ? win.shapes_smooth : win.shapes;
+        pass_state.dyn_offset = 0;
+    }
+
+    const MnColor *clear_color =
+        need_bg_fill ? &frame->letterbox : &frame->background;
+    WGPURenderPassEncoder pass =
+        frame_pass(encoder, target, clear_color, &pass_state);
     uint64_t used = 0;
+
+    if (need_bg_fill) {
+        MnDraw bg_rect = {0};
+        bg_rect.kind = MN_DRAW_RECT;
+        bg_rect.n[0] = -1.0f;
+        bg_rect.n[1] = -1.0f;
+        bg_rect.n[2] = (float)frame->view_w + 2.0f;
+        bg_rect.n[3] = (float)frame->view_h + 2.0f;
+        bg_rect.color = (MnColor){frame->background.r, frame->background.g,
+                                  frame->background.b, 255};
+        records_send(&encoder, &pass, target, &pass_state, &used, &bg_rect, 1);
+    }
+
     for (size_t s = 0; s < frame->span_count; s++) {
         const MnSpan *span = &frame->spans[s];
+        uint32_t view_idx = span->view < frame->view_count ? span->view : 0;
+        uint8_t filter = frame->view_count > 0
+                             ? resolve_view_filter(frame, &frame->views[view_idx])
+                             : frame->default_filter;
+        WGPURenderPipeline want_pipe =
+            filter != MN_FILTER_CRISP ? win.shapes_smooth : win.shapes;
+        uint32_t want_offset = view_idx * win.uniform_stride;
+        if (want_pipe != pass_state.pipeline) {
+            pass_state.pipeline = want_pipe;
+            wgpuRenderPassEncoderSetPipeline(pass, want_pipe);
+        }
+        if (want_offset != pass_state.dyn_offset) {
+            pass_state.dyn_offset = want_offset;
+            wgpuRenderPassEncoderSetBindGroup(pass, 0, win.shape_group, 1,
+                                              &want_offset);
+        }
         if (!span->records) {
             /* Records a block wrote on the device are drawn where they are. */
             uint64_t bytes = (uint64_t)span->count * sizeof(MnDraw);
@@ -1292,13 +2234,14 @@ WGPUCommandEncoder mn_render_2d_record(WGPUCommandEncoder encoder,
         if (span_texts[s]) {
             if (span_counts[s] != 0) {
                 mn_gpu_uploads++;
-                span_send_glyphs(&encoder, &pass, target, &used, frame, span);
+                span_send_glyphs(&encoder, &pass, target, &pass_state, &used, frame, span);
             }
             continue;
         }
 #endif
         if (span->count != 0) mn_gpu_uploads++;
-        records_send(&encoder, &pass, target, &used, span->records, span->count);
+        records_send(&encoder, &pass, target, &pass_state, &used, span->records,
+                     span->count);
     }
 #ifdef MN_TEXT
     if (span_texts != stack_texts) {

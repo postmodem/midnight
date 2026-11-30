@@ -1,0 +1,16 @@
+draws
+capture 0.png
+tick
+draws
+capture 1.png
+render 0.5
+draws
+capture 2.png
+tick
+draws
+capture 3.png
+tick
+draws
+capture 4.png
+close
+tick

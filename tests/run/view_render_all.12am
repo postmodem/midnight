@@ -1,0 +1,48 @@
+# Combined MN_TEXT + MN_IMAGES + gpu render system with View.fit letterboxing,
+# distinct letterbox vs. background, Camera2D, layers, z: sorting, and Filter.
+
+WALK = Sheet("art/walk.png", 2, 2)
+WHITE = Color(255, 255, 255)
+
+component Particle
+  x: Float32
+  y: Float32
+  r: Float32
+end
+
+resource Mode
+  step: Int = 0
+  only_gpu: Bool = false
+end
+
+system step_mode
+  Mode.step += 1
+  if Mode.step == 2
+    Mode.only_gpu = true
+  end
+end
+
+gpu render system draw_particles, layer: 0, camera: Camera2D(x: 80.0, y: 50.0, zoom: 1.2, angle: 0.15), filter: Filter::Smooth
+  every Particle do |p|
+    Draw.circle(p.x, p.y, p.r, Color(80, 200, 255, 220))
+  end
+end
+
+render system draw_sprites, when: !Mode.only_gpu, layer: 0, camera: Camera2D(x: 80.0, y: 50.0, zoom: 1.2, angle: 0.15), filter: Filter::Pixel
+  Draw.image(70.0, 40.0, WALK[3], 6.0, WHITE, angle: 0.25, z: 5.0)
+  Draw.rect(50.0, 35.0, 22.0, 14.0, Color(230, 90, 70), z: -2.0)
+end
+
+render system draw_hud, when: !Mode.only_gpu, layer: 10, filter: Filter::Crisp
+  Draw.text(4.0, 4.0, "ALL", 12.0, WHITE)
+end
+
+spawn Particle(60.0, 48.0, 6.0)
+spawn Particle(100.0, 52.0, 7.5)
+
+Window.background = Color(22, 28, 44)
+View.letterbox = Color(6, 6, 12)
+View.fit(160, 100)
+Window.open("ViewAll", 240, 120)
+World.run
+puts "all-ok"
