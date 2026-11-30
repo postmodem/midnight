@@ -1,0 +1,89 @@
+error: not a constant expression
+  --> tests/fail/command_parens.12am:15:5
+   |
+15 | X = greet()
+   |     ^^^^^^^ `greet(…)` is a function call; a constant's value can use literals, constants, enum variants, operators, constructors, list literals and `Math` functions
+
+error: not a constant expression
+  --> tests/fail/command_parens.12am:16:5
+   |
+16 | Y = spawn()
+   |     ^^^^^^^ a constant's value can use literals, constants, enum variants, operators, constructors, list literals and `Math` functions
+
+error: not a constant expression
+  --> tests/fail/command_parens.12am:17:5
+   |
+17 | Z = spawn(Pos(1))
+   |     ^^^^^^^^^^^^^ a constant's value can use literals, constants, enum variants, operators, constructors, list literals and `Math` functions
+
+error: `spawn` takes no parentheses
+  --> tests/fail/command_parens.12am:20:15
+   |
+20 |   return spawn(Pos(1))
+   |               ^^^^^^^^ write `spawn …` without parentheses
+
+error: `puts` takes no parentheses
+  --> tests/fail/command_parens.12am:23:5
+   |
+23 | puts()
+   |     ^^ write `puts` without parentheses
+
+error: `puts` takes no parentheses
+  --> tests/fail/command_parens.12am:24:5
+   |
+24 | puts(1)
+   |     ^^^ write `puts …` without parentheses
+
+error: `puts` takes no parentheses
+  --> tests/fail/command_parens.12am:25:5
+   |
+25 | puts(1, 2)
+   |     ^^^^^^ write `puts …` without parentheses
+
+error: `puts` takes no parentheses
+  --> tests/fail/command_parens.12am:26:5
+   |
+26 | puts(if true then 1 else 2 end)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^ write `puts (…)` with a space or bind the value first
+
+error: `print` takes no parentheses
+  --> tests/fail/command_parens.12am:27:6
+   |
+27 | print(1)
+   |      ^^^ write `print …` without parentheses
+
+error: `emit` takes no parentheses
+  --> tests/fail/command_parens.12am:28:5
+   |
+28 | emit(Ping)
+   |     ^^^^^^ write `emit …` without parentheses
+
+error: `spawn` with no arguments takes no parentheses
+  --> tests/fail/command_parens.12am:29:6
+   |
+29 | spawn()
+   |      ^^ write `spawn` without parentheses
+
+error: `spawn` takes no parentheses
+  --> tests/fail/command_parens.12am:30:6
+   |
+30 | spawn(Pos(1))
+   |      ^^^^^^^^ write `spawn …` without parentheses
+
+error: `spawn` takes no parentheses
+  --> tests/fail/command_parens.12am:31:10
+   |
+31 | e = spawn(Pos(1))
+   |          ^^^^^^^^ write `spawn …` without parentheses
+
+error: `spawn` takes no parentheses
+  --> tests/fail/command_parens.12am:32:18
+   |
+32 | f: Entity = spawn(Pos(1))
+   |                  ^^^^^^^^ write `spawn …` without parentheses
+
+error: `spawn` takes no parentheses
+  --> tests/fail/command_parens.12am:33:6
+   |
+33 | spawn(if true then Pos(1) else Pos(2) end)
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ write `spawn (…)` with a space or bind the value first

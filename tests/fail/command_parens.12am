@@ -1,0 +1,33 @@
+# expect: command parentheses rejected on `puts`, `print`, `emit`, and command-position `spawn` (including `puts(if ...)` and `spawn(if ...)`), while `X = greet()`, `Y = spawn()`, and `Z = spawn(Pos(1))` keep `"not a constant expression"`
+# at: lines 15-17, 20, and 23-33
+
+component Pos
+  x: Int
+end
+
+event Ping
+end
+
+def greet -> Int
+  1
+end
+
+X = greet()
+Y = spawn()
+Z = spawn(Pos(1))
+
+def make -> Entity
+  return spawn(Pos(1))
+end
+
+puts()
+puts(1)
+puts(1, 2)
+puts(if true then 1 else 2 end)
+print(1)
+emit(Ping)
+spawn()
+spawn(Pos(1))
+e = spawn(Pos(1))
+f: Entity = spawn(Pos(1))
+spawn(if true then Pos(1) else Pos(2) end)

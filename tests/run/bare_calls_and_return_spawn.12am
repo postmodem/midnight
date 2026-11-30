@@ -1,0 +1,136 @@
+# Single-spelling bare declarations, zero-argument calls, preserved parenthesized
+# calls and constructors, grouped command arguments, and `return spawn ...`.
+
+struct Vec2
+  x: Float = 0
+  y: Float = 0
+
+  def length -> Float
+    Math.sqrt(x * x + y * y)
+  end
+
+  def -@ -> Vec2
+    Vec2(-x, -y)
+  end
+end
+
+component Pos
+  x: Int = 0
+end
+
+component Label
+  name: String = "unit"
+end
+
+tag Active
+
+event Alert
+end
+
+def greet
+  puts "hello"
+end
+
+def wrap(x: Int) -> Int
+  return(x + 1)
+end
+
+def make_unit(x: Int, name: String) -> Entity
+  return spawn Pos(x), Label(name), Active
+end
+
+def maybe_unit(flag: Bool) -> Entity
+  return spawn Pos(10), Label("if") if flag
+  return spawn Pos(20), Label("unless") unless flag
+  return spawn
+end
+
+def tail_unit -> Entity
+  spawn Pos(30), Label("tail")
+end
+
+def make_empty -> Entity
+  return spawn
+end
+
+greet
+v = Vec2(3, 4)
+puts v.length
+puts -v
+
+srand(7)
+r1 = rand(10)
+srand(7)
+r2 = rand(10)
+puts r1 == r2
+srand
+puts rand < 1.0
+puts clock >= 0.0
+
+f = 3.14159
+puts f.round
+puts f.round(2)
+puts 42.clamp(0, 10)
+puts wrap(41)
+
+puts Image()
+puts Vec2()
+puts Color()
+puts Alert()
+
+puts (1 + 2) * 3
+puts (1 + 2), 4
+print (2 + 3) * 2, "\n"
+
+xs = [10, 20, 30]
+puts xs.last
+puts xs.pop
+puts xs.last
+
+sum = 0
+3.times do |i|
+  sum += i
+end
+puts sum
+
+xs.each do |x|
+  print x, ","
+end
+puts
+
+xs.each_with_index do |x, i|
+  puts "#{i}:#{x}"
+end
+
+puts Entity.none.alive?
+puts World.count
+
+spawn Pos(1), Label("stmt")
+a = spawn Pos(2), Label("assign"), Active
+b: Entity = spawn Pos(3), Label("typed"), Active
+c = make_unit(4, "ret")
+d = maybe_unit(true)
+e = maybe_unit(false)
+g = tail_unit
+h = make_empty
+
+puts a[Pos].x, b[Label].name, c[Label].name
+puts d[Pos].x, d[Label].name
+puts e[Pos].x, e[Label].name
+puts g[Pos].x, g[Label].name
+puts h.alive?
+puts h.has?(Pos)
+
+units = [spawn, spawn]
+units.push(spawn)
+puts units.length
+puts spawn.alive?
+
+puts World.count
+puts World.count(Pos)
+puts World.count(Entity, with: Active)
+
+a.despawn
+puts a.alive?
+puts World.count
+puts World.count(Entity, with: Active)

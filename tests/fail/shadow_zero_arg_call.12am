@@ -1,0 +1,44 @@
+# expect: shadowed zero-argument calls report shadowing errors with definition notes for a local variable (user function and built-in), a `self` field, and a zero-parameter `self` method; an unshadowed unknown function matching a zero-parameter `self` method suggests `self.only_method`
+# at: lines 28, 32, 36, 41, and 44
+
+def total -> Int
+  10
+end
+
+def x -> Int
+  20
+end
+
+def tag_val -> Int
+  30
+end
+
+struct Box
+  x: Int
+
+  def tag_val -> Int
+    x + 1
+  end
+
+  def only_method -> Int
+    x + 2
+  end
+
+  def use_field -> Int
+    x()
+  end
+
+  def use_method -> Int
+    tag_val()
+  end
+
+  def use_only -> Int
+    only_method()
+  end
+end
+
+total = 5
+puts total()
+
+rand = 1
+puts rand()

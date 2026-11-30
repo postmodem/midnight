@@ -1,0 +1,119 @@
+error: `foo` takes no arguments
+  --> tests/fail/call_empty_parens.12am:28:4
+   |
+28 | foo()
+   |    ^^ write `foo` without parentheses
+
+error: `clock` takes no arguments
+  --> tests/fail/call_empty_parens.12am:29:11
+   |
+29 | puts clock()
+   |           ^^ write `clock` without parentheses
+
+error: `rand` with no arguments takes no parentheses
+  --> tests/fail/call_empty_parens.12am:30:10
+   |
+30 | puts rand()
+   |          ^^ write `rand` without parentheses
+
+error: `srand` with no arguments takes no parentheses
+  --> tests/fail/call_empty_parens.12am:31:6
+   |
+31 | srand()
+   |      ^^ write `srand` without parentheses
+
+error: `exit` with no arguments takes no parentheses
+  --> tests/fail/call_empty_parens.12am:32:5
+   |
+32 | exit()
+   |     ^^ write `exit` without parentheses
+
+error: `length` takes no arguments
+  --> tests/fail/call_empty_parens.12am:33:14
+   |
+33 | puts v.length()
+   |              ^^ write `v.length` without parentheses
+
+error: `World.tick` takes no arguments
+  --> tests/fail/call_empty_parens.12am:34:11
+   |
+34 | World.tick()
+   |           ^^ write `World.tick` without parentheses
+
+error: `World.run` takes no arguments
+  --> tests/fail/call_empty_parens.12am:35:10
+   |
+35 | World.run()
+   |          ^^ write `World.run` without parentheses
+
+error: `World.stop` takes no arguments
+  --> tests/fail/call_empty_parens.12am:36:11
+   |
+36 | World.stop()
+   |           ^^ write `World.stop` without parentheses
+
+error: `World.count` with no arguments takes no parentheses
+  --> tests/fail/call_empty_parens.12am:37:17
+   |
+37 | puts World.count()
+   |                 ^^ write `World.count` without parentheses
+
+error: `Entity.none` takes no arguments
+  --> tests/fail/call_empty_parens.12am:38:17
+   |
+38 | puts Entity.none()
+   |                 ^^ write `Entity.none` without parentheses
+
+error: `Time.tick` is a field, not a method
+  --> tests/fail/call_empty_parens.12am:39:11
+   |
+39 | puts Time.tick()
+   |           ^^^^ read it without parentheses
+
+error: `Score.points` is a field, not a method
+  --> tests/fail/call_empty_parens.12am:40:12
+   |
+40 | puts Score.points()
+   |            ^^^^^^ read it without parentheses
+
+error: `x` is a field of `Vec2`, not a method
+  --> tests/fail/call_empty_parens.12am:41:8
+   |
+41 | puts p.x()
+   |        ^ read it without parentheses
+
+error: `abs` takes no arguments
+  --> tests/fail/call_empty_parens.12am:42:11
+   |
+42 | puts n.abs()
+   |           ^^ write `n.abs` without parentheses
+
+error: `to_f` takes no arguments
+  --> tests/fail/call_empty_parens.12am:43:12
+   |
+43 | puts n.to_f()
+   |            ^^ write `n.to_f` without parentheses
+
+error: `round` with no arguments takes no parentheses
+  --> tests/fail/call_empty_parens.12am:44:13
+   |
+44 | puts f.round()
+   |             ^^ write `f.round` without parentheses
+
+error: `length` takes no arguments
+  --> tests/fail/call_empty_parens.12am:45:14
+   |
+45 | puts s.length()
+   |              ^^ write `s.length` without parentheses
+
+error: `pop` takes no arguments
+  --> tests/fail/call_empty_parens.12am:46:12
+   |
+46 | puts xs.pop()
+   |            ^^ write `xs.pop` without parentheses
+
+error: `clear` takes no arguments
+  --> tests/fail/call_empty_parens.12am:47:9
+   |
+47 | xs.clear()
+   |         ^^ write `xs.clear` without parentheses

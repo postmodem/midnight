@@ -1,0 +1,32 @@
+# expect: empty `()` rejected on `Window.*`, `Mouse.*`, `Time.alpha()` in render systems and render `when:` guards, image/sheet members (including compile-time `Image` sizes), and system `when:` guards
+# at: lines 5, 7, 13-14, 17, and 21-32
+
+HERO = Image(2, 2, [Color(255, 0, 0)], ["00", "00"])
+ICON = Image(HERO.width(), HERO.height(), [Color(255, 0, 0)], ["00", "00"])
+WALK = Sheet("art/sheet.png", 4, 2)
+WALK_F = WALK.frames()
+
+def active? -> Bool
+  true
+end
+
+render system show when: Time.alpha() >= 0.5
+  Draw.rect(Time.alpha(), 0, 10, 10, Color(255, 255, 255))
+end
+
+system step when: active?() && World.count() > 0
+end
+
+Window.open("Test", 160, 120)
+puts Window.width()
+puts Window.open?()
+puts Window.focused?()
+puts Mouse.x()
+puts Mouse.inside?()
+puts HERO.flip_x()
+puts HERO.turn_cw()
+puts HERO.to_s()
+puts WALK.columns()
+puts WALK.rows()
+puts WALK.first()
+puts WALK.last()

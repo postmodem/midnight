@@ -995,6 +995,97 @@ pub fn assets_text(lines: &[Value]) -> Result<String, String> {
     Ok(out)
 }
 
+/// The text `midnight tidy` prints for the JSON lines it wrote with
+/// `--format json`, its first line left out.
+pub fn tidy_text(lines: &[Value]) -> Result<String, String> {
+    let (summary, change_lines) = lines.split_last().ok_or("no `tidy` line")?;
+    let mut rows: Vec<(String, &str)> = Vec::with_capacity(change_lines.len());
+
+    for line in change_lines {
+        if line.kind() != "tidy_change" {
+            return Err(format!("expected `tidy_change`, got {}", line.text()));
+        }
+        let keys: Vec<&str> = line
+            .members()
+            .unwrap_or_default()
+            .iter()
+            .map(|(key, _)| key.as_str())
+            .collect();
+        if keys != ["kind", "file", "line", "column", "rule", "message"] {
+            return Err(format!(
+                "unexpected members in `tidy_change`: {}",
+                line.text()
+            ));
+        }
+        let file = line.str("file")?;
+        let line_no = line.int("line")?;
+        let column = line.int("column")?;
+        if line_no <= 0 || column <= 0 {
+            return Err(format!(
+                "invalid position {line_no}:{column} in {}",
+                line.text()
+            ));
+        }
+        let rule = line.str("rule")?;
+        if !matches!(rule, "def_parens" | "call_parens" | "command_parens") {
+            return Err(format!("unknown tidy rule `{rule}` in {}", line.text()));
+        }
+        let message = line.str("message")?;
+        rows.push((format!("{file}:{line_no}:{column}"), message));
+    }
+
+    let summary_keys: Vec<&str> = summary
+        .members()
+        .unwrap_or_default()
+        .iter()
+        .map(|(key, _)| key.as_str())
+        .collect();
+    if summary.kind() != "tidy" || summary_keys != ["kind", "check", "files", "changes", "written"]
+    {
+        return Err(format!("not the `tidy` line: {}", summary.text()));
+    }
+    let check = summary.bool("check")?;
+    let files = summary.int("files")?;
+    let changes = summary.int("changes")?;
+    let written = summary.bool("written")?;
+    if files < 0 {
+        return Err(format!("negative `files` {files} in {}", summary.text()));
+    }
+    if changes != change_lines.len() as i64 {
+        return Err(format!(
+            "`tidy` changes {changes} does not match {} `tidy_change` lines",
+            change_lines.len()
+        ));
+    }
+    if written != (!check && files > 0) {
+        return Err(format!(
+            "`tidy` written {written} disagrees with check={check}, files={files}"
+        ));
+    }
+
+    if rows.is_empty() {
+        return Ok(String::new());
+    }
+    let width = rows
+        .iter()
+        .map(|(prefix, _)| prefix.chars().count())
+        .max()
+        .unwrap_or(0);
+    let mut out = String::new();
+    for (prefix, message) in &rows {
+        let pad = " ".repeat(width - prefix.chars().count());
+        out.push_str(&format!("{prefix}{pad}  {message}\n"));
+    }
+    let files_text = counted(files, "file");
+    let changes_text = counted(changes, "change");
+    if check {
+        out.push_str(&format!("{files_text} would change, {changes_text}\n"));
+    } else {
+        out.push_str(&format!("tidied {files_text}, {changes_text}\n"));
+    }
+    Ok(out)
+}
+
 struct Reader<'a> {
     bytes: &'a [u8],
     pos: usize,
@@ -1220,8 +1311,11 @@ mod tests {
 
     #[test]
     fn a_form_begins_with_the_midnight_line() {
-        let first = "{\"kind\":\"midnight\",\"format\":3,\"version\":\"0.16.0\"}\n";
-        assert_eq!(parse_form(first).unwrap(), vec![]);
+        let first = format!(
+            "{{\"kind\":\"midnight\",\"format\":3,\"version\":\"{}\"}}\n",
+            env!("CARGO_PKG_VERSION")
+        );
+        assert_eq!(parse_form(&first).unwrap(), vec![]);
         let lines = parse_form(&format!("{first}{{\"kind\":\"x\"}}\n")).unwrap();
         assert_eq!(lines[0].kind(), "x");
         assert!(parse_form("{\"kind\":\"x\"}\n").is_err());
@@ -1461,5 +1555,81 @@ mod tests {
             parse_line(r#"{"kind":"assets","count":1,"texels":1,"limit":33554432}"#).unwrap(),
         ];
         assert!(assets_text(&bad_order).is_err());
+    }
+
+    #[test]
+    fn tidy_text_formats_and_validates() {
+        let clean_write = vec![
+            parse_line(r#"{"kind":"tidy","check":false,"files":0,"changes":0,"written":false}"#)
+                .unwrap(),
+        ];
+        assert_eq!(tidy_text(&clean_write).unwrap(), "");
+
+        let clean_check = vec![
+            parse_line(r#"{"kind":"tidy","check":true,"files":0,"changes":0,"written":false}"#)
+                .unwrap(),
+        ];
+        assert_eq!(tidy_text(&clean_check).unwrap(), "");
+
+        let one_write = vec![
+            parse_line(
+                r#"{"kind":"tidy_change","file":"a.12am","line":1,"column":8,"rule":"def_parens","message":"removed `()` on `def foo`"}"#,
+            )
+            .unwrap(),
+            parse_line(r#"{"kind":"tidy","check":false,"files":1,"changes":1,"written":true}"#)
+                .unwrap(),
+        ];
+        assert_eq!(
+            tidy_text(&one_write).unwrap(),
+            "a.12am:1:8  removed `()` on `def foo`\ntidied 1 file, 1 change\n"
+        );
+
+        let many_check = vec![
+            parse_line(
+                r#"{"kind":"tidy_change","file":"café.12am","line":4,"column":10,"rule":"def_parens","message":"removed `()` on `def reset`"}"#,
+            )
+            .unwrap(),
+            parse_line(
+                r#"{"kind":"tidy_change","file":"move.12am","line":18,"column":14,"rule":"call_parens","message":"removed `()` on `e.despawn`"}"#,
+            )
+            .unwrap(),
+            parse_line(
+                r#"{"kind":"tidy_change","file":"move.12am","line":25,"column":6,"rule":"command_parens","message":"removed parentheses on `spawn`"}"#,
+            )
+            .unwrap(),
+            parse_line(r#"{"kind":"tidy","check":true,"files":2,"changes":3,"written":false}"#)
+                .unwrap(),
+        ];
+        assert_eq!(
+            tidy_text(&many_check).unwrap(),
+            concat!(
+                "café.12am:4:10   removed `()` on `def reset`\n",
+                "move.12am:18:14  removed `()` on `e.despawn`\n",
+                "move.12am:25:6   removed parentheses on `spawn`\n",
+                "2 files would change, 3 changes\n",
+            )
+        );
+
+        assert!(tidy_text(&[]).is_err());
+        for bad in [
+            &[r#"{"kind":"tidy","check":true,"files":1,"changes":0,"written":true}"#][..],
+            &[r#"{"kind":"tidy","check":false,"files":1,"changes":0,"written":false}"#],
+            &[r#"{"kind":"tidy","check":false,"files":0,"changes":1,"written":false}"#],
+            &[
+                r#"{"kind":"tidy_change","file":"a.12am","line":1,"column":8,"rule":"other","message":"x"}"#,
+                r#"{"kind":"tidy","check":false,"files":1,"changes":1,"written":true}"#,
+            ],
+            &[
+                r#"{"kind":"tidy_change","file":"a.12am","line":0,"column":8,"rule":"def_parens","message":"x"}"#,
+                r#"{"kind":"tidy","check":false,"files":1,"changes":1,"written":true}"#,
+            ],
+            &[
+                r#"{"kind":"tidy_change","file":"a.12am","column":8,"line":1,"rule":"def_parens","message":"x"}"#,
+                r#"{"kind":"tidy","check":false,"files":1,"changes":1,"written":true}"#,
+            ],
+        ] {
+            let values: Vec<Value> = bad.iter().map(|line| parse_line(line).unwrap()).collect();
+            assert!(tidy_text(&values).is_err(), "{bad:?}");
+        }
     }
 }

@@ -1,0 +1,46 @@
+# expect: empty `()` rejected on entity methods, `.to_s()` across every value type, and 0-arg `do`-loops; `min()`, `xs.push()`, and `1.upto()` keep arity diagnostics
+# at: lines 23-32, 34, 37, 40, and 44-46
+
+enum Mode
+  On
+end
+
+struct Vec2
+  x: Float
+  y: Float
+end
+
+v = Vec2(3, 4)
+n = -5
+f = 3.5
+s = "abc"
+b = true
+xs = [1, 2, 3]
+e = spawn
+
+puts e.alive?()
+e.despawn()
+puts n.to_s()
+puts f.to_s()
+puts b.to_s()
+puts s.to_s()
+puts xs.to_s()
+puts e.to_s()
+puts v.to_s()
+puts Mode::On.to_s()
+
+3.times() do |i|
+  puts i
+end
+xs.each() do |x|
+  puts x
+end
+xs.each_with_index() do |x, i|
+  puts x + i
+end
+
+puts min()
+xs.push()
+1.upto() do |i|
+  puts i
+end

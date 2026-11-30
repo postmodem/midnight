@@ -1,0 +1,49 @@
+error: `x` is shadowed by a field of `self`
+  --> tests/fail/shadow_zero_arg_call.12am:28:5
+   |
+28 |     x()
+   |     ^^^ write `x` for the field, or rename the function to call it here
+note: `x` is defined here
+  --> tests/fail/shadow_zero_arg_call.12am:17:3
+   |
+17 |   x: Int
+   |   -
+
+error: `tag_val` is shadowed by a method of `self`
+  --> tests/fail/shadow_zero_arg_call.12am:32:5
+   |
+32 |     tag_val()
+   |     ^^^^^^^^^ write `self.tag_val` for the method, or rename it to call top-level `tag_val`
+note: `tag_val` is defined here
+  --> tests/fail/shadow_zero_arg_call.12am:19:7
+   |
+19 |   def tag_val -> Int
+   |       -------
+
+error: unknown function `only_method`
+  --> tests/fail/shadow_zero_arg_call.12am:36:5
+   |
+36 |     only_method()
+   |     ^^^^^^^^^^^ `only_method(…)` is always a function call; the method is `self.only_method`
+
+error: `total` is shadowed by a local variable
+  --> tests/fail/shadow_zero_arg_call.12am:41:6
+   |
+41 | puts total()
+   |      ^^^^^^^ rename the local to call `total`, or write `total` for the variable
+note: `total` is defined here
+  --> tests/fail/shadow_zero_arg_call.12am:40:1
+   |
+40 | total = 5
+   | -----
+
+error: `rand` is shadowed by a local variable
+  --> tests/fail/shadow_zero_arg_call.12am:44:6
+   |
+44 | puts rand()
+   |      ^^^^^^ rename the local to call `rand`, or write `rand` for the variable
+note: `rand` is defined here
+  --> tests/fail/shadow_zero_arg_call.12am:43:1
+   |
+43 | rand = 1
+   | ----

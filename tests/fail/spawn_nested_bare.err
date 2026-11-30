@@ -1,0 +1,5 @@
+error: `spawn` with arguments can't appear inside a larger expression
+ --> tests/fail/spawn_nested_bare.12am:8:6
+  |
+8 | puts spawn Pos(1)
+  |      ^^^^^ bind it on the line before: `e = spawn …`

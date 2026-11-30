@@ -1,0 +1,32 @@
+# expect: forbidden-parenthesis errors (`def foo()`, chained `a.b().c().to_s()`, nested `puts(e.despawn())`, command-position `spawn(Pos(1))`) and a real type error (`x: Int = "oops"`) are all reported together in one `midnight check` pass
+# at: lines 24 and 29-32
+
+component Pos
+  x: Int
+end
+
+struct Inner
+  n: Int
+
+  def c -> Int
+    n
+  end
+end
+
+struct Outer
+  inner: Inner
+
+  def b -> Inner
+    inner
+  end
+end
+
+def foo()
+  puts "hi"
+end
+
+a = Outer(Inner(1))
+e = spawn(Pos(1))
+puts a.b().c().to_s()
+puts(e.despawn())
+x: Int = "oops"

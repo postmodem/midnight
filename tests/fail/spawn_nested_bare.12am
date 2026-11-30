@@ -1,0 +1,8 @@
+# expect: bare `spawn` with arguments inside a larger expression is a parse error directing the author to bind it on the line before
+# at: line 8, `spawn`
+
+component Pos
+  x: Int
+end
+
+puts spawn Pos(1)

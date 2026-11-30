@@ -1,0 +1,95 @@
+error: `alive?` takes no arguments
+  --> tests/fail/call_empty_parens_loops_arity.12am:21:14
+   |
+21 | puts e.alive?()
+   |              ^^ write `e.alive?` without parentheses
+
+error: `despawn` takes no arguments
+  --> tests/fail/call_empty_parens_loops_arity.12am:22:10
+   |
+22 | e.despawn()
+   |          ^^ write `e.despawn` without parentheses
+
+error: `to_s` takes no arguments
+  --> tests/fail/call_empty_parens_loops_arity.12am:23:12
+   |
+23 | puts n.to_s()
+   |            ^^ write `n.to_s` without parentheses
+
+error: `to_s` takes no arguments
+  --> tests/fail/call_empty_parens_loops_arity.12am:24:12
+   |
+24 | puts f.to_s()
+   |            ^^ write `f.to_s` without parentheses
+
+error: `to_s` takes no arguments
+  --> tests/fail/call_empty_parens_loops_arity.12am:25:12
+   |
+25 | puts b.to_s()
+   |            ^^ write `b.to_s` without parentheses
+
+error: `to_s` takes no arguments
+  --> tests/fail/call_empty_parens_loops_arity.12am:26:12
+   |
+26 | puts s.to_s()
+   |            ^^ write `s.to_s` without parentheses
+
+error: `to_s` takes no arguments
+  --> tests/fail/call_empty_parens_loops_arity.12am:27:13
+   |
+27 | puts xs.to_s()
+   |             ^^ write `xs.to_s` without parentheses
+
+error: `to_s` takes no arguments
+  --> tests/fail/call_empty_parens_loops_arity.12am:28:12
+   |
+28 | puts e.to_s()
+   |            ^^ write `e.to_s` without parentheses
+
+error: `to_s` takes no arguments
+  --> tests/fail/call_empty_parens_loops_arity.12am:29:12
+   |
+29 | puts v.to_s()
+   |            ^^ write `v.to_s` without parentheses
+
+error: `to_s` takes no arguments
+  --> tests/fail/call_empty_parens_loops_arity.12am:30:19
+   |
+30 | puts Mode::On.to_s()
+   |                   ^^ call it without parentheses
+
+error: `times` takes no arguments
+  --> tests/fail/call_empty_parens_loops_arity.12am:32:8
+   |
+32 | 3.times() do |i|
+   |        ^^ call it without parentheses
+
+error: `each` takes no arguments
+  --> tests/fail/call_empty_parens_loops_arity.12am:35:8
+   |
+35 | xs.each() do |x|
+   |        ^^ write `xs.each` without parentheses
+
+error: `each_with_index` takes no arguments
+  --> tests/fail/call_empty_parens_loops_arity.12am:38:19
+   |
+38 | xs.each_with_index() do |x, i|
+   |                   ^^ write `xs.each_with_index` without parentheses
+
+error: `min` takes 2 arguments, but none were given
+  --> tests/fail/call_empty_parens_loops_arity.12am:42:6
+   |
+42 | puts min()
+   |      ^^^^^
+
+error: `push` takes 1 argument, but none were given
+  --> tests/fail/call_empty_parens_loops_arity.12am:43:1
+   |
+43 | xs.push()
+   | ^^^^^^^^^
+
+error: `upto` takes 1 argument, but none were given
+  --> tests/fail/call_empty_parens_loops_arity.12am:44:3
+   |
+44 | 1.upto() do |i|
+   |   ^^^^

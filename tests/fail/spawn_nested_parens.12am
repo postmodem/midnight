@@ -1,0 +1,18 @@
+# expect: `spawn(Pos(1))` inside a larger expression (call argument, list literal, grouping parentheses, method receiver, index receiver, and `when:` guard) is rejected with the bind-on-line-before hint
+# at: lines 10 and 14-18
+
+component Pos
+  x: Int
+end
+
+tag Tag
+
+system s when: spawn(Pos(1)).alive?
+end
+
+units: [Entity] = []
+units.push(spawn(Pos(1)))
+pair = [spawn(Pos(1))]
+(spawn(Pos(1)))
+spawn(Pos(1)).add(Tag)
+puts spawn(Pos(1))[Pos].x

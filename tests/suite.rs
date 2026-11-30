@@ -1017,7 +1017,15 @@ fn format_takes_one_word_on_five_commands() {
         vec!["check", file, "--format"],
         vec!["check", file, "--format", "json", "--format", "json"],
         vec!["check", file, "--format=json"],
+        vec!["check", file, "--check"],
         vec!["assets", file, "--format", "xml"],
+        vec!["tidy", file, "--format"],
+        vec!["tidy", file, "--format", "xml"],
+        vec!["tidy", file, "--format", "json", "--format", "text"],
+        vec!["tidy", file, "--check", "--check"],
+        vec!["tidy"],
+        vec!["tidy", file, file],
+        vec!["tidy", file, "--unknown"],
         vec!["emit-c", file, "--format", "json"],
         vec!["emit-wgsl", file, "--format", "text"],
     ] {
@@ -1031,7 +1039,8 @@ fn format_takes_one_word_on_five_commands() {
     }
     let usage = text(&midnight().arg("--help").output().unwrap().stdout);
     assert!(usage.contains("--format text|json"), "{usage}");
-    for command in ["check", "plan", "loops", "assets"] {
+    assert!(usage.contains("midnight tidy FILE [--check]"), "{usage}");
+    for command in ["check", "plan", "loops", "assets", "tidy"] {
         let output = midnight()
             .args([command, file, "--format", "text"])
             .output()
@@ -9499,4 +9508,1039 @@ puts \"#{Time.tick} #{clock - start}\"
         cases.len() * MODES.len(),
         failures,
     );
+}
+
+/// A temporary scratch directory removed automatically on drop.
+struct ScratchDir(PathBuf);
+
+impl ScratchDir {
+    fn new(name: &str) -> Self {
+        Self(scratch(name))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for ScratchDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Marks a file read-only (`0o444`) and restores writable mode (`0o644`) on drop.
+struct ReadOnlyFile(PathBuf);
+
+impl ReadOnlyFile {
+    fn set(path: PathBuf) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for ReadOnlyFile {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o644));
+    }
+}
+
+/// `midnight tidy` fixes every `def_parens`, `call_parens`, and `command_parens`
+/// rule, preserves comments, blank lines, indentation, LF/CRLF endings, and UTF-8,
+/// passes `midnight check` afterward, and is idempotent.
+#[test]
+fn tidy_fixes_every_rule_and_is_idempotent() {
+    let dir = ScratchDir::new("tidy-every-rule");
+    write_rgba_png(&dir.path().join("walk.png"), 4, 2, &[255u8; 4 * 2 * 4]);
+
+    let before = "\
+# Preserves comments, blank lines, indentation, and UTF-8: é→😀
+
+component Pos
+  x: Int
+end
+
+tag Tag
+
+event Ping
+end
+
+resource Score
+  points: Int = 1
+end
+
+struct Vec2
+  x: Float
+  y: Float
+
+  def length() -> Float
+    Math.sqrt(x * x + y * y)
+  end
+
+  def -@() -> Vec2
+    Vec2(-x, -y)
+  end
+end
+
+struct Chain
+  n: Int
+
+  def b() -> Chain
+    Chain(n + 1)
+  end
+
+  def c() -> Int
+    n
+  end
+end
+
+HERO = Image(2, 2, [Color(255, 0, 0)], [\"0.\", \".0\"])
+WALK = Sheet(\"walk.png\", 2, 2)
+COPY = Image(HERO.width(), HERO.height(), [Color(0, 255, 0)], [\"0.\", \".0\"])
+FLIP = HERO.flip_x()
+FRAME = WALK.first()
+FRAMES = WALK.frames()
+NONE = Entity.none()
+
+def foo()
+  \"é→😀\"
+end
+
+def bar () -> Int
+  Score.points()
+end
+
+def active?() -> Bool
+  true
+end
+
+def make_one() -> Entity
+  return spawn(Pos(1))
+end
+
+system step when: active?()
+  emit(Ping)
+  every Entity, Pos do |e, p|
+    if p.x() > 10
+      World.stop()
+    end
+  end
+end
+
+render system show when: Time.alpha() >= 0.0
+  a = Time.alpha()
+  Draw.image(a, 0.0, FLIP, 1.0, Color(255, 255, 255))
+  Draw.image(2.0, 0.0, FRAME, 1.0, Color(255, 255, 255))
+end
+
+# Calls and commands
+Window.open(\"Tidy\", 32, 32)
+srand()
+r = rand()
+t = clock()
+v = Vec2(3.0, 4.0)
+len = v.length()
+neg = -v
+a = Chain(1)
+chained = a.b().c()
+n = -5
+f = 3.5
+s = \"42\"
+flag = true
+xs = [1, 2, 3]
+
+n_vals = [n.abs(), n.to_f().to_i()]
+f_abs = f.abs()
+f_ints = [f.to_i(), f.floor(), f.ceil(), f.round()]
+f_nan = f.nan?()
+s_vals = [s.length(), s.bytesize(), s.to_i()]
+s_empty = s.empty?()
+s_case = [s.upcase(), s.downcase(), s.to_s()]
+s_f = s.to_f()
+xs_len = xs.length()
+xs_empty = xs.empty?()
+xs_first = xs.first()
+xs_last = xs.last()
+xs_pop = xs.pop()
+xs_str = xs.to_s()
+b_str = flag.to_s()
+n_str = n.to_s()
+f_str = f.to_s()
+img_w = HERO.width()
+img_fx = HERO.flip_x()
+walk_n = WALK.frames()
+walk_f = WALK.first()
+
+3.times() do |i|
+  xs.push(i)
+end
+xs.each() do |x|
+  print(x)
+end
+xs.each_with_index() do |x, i|
+  puts(x + i)
+end
+xs.clear()
+
+e0 = spawn()
+spawn(Pos(1))
+spawn((Pos(1)), Tag)
+e1 = spawn(Pos(1))
+e2 = make_one()
+alive = e1.alive?()
+e_str = e1.to_s()
+puts(e1.alive?())
+e0.despawn()
+e1.despawn()
+e2.despawn()
+
+puts()
+puts(bar())
+puts(\"#hello\")
+puts(\"#{foo()}\")
+puts(Time.tick(), World.count(), Window.open?(), Window.focused?(), Mouse.inside?(), Window.width(), Mouse.x())
+puts(r, t, len, neg, chained, n_vals, f_abs, f_ints, f_nan, s_vals, s_empty, s_case, s_f)
+puts(xs_len, xs_empty, xs_first, xs_last, xs_pop, xs_str, b_str, n_str, f_str)
+puts(img_w, img_fx, walk_n, walk_f, alive, e_str, COPY, FRAMES, NONE)
+
+World.tick()
+if false
+  World.run()
+  exit()
+end
+";
+
+    let expected = "\
+# Preserves comments, blank lines, indentation, and UTF-8: é→😀
+
+component Pos
+  x: Int
+end
+
+tag Tag
+
+event Ping
+end
+
+resource Score
+  points: Int = 1
+end
+
+struct Vec2
+  x: Float
+  y: Float
+
+  def length -> Float
+    Math.sqrt(x * x + y * y)
+  end
+
+  def -@ -> Vec2
+    Vec2(-x, -y)
+  end
+end
+
+struct Chain
+  n: Int
+
+  def b -> Chain
+    Chain(n + 1)
+  end
+
+  def c -> Int
+    n
+  end
+end
+
+HERO = Image(2, 2, [Color(255, 0, 0)], [\"0.\", \".0\"])
+WALK = Sheet(\"walk.png\", 2, 2)
+COPY = Image(HERO.width, HERO.height, [Color(0, 255, 0)], [\"0.\", \".0\"])
+FLIP = HERO.flip_x
+FRAME = WALK.first
+FRAMES = WALK.frames
+NONE = Entity.none
+
+def foo
+  \"é→😀\"
+end
+
+def bar -> Int
+  Score.points
+end
+
+def active? -> Bool
+  true
+end
+
+def make_one -> Entity
+  return spawn Pos(1)
+end
+
+system step when: active?
+  emit Ping
+  every Entity, Pos do |e, p|
+    if p.x > 10
+      World.stop
+    end
+  end
+end
+
+render system show when: Time.alpha >= 0.0
+  a = Time.alpha
+  Draw.image(a, 0.0, FLIP, 1.0, Color(255, 255, 255))
+  Draw.image(2.0, 0.0, FRAME, 1.0, Color(255, 255, 255))
+end
+
+# Calls and commands
+Window.open(\"Tidy\", 32, 32)
+srand
+r = rand
+t = clock
+v = Vec2(3.0, 4.0)
+len = v.length
+neg = -v
+a = Chain(1)
+chained = a.b.c
+n = -5
+f = 3.5
+s = \"42\"
+flag = true
+xs = [1, 2, 3]
+
+n_vals = [n.abs, n.to_f.to_i]
+f_abs = f.abs
+f_ints = [f.to_i, f.floor, f.ceil, f.round]
+f_nan = f.nan?
+s_vals = [s.length, s.bytesize, s.to_i]
+s_empty = s.empty?
+s_case = [s.upcase, s.downcase, s.to_s]
+s_f = s.to_f
+xs_len = xs.length
+xs_empty = xs.empty?
+xs_first = xs.first
+xs_last = xs.last
+xs_pop = xs.pop
+xs_str = xs.to_s
+b_str = flag.to_s
+n_str = n.to_s
+f_str = f.to_s
+img_w = HERO.width
+img_fx = HERO.flip_x
+walk_n = WALK.frames
+walk_f = WALK.first
+
+3.times do |i|
+  xs.push(i)
+end
+xs.each do |x|
+  print x
+end
+xs.each_with_index do |x, i|
+  puts x + i
+end
+xs.clear
+
+e0 = spawn
+spawn Pos(1)
+spawn (Pos(1)), Tag
+e1 = spawn Pos(1)
+e2 = make_one
+alive = e1.alive?
+e_str = e1.to_s
+puts e1.alive?
+e0.despawn
+e1.despawn
+e2.despawn
+
+puts
+puts bar
+puts \"#hello\"
+puts \"#{foo}\"
+puts Time.tick, World.count, Window.open?, Window.focused?, Mouse.inside?, Window.width, Mouse.x
+puts r, t, len, neg, chained, n_vals, f_abs, f_ints, f_nan, s_vals, s_empty, s_case, s_f
+puts xs_len, xs_empty, xs_first, xs_last, xs_pop, xs_str, b_str, n_str, f_str
+puts img_w, img_fx, walk_n, walk_f, alive, e_str, COPY, FRAMES, NONE
+
+World.tick
+if false
+  World.run
+  exit
+end
+";
+
+    let prog = dir.path().join("all_rules.12am");
+    std::fs::write(&prog, before).unwrap();
+
+    // `--check` exits 1 without modifying the file.
+    let check_dirty = midnight()
+        .args(["tidy", "--check"])
+        .arg(&prog)
+        .output()
+        .unwrap();
+    assert_eq!(
+        check_dirty.status.code(),
+        Some(1),
+        "{}",
+        text(&check_dirty.stderr)
+    );
+    assert!(check_dirty.stderr.is_empty());
+    assert!(
+        text(&check_dirty.stdout).contains("1 file would change,"),
+        "{}",
+        text(&check_dirty.stdout)
+    );
+    assert_eq!(std::fs::read_to_string(&prog).unwrap(), before);
+
+    // Default `tidy` exits 0 and writes the exact expected file.
+    let tidy_run = midnight().arg("tidy").arg(&prog).output().unwrap();
+    assert_eq!(
+        tidy_run.status.code(),
+        Some(0),
+        "{}",
+        text(&tidy_run.stderr)
+    );
+    assert!(tidy_run.stderr.is_empty());
+    assert!(
+        text(&tidy_run.stdout).contains("tidied 1 file,"),
+        "{}",
+        text(&tidy_run.stdout)
+    );
+    assert_eq!(std::fs::read_to_string(&prog).unwrap(), expected);
+
+    // The tidied program compiles cleanly with `midnight check`.
+    let checked = midnight().arg("check").arg(&prog).output().unwrap();
+    assert_eq!(checked.status.code(), Some(0), "{}", text(&checked.stderr));
+    assert!(checked.stderr.is_empty());
+
+    // Idempotent: second `tidy` and `tidy --check` print nothing and exit 0.
+    let tidy_again = midnight().arg("tidy").arg(&prog).output().unwrap();
+    assert_eq!(tidy_again.status.code(), Some(0));
+    assert!(tidy_again.stdout.is_empty(), "{}", text(&tidy_again.stdout));
+    assert!(tidy_again.stderr.is_empty(), "{}", text(&tidy_again.stderr));
+
+    let check_clean = midnight()
+        .args(["tidy", "--check"])
+        .arg(&prog)
+        .output()
+        .unwrap();
+    assert_eq!(check_clean.status.code(), Some(0));
+    assert!(
+        check_clean.stdout.is_empty(),
+        "{}",
+        text(&check_clean.stdout)
+    );
+    assert!(
+        check_clean.stderr.is_empty(),
+        "{}",
+        text(&check_clean.stderr)
+    );
+
+    // CRLF line endings and UTF-8 content are preserved byte-for-byte.
+    let crlf_path = dir.path().join("crlf.12am");
+    let crlf_before = "# café\r\ndef hi()\r\n  \"é→😀\"\r\nend\r\nputs(hi())\r\n";
+    let crlf_expected = "# café\r\ndef hi\r\n  \"é→😀\"\r\nend\r\nputs hi\r\n";
+    std::fs::write(&crlf_path, crlf_before).unwrap();
+    let crlf_out = midnight().arg("tidy").arg(&crlf_path).output().unwrap();
+    assert_eq!(
+        crlf_out.status.code(),
+        Some(0),
+        "{}",
+        text(&crlf_out.stderr)
+    );
+    assert_eq!(std::fs::read_to_string(&crlf_path).unwrap(), crlf_expected);
+    let crlf_check = midnight().arg("check").arg(&crlf_path).output().unwrap();
+    assert_eq!(
+        crlf_check.status.code(),
+        Some(0),
+        "{}",
+        text(&crlf_check.stderr)
+    );
+}
+
+/// `midnight tidy` inserts a separating space only where deleting `()` would
+/// otherwise glue adjacent tokens together, and leaves valid unspaced token
+/// boundaries untouched.
+#[test]
+fn tidy_token_gluing_boundaries() {
+    let dir = ScratchDir::new("tidy-gluing");
+
+    let gluing_before = "\
+def flag() -> Bool
+  true
+end
+
+def ready?() -> Bool
+  true
+end
+
+def foo() -> Int
+  1
+end
+
+c = true
+xs = [1, 2]
+a = flag()? 1 : 2
+xs.each()do |x| end
+ready?()if c
+puts(foo())if c
+b = flag()!= true
+s = ready?().to_s()
+t = \"#{foo()}\"
+puts a, b, s, t
+";
+    let gluing_expected = "\
+def flag -> Bool
+  true
+end
+
+def ready? -> Bool
+  true
+end
+
+def foo -> Int
+  1
+end
+
+c = true
+xs = [1, 2]
+a = flag ? 1 : 2
+xs.each do |x| end
+ready? if c
+puts foo if c
+b = flag!= true
+s = ready?.to_s
+t = \"#{foo}\"
+puts a, b, s, t
+";
+    let gluing = dir.path().join("gluing.12am");
+    std::fs::write(&gluing, gluing_before).unwrap();
+    let run = midnight().arg("tidy").arg(&gluing).output().unwrap();
+    assert_eq!(run.status.code(), Some(0), "{}", text(&run.stderr));
+    assert!(run.stderr.is_empty());
+    assert_eq!(std::fs::read_to_string(&gluing).unwrap(), gluing_expected);
+    let checked = midnight().arg("check").arg(&gluing).output().unwrap();
+    assert_eq!(checked.status.code(), Some(0), "{}", text(&checked.stderr));
+
+    // One-line empty `def foo()end` and `def -@()end` separate `def` header from `end`.
+    let defs_before = "\
+def foo()end
+
+struct S
+  x: Int
+  def -@()end
+end
+";
+    let defs_expected = "\
+def foo end
+
+struct S
+  x: Int
+  def -@ end
+end
+";
+    let defs = dir.path().join("defs.12am");
+    std::fs::write(&defs, defs_before).unwrap();
+    let run_defs = midnight().arg("tidy").arg(&defs).output().unwrap();
+    assert_eq!(
+        run_defs.status.code(),
+        Some(0),
+        "{}",
+        text(&run_defs.stderr)
+    );
+    assert!(run_defs.stderr.is_empty());
+    assert_eq!(std::fs::read_to_string(&defs).unwrap(), defs_expected);
+}
+
+/// `midnight tidy` never rewrites unsafe, ambiguous, shadowed, or non-fixable
+/// forms, still exits 0 when unrelated errors remain (so `tidy && check` works),
+/// and never modifies a file that fails to parse.
+#[test]
+fn tidy_safety_skips_and_check_pipeline() {
+    let dir = ScratchDir::new("tidy-safety");
+
+    // 1. Every safety-skip construct is left untouched with 0 changes.
+    let skips_src = "\
+component Pos
+  x: Int
+end
+
+tag Tag
+
+event Alert
+end
+
+event Ping
+end
+
+struct Vec2
+  x: Float = 0.0
+  y: Float = 0.0
+end
+
+struct BadOp
+  x: Int
+
+  def +() -> BadOp
+    BadOp(x)
+  end
+end
+
+def total -> Int
+  1
+end
+
+def x -> Int
+  1
+end
+
+def m -> Int
+  1
+end
+
+def foo -> Int
+  1
+end
+
+def greet -> Int
+  1
+end
+
+struct WithField
+  x: Int
+
+  def f -> Int
+    x()
+  end
+end
+
+struct WithMethod
+  v: Int
+
+  def m -> Int
+    v
+  end
+
+  def f -> Int
+    m()
+  end
+end
+
+X = greet()
+Y = spawn()
+Z = spawn(Pos(1))
+
+a = 1
+b = 2
+xs = [1]
+units: [Entity] = []
+
+min()
+xs.push()
+Color.hex()
+1.upto() do |i|
+  puts i
+end
+missing()
+
+img = Image()
+v2 = Vec2()
+col = Color()
+al = Alert()
+puts (1 + 2) * 3
+puts (a), b
+
+total = 5
+total()
+
+puts(
+  1
+)
+spawn(
+  Pos(1)
+)
+puts(if true then 1 else 2 end)
+print(if true then 1 else 2 end)
+emit(if true then Ping else Ping end)
+spawn(if true then Pos(1) else Pos(2) end)
+spawn(-1)
+spawn() [Pos]
+units.push(spawn(Pos(1)))
+(spawn(Pos(1)))
+spawn(Pos(1)).add(Tag)
+foo(
+  # c
+)
+";
+    let skips = dir.path().join("skips.12am");
+    std::fs::write(&skips, skips_src).unwrap();
+
+    let skips_check = midnight()
+        .args(["tidy", "--check"])
+        .arg(&skips)
+        .output()
+        .unwrap();
+    assert_eq!(
+        skips_check.status.code(),
+        Some(0),
+        "stdout={}\nstderr={}",
+        text(&skips_check.stdout),
+        text(&skips_check.stderr)
+    );
+    assert!(skips_check.stdout.is_empty());
+    assert!(skips_check.stderr.is_empty());
+
+    let skips_tidy = midnight().arg("tidy").arg(&skips).output().unwrap();
+    assert_eq!(skips_tidy.status.code(), Some(0));
+    assert!(skips_tidy.stdout.is_empty());
+    assert!(skips_tidy.stderr.is_empty());
+    assert_eq!(std::fs::read_to_string(&skips).unwrap(), skips_src);
+
+    // 2. `tidy` fixes mechanical slips and exits 0 even when type errors or
+    //    nested `spawn(…)` remain; `check` then surfaces the remaining errors.
+    let pipeline_before = "\
+component Pos
+  x: Int
+end
+
+def helper()
+  e = spawn(Pos(1))
+  puts(e.despawn())
+end
+
+helper()
+bad: Int = \"oops\"
+units: [Entity] = []
+units.push(spawn(Pos(1)))
+";
+    let pipeline_expected = "\
+component Pos
+  x: Int
+end
+
+def helper
+  e = spawn Pos(1)
+  puts e.despawn
+end
+
+helper
+bad: Int = \"oops\"
+units: [Entity] = []
+units.push(spawn(Pos(1)))
+";
+    let pipeline = dir.path().join("pipeline.12am");
+    std::fs::write(&pipeline, pipeline_before).unwrap();
+
+    let run_tidy = midnight().arg("tidy").arg(&pipeline).output().unwrap();
+    assert_eq!(
+        run_tidy.status.code(),
+        Some(0),
+        "{}",
+        text(&run_tidy.stderr)
+    );
+    assert!(run_tidy.stderr.is_empty());
+    assert_eq!(
+        std::fs::read_to_string(&pipeline).unwrap(),
+        pipeline_expected
+    );
+
+    let run_check = midnight().arg("check").arg(&pipeline).output().unwrap();
+    assert_eq!(run_check.status.code(), Some(1));
+    let check_err = text(&run_check.stderr);
+    assert!(
+        check_err.contains("expected `Int`, found `String`"),
+        "{check_err}"
+    );
+    assert!(
+        check_err.contains("`spawn` with arguments can't appear inside a larger expression"),
+        "{check_err}"
+    );
+    assert!(!check_err.contains("takes no parameters"), "{check_err}");
+    assert!(!check_err.contains("takes no parentheses"), "{check_err}");
+
+    // 3. Parse error exits 1 without modifying the file on disk.
+    let parse_err_src = "def foo()\nend\ndef (bad\n";
+    let parse_err = dir.path().join("parse_err.12am");
+    std::fs::write(&parse_err, parse_err_src).unwrap();
+
+    let run_parse = midnight().arg("tidy").arg(&parse_err).output().unwrap();
+    assert_eq!(run_parse.status.code(), Some(1));
+    assert!(run_parse.stdout.is_empty());
+    assert!(!run_parse.stderr.is_empty());
+    assert_eq!(std::fs::read_to_string(&parse_err).unwrap(), parse_err_src);
+}
+
+/// `midnight tidy` traverses transitive `require`s in `FileId` order, updates
+/// symlink targets without replacing the symlink, never writes untouched files
+/// (verified via read-only `0o444` permissions and mtime), and aligns text
+/// prefixes in Unicode scalar columns.
+#[test]
+fn tidy_multifile_require_symlinks_and_mtime() {
+    use std::os::unix::fs::symlink;
+
+    let dir = ScratchDir::new("tidy-multifile");
+    let sub = dir.path().join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+
+    let root = dir.path().join("café.12am");
+    let helper = dir.path().join("helper.12am");
+    let clean = dir.path().join("clean_helper.12am");
+    let real_helper = sub.join("real_helper.12am");
+    let link_helper = dir.path().join("linked_helper.12am");
+
+    std::fs::write(
+        &root,
+        "\
+require \"helper\"
+require \"clean_helper\"
+require \"linked_helper\"
+
+puts(helper_val() + clean_val + linked_val())
+",
+    )
+    .unwrap();
+    std::fs::write(&helper, "def helper_val() -> Int\n  10\nend\n").unwrap();
+    let clean_src = "def clean_val -> Int\n  20\nend\n";
+    std::fs::write(&clean, clean_src).unwrap();
+    std::fs::write(&real_helper, "def linked_val() -> Int\n  30\nend\n").unwrap();
+    symlink("sub/real_helper.12am", &link_helper).unwrap();
+
+    let _ro_clean = ReadOnlyFile::set(clean.clone());
+    let clean_mtime_before = std::fs::metadata(&clean).unwrap().modified().unwrap();
+
+    let out = midnight()
+        .current_dir(dir.path())
+        .args(["tidy", "café.12am"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert!(out.stderr.is_empty());
+
+    let expected_stdout = concat!(
+        "café.12am:5:5            removed parentheses on `puts`\n",
+        "café.12am:5:16           removed `()` on `helper_val`\n",
+        "café.12am:5:43           removed `()` on `linked_val`\n",
+        "helper.12am:1:15         removed `()` on `def helper_val`\n",
+        "linked_helper.12am:1:15  removed `()` on `def linked_val`\n",
+        "tidied 3 files, 5 changes\n",
+    );
+    assert_eq!(text(&out.stdout), expected_stdout);
+
+    // Root, required helper, and symlink target are updated; symlink is preserved.
+    assert_eq!(
+        std::fs::read_to_string(&root).unwrap(),
+        "\
+require \"helper\"
+require \"clean_helper\"
+require \"linked_helper\"
+
+puts helper_val + clean_val + linked_val
+"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&helper).unwrap(),
+        "def helper_val -> Int\n  10\nend\n"
+    );
+    assert!(
+        std::fs::symlink_metadata(&link_helper)
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "symlink should remain a symlink"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&real_helper).unwrap(),
+        "def linked_val -> Int\n  30\nend\n"
+    );
+
+    // Clean required file was never written and keeps its mtime.
+    assert_eq!(std::fs::read_to_string(&clean).unwrap(), clean_src);
+    assert_eq!(
+        std::fs::metadata(&clean).unwrap().modified().unwrap(),
+        clean_mtime_before
+    );
+
+    // The tidied multi-file program checks cleanly and reports 0 changes on re-run.
+    let checked = midnight()
+        .current_dir(dir.path())
+        .args(["check", "café.12am"])
+        .output()
+        .unwrap();
+    assert_eq!(checked.status.code(), Some(0), "{}", text(&checked.stderr));
+    let recheck = midnight()
+        .current_dir(dir.path())
+        .args(["tidy", "--check", "café.12am"])
+        .output()
+        .unwrap();
+    assert_eq!(recheck.status.code(), Some(0));
+    assert!(recheck.stdout.is_empty());
+    assert!(recheck.stderr.is_empty());
+}
+
+/// `midnight tidy --format json` and `--check --format json` conform strictly to
+/// `docs/json.md` across dirty, clean, missing-file (`cant_read`), parse-error,
+/// and unwritable-file (`cant_write`) outcomes.
+#[test]
+fn tidy_json_contract_and_errors() {
+    let dir = ScratchDir::new("tidy-json");
+    let first = json_first_line();
+
+    let dirty_src = "def reset()\n  puts(\"hi\")\nend\n\nreset()\n";
+    let clean_src = "def reset\n  puts \"hi\"\nend\n\nreset\n";
+    let prog = dir.path().join("dirty.12am");
+    std::fs::write(&prog, dirty_src).unwrap();
+
+    // 1. Dirty file with `--check --format json`: exit 1, stdout has changes + summary,
+    //    stderr empty, file unmodified, JSON text matches `--check` text output.
+    let text_check = midnight()
+        .args(["tidy", "--check"])
+        .arg(&prog)
+        .output()
+        .unwrap();
+    assert_eq!(text_check.status.code(), Some(1));
+
+    let (stdout, stderr) = midnight_json(
+        &[OsStr::new("tidy"), OsStr::new("--check"), prog.as_os_str()],
+        1,
+    )
+    .unwrap();
+    assert!(stderr.is_empty(), "stderr={stderr}");
+    assert!(stdout.starts_with(&first), "stdout={stdout}");
+    let lines = json_lines::parse_form(&stdout).unwrap();
+    assert_eq!(lines.len(), 4);
+    assert_eq!(
+        (
+            lines[0].kind(),
+            lines[0].int("line"),
+            lines[0].int("column"),
+            lines[0].str("rule"),
+            lines[0].str("message"),
+        ),
+        (
+            "tidy_change",
+            Ok(1),
+            Ok(10),
+            Ok("def_parens"),
+            Ok("removed `()` on `def reset`"),
+        )
+    );
+    assert_eq!(
+        (
+            lines[1].kind(),
+            lines[1].int("line"),
+            lines[1].int("column"),
+            lines[1].str("rule"),
+            lines[1].str("message"),
+        ),
+        (
+            "tidy_change",
+            Ok(2),
+            Ok(7),
+            Ok("command_parens"),
+            Ok("removed parentheses on `puts`"),
+        )
+    );
+    assert_eq!(
+        (
+            lines[2].kind(),
+            lines[2].int("line"),
+            lines[2].int("column"),
+            lines[2].str("rule"),
+            lines[2].str("message"),
+        ),
+        (
+            "tidy_change",
+            Ok(5),
+            Ok(6),
+            Ok("call_parens"),
+            Ok("removed `()` on `reset`"),
+        )
+    );
+    assert_eq!(
+        lines[3].text(),
+        r#"{"kind":"tidy","check":true,"files":1,"changes":3,"written":false}"#
+    );
+    assert_eq!(
+        json_lines::tidy_text(&lines).unwrap(),
+        text(&text_check.stdout)
+    );
+    assert_eq!(std::fs::read_to_string(&prog).unwrap(), dirty_src);
+
+    // 2. Dirty file with `--format json`: exit 0, writes in place, `written:true`.
+    let (stdout, stderr) = midnight_json(&[OsStr::new("tidy"), prog.as_os_str()], 0).unwrap();
+    assert!(stderr.is_empty(), "stderr={stderr}");
+    assert!(stdout.starts_with(&first), "stdout={stdout}");
+    let lines = json_lines::parse_form(&stdout).unwrap();
+    assert_eq!(lines.len(), 4);
+    assert_eq!(
+        lines[3].text(),
+        r#"{"kind":"tidy","check":false,"files":1,"changes":3,"written":true}"#
+    );
+    assert!(
+        json_lines::tidy_text(&lines)
+            .unwrap()
+            .ends_with("tidied 1 file, 3 changes\n")
+    );
+    assert_eq!(std::fs::read_to_string(&prog).unwrap(), clean_src);
+
+    // 3. Clean file with `--format json` and `--check --format json`: exit 0,
+    //    `first_line` + summary line, stderr empty.
+    for (check_flag, expected_summary) in [
+        (
+            false,
+            r#"{"kind":"tidy","check":false,"files":0,"changes":0,"written":false}"#,
+        ),
+        (
+            true,
+            r#"{"kind":"tidy","check":true,"files":0,"changes":0,"written":false}"#,
+        ),
+    ] {
+        let args: Vec<&OsStr> = if check_flag {
+            vec![OsStr::new("tidy"), OsStr::new("--check"), prog.as_os_str()]
+        } else {
+            vec![OsStr::new("tidy"), prog.as_os_str()]
+        };
+        let (stdout, stderr) = midnight_json(&args, 0).unwrap();
+        assert!(stderr.is_empty(), "stderr={stderr}");
+        assert_eq!(stdout, format!("{first}{expected_summary}\n"));
+        let lines = json_lines::parse_form(&stdout).unwrap();
+        assert_eq!(json_lines::tidy_text(&lines).unwrap(), "");
+    }
+
+    // 4. Missing file (`cant_read`): exit 1, stdout is `first_line` alone,
+    //    stderr is `first_line` + `cant_read`.
+    let missing = dir.path().join("no_such.12am");
+    let (stdout, stderr) = midnight_json(&[OsStr::new("tidy"), missing.as_os_str()], 1).unwrap();
+    assert_eq!(stdout, first);
+    let err_lines = json_lines::parse_form(&stderr).unwrap();
+    assert_eq!(err_lines.len(), 1);
+    assert_eq!(err_lines[0].kind(), "cant_read");
+    assert_eq!(err_lines[0].str("file"), Ok(missing.to_str().unwrap()));
+    assert!(!err_lines[0].str("message").unwrap().is_empty());
+
+    // 5. Parse error: exit 1, stdout is `first_line` alone, stderr is `first_line` +
+    //    `error` + `errors`, file unmodified.
+    let bad_src = "def reset()\nend\ndef (broken\n";
+    let bad = dir.path().join("parse_err.12am");
+    std::fs::write(&bad, bad_src).unwrap();
+    let (stdout, stderr) = midnight_json(&[OsStr::new("tidy"), bad.as_os_str()], 1).unwrap();
+    assert_eq!(stdout, first);
+    let err_lines = json_lines::parse_form(&stderr).unwrap();
+    assert!(err_lines.iter().any(|l| l.kind() == "error"));
+    assert_eq!(err_lines.last().unwrap().kind(), "errors");
+    diagnostic_skeleton_of_json(&err_lines).unwrap();
+    assert_eq!(std::fs::read_to_string(&bad).unwrap(), bad_src);
+
+    // 6. Unwritable changed file (`cant_write`): exit 1, stdout is `first_line`
+    //    alone, stderr is `first_line` + `cant_write`.
+    let ro_dirty = dir.path().join("readonly_dirty.12am");
+    std::fs::write(&ro_dirty, dirty_src).unwrap();
+    let _ro_guard = ReadOnlyFile::set(ro_dirty.clone());
+    let (stdout, stderr) = midnight_json(&[OsStr::new("tidy"), ro_dirty.as_os_str()], 1).unwrap();
+    assert_eq!(stdout, first);
+    let err_lines = json_lines::parse_form(&stderr).unwrap();
+    assert_eq!(err_lines.len(), 1);
+    assert_eq!(err_lines[0].kind(), "cant_write");
+    assert_eq!(err_lines[0].str("file"), Ok(ro_dirty.to_str().unwrap()));
+    assert!(!err_lines[0].str("message").unwrap().is_empty());
 }

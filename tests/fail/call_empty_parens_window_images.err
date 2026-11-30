@@ -1,0 +1,113 @@
+error: `width` takes no arguments
+ --> tests/fail/call_empty_parens_window_images.12am:5:24
+  |
+5 | ICON = Image(HERO.width(), HERO.height(), [Color(255, 0, 0)], ["00", "00"])
+  |                        ^^ write `HERO.width` without parentheses
+
+error: `height` takes no arguments
+ --> tests/fail/call_empty_parens_window_images.12am:5:39
+  |
+5 | ICON = Image(HERO.width(), HERO.height(), [Color(255, 0, 0)], ["00", "00"])
+  |                                       ^^ write `HERO.height` without parentheses
+
+error: `WALK.frames` takes no arguments
+ --> tests/fail/call_empty_parens_window_images.12am:7:21
+  |
+7 | WALK_F = WALK.frames()
+  |                     ^^ write `WALK.frames` without parentheses
+
+error: `Time.alpha` is a field, not a method
+  --> tests/fail/call_empty_parens_window_images.12am:13:31
+   |
+13 | render system show when: Time.alpha() >= 0.5
+   |                               ^^^^^ read it without parentheses
+
+error: `Time.alpha` is a field, not a method
+  --> tests/fail/call_empty_parens_window_images.12am:14:18
+   |
+14 |   Draw.rect(Time.alpha(), 0, 10, 10, Color(255, 255, 255))
+   |                  ^^^^^ read it without parentheses
+
+error: `active?` takes no arguments
+  --> tests/fail/call_empty_parens_window_images.12am:17:26
+   |
+17 | system step when: active?() && World.count() > 0
+   |                          ^^ write `active?` without parentheses
+
+error: `World.count` with no arguments takes no parentheses
+  --> tests/fail/call_empty_parens_window_images.12am:17:43
+   |
+17 | system step when: active?() && World.count() > 0
+   |                                           ^^ write `World.count` without parentheses
+
+error: `Window.width` is a field, not a method
+  --> tests/fail/call_empty_parens_window_images.12am:21:13
+   |
+21 | puts Window.width()
+   |             ^^^^^ read it without parentheses
+
+error: `Window.open?` takes no arguments
+  --> tests/fail/call_empty_parens_window_images.12am:22:13
+   |
+22 | puts Window.open?()
+   |             ^^^^^ read it without parentheses
+
+error: `Window.focused?` takes no arguments
+  --> tests/fail/call_empty_parens_window_images.12am:23:13
+   |
+23 | puts Window.focused?()
+   |             ^^^^^^^^ read it without parentheses
+
+error: `Mouse.x` is a field, not a method
+  --> tests/fail/call_empty_parens_window_images.12am:24:12
+   |
+24 | puts Mouse.x()
+   |            ^ read it without parentheses
+
+error: `Mouse.inside?` takes no arguments
+  --> tests/fail/call_empty_parens_window_images.12am:25:12
+   |
+25 | puts Mouse.inside?()
+   |            ^^^^^^^ read it without parentheses
+
+error: `flip_x` takes no arguments
+  --> tests/fail/call_empty_parens_window_images.12am:26:17
+   |
+26 | puts HERO.flip_x()
+   |                 ^^ write `HERO.flip_x` without parentheses
+
+error: `turn_cw` takes no arguments
+  --> tests/fail/call_empty_parens_window_images.12am:27:18
+   |
+27 | puts HERO.turn_cw()
+   |                  ^^ write `HERO.turn_cw` without parentheses
+
+error: `to_s` takes no arguments
+  --> tests/fail/call_empty_parens_window_images.12am:28:15
+   |
+28 | puts HERO.to_s()
+   |               ^^ write `HERO.to_s` without parentheses
+
+error: `WALK.columns` takes no arguments
+  --> tests/fail/call_empty_parens_window_images.12am:29:18
+   |
+29 | puts WALK.columns()
+   |                  ^^ write `WALK.columns` without parentheses
+
+error: `WALK.rows` takes no arguments
+  --> tests/fail/call_empty_parens_window_images.12am:30:15
+   |
+30 | puts WALK.rows()
+   |               ^^ write `WALK.rows` without parentheses
+
+error: `WALK.first` takes no arguments
+  --> tests/fail/call_empty_parens_window_images.12am:31:16
+   |
+31 | puts WALK.first()
+   |                ^^ write `WALK.first` without parentheses
+
+error: `WALK.last` takes no arguments
+  --> tests/fail/call_empty_parens_window_images.12am:32:15
+   |
+32 | puts WALK.last()
+   |               ^^ write `WALK.last` without parentheses

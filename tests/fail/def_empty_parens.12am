@@ -1,0 +1,27 @@
+# expect: empty parentheses rejected on zero-parameter `def` (top-level, space before `()`, method, unary `-@`), while `def +()` keeps its operator-arity error
+# at: line 4, `()`; line 8, `()`; line 16, `()`; line 20, `()`; line 24, `def +()`
+
+def foo()
+  puts "hi"
+end
+
+def bar () -> Int
+  1
+end
+
+struct Vec2
+  x: Float
+  y: Float
+
+  def length() -> Float
+    Math.sqrt(x * x + y * y)
+  end
+
+  def -@() -> Vec2
+    Vec2(-x, -y)
+  end
+
+  def +() -> Vec2
+    self
+  end
+end

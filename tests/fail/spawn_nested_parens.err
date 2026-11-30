@@ -1,0 +1,35 @@
+error: `spawn` with arguments can't appear inside a larger expression
+  --> tests/fail/spawn_nested_parens.12am:10:16
+   |
+10 | system s when: spawn(Pos(1)).alive?
+   |                ^^^^^^^^^^^^^ bind it on the line before: `e = spawn …`
+
+error: `spawn` with arguments can't appear inside a larger expression
+  --> tests/fail/spawn_nested_parens.12am:14:12
+   |
+14 | units.push(spawn(Pos(1)))
+   |            ^^^^^^^^^^^^^ bind it on the line before: `e = spawn …`
+
+error: `spawn` with arguments can't appear inside a larger expression
+  --> tests/fail/spawn_nested_parens.12am:15:9
+   |
+15 | pair = [spawn(Pos(1))]
+   |         ^^^^^^^^^^^^^ bind it on the line before: `e = spawn …`
+
+error: `spawn` with arguments can't appear inside a larger expression
+  --> tests/fail/spawn_nested_parens.12am:16:1
+   |
+16 | (spawn(Pos(1)))
+   | ^^^^^^^^^^^^^^^ bind it on the line before: `e = spawn …`
+
+error: `spawn` with arguments can't appear inside a larger expression
+  --> tests/fail/spawn_nested_parens.12am:17:1
+   |
+17 | spawn(Pos(1)).add(Tag)
+   | ^^^^^^^^^^^^^ bind it on the line before: `e = spawn …`
+
+error: `spawn` with arguments can't appear inside a larger expression
+  --> tests/fail/spawn_nested_parens.12am:18:6
+   |
+18 | puts spawn(Pos(1))[Pos].x
+   |      ^^^^^^^^^^^^^ bind it on the line before: `e = spawn …`

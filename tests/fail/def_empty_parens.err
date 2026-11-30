@@ -1,0 +1,29 @@
+error: `foo` takes no parameters
+ --> tests/fail/def_empty_parens.12am:4:8
+  |
+4 | def foo()
+  |        ^^ write `def foo` without parentheses
+
+error: `bar` takes no parameters
+ --> tests/fail/def_empty_parens.12am:8:9
+  |
+8 | def bar () -> Int
+  |         ^^ write `def bar` without parentheses
+
+error: `length` takes no parameters
+  --> tests/fail/def_empty_parens.12am:16:13
+   |
+16 |   def length() -> Float
+   |             ^^ write `def length` without parentheses
+
+error: `-@` takes no parameters
+  --> tests/fail/def_empty_parens.12am:20:9
+   |
+20 |   def -@() -> Vec2
+   |         ^^ write `def -@` without parentheses
+
+error: operator method `+` takes 1 parameter, but none are declared
+  --> tests/fail/def_empty_parens.12am:24:7
+   |
+24 |   def +() -> Vec2
+   |       ^
