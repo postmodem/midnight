@@ -106,6 +106,11 @@ from the language reference to individual tests.
 - `compiler_messages_in_json`, `format_takes_one_word_on_five_commands`,
   `the_format_variable_takes_one_word` and `run_passes_the_format`
   cover the compiler's messages and the two switches.
+- `tidy_fixes_every_rule_and_is_idempotent`, `tidy_token_gluing_boundaries`,
+  `tidy_safety_skips_and_check_pipeline`,
+  `tidy_multifile_require_symlinks_and_mtime` and
+  `tidy_json_contract_and_errors` cover `midnight tidy`, `--check` and
+  `--format json`.
 
 ## Several threads
 

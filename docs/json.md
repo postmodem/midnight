@@ -37,7 +37,7 @@ The first line of every JSON form, from the compiler and from a program,
 is
 
 ```json
-{"kind":"midnight","format":3,"version":"0.16.0"}
+{"kind":"midnight","format":3,"version":"0.17.0"}
 ```
 
 `format` is the version of the forms on this page, an integer; `version`
@@ -76,14 +76,14 @@ image of this version has `name`, `flip_x` and `flip_y`.
 ## The compiler
 
 `--format json` is an option of `check`, `build`, `run`, `plan`, `loops`,
-`assets`, `session` and `drive`. The JSON goes where the text goes:
+`assets`, `tidy`, `session` and `drive`. The JSON goes where the text goes:
 diagnostics and the compiler's own messages on standard error, `plan`,
-`loops`, `assets` and `session list` on standard output. The first line
-comes before anything else, on standard error for `check`, `build`, `run`,
-`session start`, `session stop` and `drive`, and on standard output for
-`plan`, `loops`, `assets` and `session list`; when one of those finds
-errors it writes the first line to standard error too. Exit statuses are
-those of the text form.
+`loops`, `assets`, `tidy` and `session list` on standard output. The first
+line comes before anything else, on standard error for `check`, `build`,
+`run`, `session start`, `session stop` and `drive`, and on standard output
+for `plan`, `loops`, `assets`, `tidy` and `session list`; when one of those
+finds errors it writes the first line to standard error too. Exit statuses
+are those of the text form.
 
 ### `error`
 
@@ -185,6 +185,43 @@ are none):
 (always written in this version; a later kind of asset may leave them out).
 A program with errors writes its first line and its `error` lines to
 standard error, as `plan` does.
+
+### `tidy_change`
+
+`midnight tidy`: one line per logical change on standard output, in output
+order.
+
+```json
+{"kind":"tidy_change","file":"move.12am","line":4,"column":10,"rule":"def_parens","message":"removed `()` on `def reset`"}
+```
+
+| Member | Value |
+| ------ | ----- |
+| `file` | the file's name as diagnostics print it |
+| `line`, `column` | 1-based line and 1-based Unicode scalar column of the edit site |
+| `rule` | `"def_parens"`, `"call_parens"` or `"command_parens"` |
+| `message` | the same text as `--format text` |
+
+### `tidy`
+
+Follows the `tidy_change` lines of `midnight tidy` on standard output (or
+stands alone after the first line when there are no changes):
+
+```json
+{"kind":"tidy","check":false,"files":1,"changes":3,"written":true}
+```
+
+| Member | Value |
+| ------ | ----- |
+| `check` | `true` with `--check`, `false` otherwise |
+| `files` | integer count of changed (or with `--check`, would-change) files |
+| `changes` | integer count of logical changes |
+| `written` | `true` if and only if `!check && files > 0` |
+
+When reading, loading, parsing, post-edit re-parsing or writing fails,
+`midnight tidy` writes the first line plus `cant_read`, `error` and
+`errors`, or `cant_write` to standard error, and writes no `tidy_change` or
+`tidy` lines to standard output (standard output holds the first line alone).
 
 ## Programs
 

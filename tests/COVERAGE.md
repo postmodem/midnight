@@ -20,8 +20,8 @@ The expected output of the `cores_*` programs is what each prints on one
 thread, read against its source; every run on several threads must give
 the same.
 
-Counts: 362 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
-433 in `tests/fail`, 106 in `tests/panic`, 18 in `tests/plan`, 46 in
+Counts: 363 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
+442 in `tests/fail`, 106 in `tests/panic`, 18 in `tests/plan`, 46 in
 `tests/loops`, 17 in `tests/json`, 11 in `tests/session`, 3 in
 `tests/assets`, and 176 PNGs in `tests/png`.
 
@@ -211,9 +211,9 @@ Counts: 362 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
 | Return type inferred: Int, Float, String, Bool, list, struct, enum, nothing | `fn_return_inference` |
 | Declared return types | `fn_declared_return`, `fn_empty_list_return` (assumption 19) |
 | Recursive functions declare their return type (direct, mutual) | `fn_recursion`, `fn_mutual_recursion`, `struct_recursive_list`, `fail/recursion_direct_no_type`, `fail/recursion_mutual_no_type` |
-| Zero-parameter functions: declared without parentheses, called as `f` or `f()` | `fn_no_paren_calls`, `loop_until` |
-| Calls with arguments use parentheses | `fn_calls_functions`, `fail/syntax_call_without_parentheses` |
-| A local hides a function when bare; `name(…)` is always a call | `fn_local_shadows_function`, `fail/unknown_function_local_variable` |
+| Zero-parameter `def` and zero-argument calls: declared and called without parentheses; empty `()` rejected | `fn_no_paren_calls`, `bare_calls_and_return_spawn`, `loop_until`, `fail/def_empty_parens`, `fail/call_empty_parens`, `fail/call_empty_parens_loops_arity`, `fail/call_empty_parens_window_images` |
+| Calls with arguments use parentheses; zero-argument constructors keep `()` | `fn_calls_functions`, `bare_calls_and_return_spawn`, `fail/syntax_call_without_parentheses` |
+| A local, `self` field, or zero-parameter `self` method hides a zero-argument function; calling it with `()` reports the shadow | `fn_local_shadows_function`, `fail/shadow_zero_arg_call`, `fail/unknown_function_local_variable` |
 | Use before definition | `fn_use_before_definition`, `const_scopes` |
 | Functions may query, spawn, despawn, emit, receive events, use resources | `fn_world_access`, `query_in_functions`, `resource_systems` |
 | Arguments are copies | `fn_params_are_copies`, `value_copy_lists` |
@@ -254,10 +254,10 @@ Counts: 362 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
 
 | Construct | Files |
 | --- | --- |
-| `spawn` with component values; returns the handle | `entity_spawn_forms`, `entity_operations` |
+| `spawn` with component values (statement, assignment, typed declaration, `return spawn …`, postfix `if`/`unless`); returns the handle | `entity_spawn_forms`, `entity_operations`, `bare_calls_and_return_spawn` |
 | `spawn` with bare type names: a tag, a component with all defaults | `entity_spawn_forms`, `component_entity` |
-| `spawn` alone | `entity_spawn_forms` |
-| `spawn(…)` inside a larger expression | `entity_spawn_forms`, `each_deferred_spawn` |
+| Bare zero-argument `spawn` in any non-constant expression | `entity_spawn_forms`, `bare_calls_and_return_spawn` |
+| `spawn` with command parentheses, `spawn()`, and nested `spawn` with arguments rejected | `fail/command_parens`, `fail/spawn_nested_parens`, `fail/spawn_nested_bare` |
 | Listing a type twice; non-components; bare component without defaults | `fail/spawn_type_twice`, `fail/spawn_tag_twice`, `fail/spawn_non_component`, `fail/spawn_bare_no_defaults`, `fail/spawn_bare_partial_defaults` |
 | `e[Health]` as a place | `entity_operations`, `place_kinds` |
 | `e[Health] = Health(5)` | `entity_operations`, `each_field_writes_immediate` |
@@ -382,11 +382,12 @@ Counts: 362 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
 
 | Construct | Files |
 | --- | --- |
-| `--format text` and `json` on six commands (`check`, `build`, `run`, `plan`, `loops`, `assets`); usage errors | `format_takes_one_word_on_five_commands` |
+| `--format text` and `json` on seven commands (`check`, `build`, `run`, `plan`, `loops`, `assets`, `tidy`); usage errors | `format_takes_one_word_on_five_commands`, `tidy_json_contract_and_errors` |
 | The first line, on the streams the text uses; each line one object with `kind` | `json_programs`, `compiler_messages_in_json`, every test below |
 | `error` and `errors`: messages, labels, notes, files, whole spans with lines, columns and bytes; at most 20 | `fail_programs_in_json`, `json/check_*` |
 | `cant_read`, `no_flags`, `c_compiler`, `build_directory`; `cant_write` and `cant_run` by their text alone | `compiler_messages_in_json` |
 | `transfer`, `loop`, `asset` and `assets` | `plan_and_loops_in_json`, `assets_match_expected`, `json/plan`, `json/loops`, `json/assets` |
+| `tidy_change` and `tidy` (`midnight tidy --format json`, `--check`, errors) | `tidy_json_contract_and_errors` |
 | `MIDNIGHT_FORMAT`: `json`, `text`, any other value; `run --format json` and `--format text` | `the_format_variable_takes_one_word`, `run_passes_the_format` |
 | Every program's standard output unchanged and its standard error the same in JSON | `programs_in_json` |
 | `answer` of every command, `drive_error`, `drive_unopened`, `unknown_word`, `window_opened` | `drive_errors`, `drive_answers`, `query_errors`, `only_programs_with_a_window_read_the_window_variables`, `json/drive_window` |
@@ -881,6 +882,7 @@ prints, with the programs whose `.loops` file shows it and the unit test in
 | --- | --- |
 | `puts a, b`; `puts` alone | `out_puts` |
 | `print` | `out_print` |
+| `puts`, `print`, `emit` take no command parentheses (grouped expressions after whitespace allowed) | `bare_calls_and_return_spawn`, `fail/command_parens` |
 | `puts` of a string ending in a newline | `out_puts_trailing_newline` (assumption 8) |
 | `to_s` of `Int` | `tos_int` |
 | `to_s` of `Float`: `1.0`, `0.1`, `1e+20`, positional range | `tos_float`, `tos_float_range`, `types_basic` |
@@ -986,8 +988,9 @@ prints, with the programs whose `.loops` file shows it and the unit test in
 | Rule | Files |
 | --- | --- |
 | Compile-time errors name the file, line and column and suggest a fix | every `tests/fail` program; the `*_suggest` files for suggestions |
-| Several independent errors are all reported | `fail/three_errors` |
+| Several independent errors are all reported (including forbidden-parenthesis slips alongside type errors in one pass) | `fail/three_errors`, `fail/bare_calls_single_pass` |
 | At most 20 errors are reported | `fail/error_cap` |
+| `midnight tidy`: every rule (`def_parens`, `call_parens`, `command_parens`), idempotency, token-gluing boundaries, safety skips, `tidy && check` pipeline, multi-file `require`/symlinks/mtime, `--check`, and `--format json` | `tidy_fixes_every_rule_and_is_idempotent`, `tidy_token_gluing_boundaries`, `tidy_safety_skips_and_check_pipeline`, `tidy_multifile_require_symlinks_and_mtime`, `tidy_json_contract_and_errors` |
 | Runtime errors print `FILE:LINE: runtime error: MESSAGE` and exit with status 1 | every `tests/panic` program |
 | A loop on several cores stops with the error of the earliest failing row | `panic/cores_two_failures`, `panic/cores_every_row_fails`, `panic/cores_failure_before_endless`, `panic/cores_failure_in_function`; see [Several cores](#several-cores) |
 
@@ -1268,12 +1271,10 @@ is kept to the files named, so a disagreement stays local.
 1. `case` is a primary expression and so may appear inside parentheses,
    where newlines do not end statements, yet `case` needs newlines between
    its arms. `case_expression_argument`.
-2. The prose says a zero-parameter function "is declared without
-   parentheses"; the grammar also accepts `def f()`. Not tested.
-3. The prose says `==` can't be redefined; the grammar's `OPERATOR` does not
+2. The prose says `==` can't be redefined; the grammar's `OPERATOR` does not
    include `==`, so `def ==` is a syntax error first.
    `fail/struct_redefines_equality` accepts either diagnostic.
-4. Comparisons "do not chain", and the parser rejects `1 < x < 3` itself,
+3. Comparisons "do not chain", and the parser rejects `1 < x < 3` itself,
    although the grammar as written would parse it. `fail/comparison_chain`.
 
 ## Diagnostics
@@ -1498,7 +1499,7 @@ against that header.
 | `next` outside a loop | `next_outside_loop.12am` | 5 | Control flow |
 | `on` takes an event type; `Position` is a component | `on_non_event.12am` | 9 | Events |
 | `pop` needs a list that can be modified; `xs` is a function parameter and is read-only | `pop_readonly_list.12am` | 5 | What can be modified; Lists |
-| `push` needs a list that is a place (a variable, a field, an element); the result of `numbers()` is not one | `push_not_a_place.12am` | 8 | What can be modified; Lists |
+| `push` needs a list that is a place (a variable, a field, an element); the result of `numbers` is not one | `push_not_a_place.12am` | 8 | What can be modified; Lists |
 | `push` needs a list that can be modified; `PRIMES` is a constant | `push_readonly_constant.12am` | 6 | What can be modified; Lists |
 | `push` needs a list that can be modified; `row` is the read-only parameter of a list iteration | `push_readonly_iteration_param.12am` | 6 | What can be modified; Lists |
 | `push` needs a list that can be modified; `xs` is a function parameter and is read-only | `push_readonly_list.12am` | 5 | What can be modified; Lists |
@@ -1690,3 +1691,12 @@ against that header.
 | `render system` declared in a program that never calls `Window.open` | `render_without_window.12am` | 4 | Systems and ticks; Drawing |
 | render system read-only isolation (component/resource/field/list writes, `spawn`/`despawn`/`add`/`remove`/`emit`/`on`/`rand`/`puts`/`print`/`clock`/`sleep`/`exit`/`World.*`/`Window.open`, directly and via helpers, uncalled mixed helpers, and `gpu render system` restrictions) | `render_readonly_writes.12am`, `render_readonly_effects.12am`, `render_uncalled_mixed.12am`, `render_gpu_forbidden.12am` | 5 to 48 | Systems and ticks; Drawing; GPU systems |
 | `Math.lerp` and `Math.lerp_angle` argument counts, types and toolkit alias hints (`lerp`, `mix`, `lerp_angle`, `Math.mix`, `Math.angle_lerp`) | `math_lerp.12am` | 4 to 15 | Built-ins: Numbers |
+| empty `()` rejected on zero-parameter `def` (top-level, spaced `()`, return type, `def -@()`) while `def +()` keeps its operator-arity error | `def_empty_parens.12am` | — | Functions; Structs |
+| empty `()` rejected on zero-argument user functions/methods, optional-arg built-ins (`rand`, `srand`, `clock`, `exit`, `World.count`, `Float.round`), `World.*`, `Entity.none`, scalar/string/list methods, and fields | `call_empty_parens.12am` | — | Functions; Entities; Built-ins |
+| empty `()` rejected on entity methods, `.to_s()` across value types, and `do`-block loops (`times`, `each`, `each_with_index`); ≥1-arg calls (`min`, `push`, `upto`) keep arity errors | `call_empty_parens_loops_arity.12am` | — | Functions; Entities; Built-ins |
+| empty `()` rejected on `Time.alpha()`, `Window.*`, `Mouse.*`, `SHEET.*`, `Image` methods, and compile-time image/sheet size expressions | `call_empty_parens_window_images.12am` | — | The window; Drawing: Images |
+| command parentheses rejected on `puts()`, `puts(…)`, `print(…)`, `emit(…)`, `spawn()`, and command-position `spawn(…)` | `command_parens.12am` | — | Entities; Built-ins: Output; Events |
+| nested `spawn(…)` inside a larger expression rejected with hint to bind on the line before | `spawn_nested_parens.12am` | — | Entities |
+| nested bare `spawn …` inside a larger expression rejected with hint to bind on the line before | `spawn_nested_bare.12am` | — | Entities |
+| calling a zero-argument function with `()` while shadowed by a local variable, a `self` field, or a zero-parameter `self` method reports the shadow with a note on the shadowing definition | `shadow_zero_arg_call.12am` | — | Functions |
+| multiple forbidden-parenthesis slips (including chained calls, nested `puts(e.despawn())`, `def`, `spawn(…)`) reported in a single pass alongside a type error | `bare_calls_single_pass.12am` | — | Errors; Functions; Entities |

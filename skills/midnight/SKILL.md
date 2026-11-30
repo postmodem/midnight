@@ -13,23 +13,27 @@ says how to work; the reference says what things mean.
 
 ## The loop
 
-1. Write the program in a `.12am` file.
-2. `midnight check FILE` until it is clean. Each error names the line and
-   column and often the fix (``did you mean `Position`?``).
-3. `midnight run FILE` and compare what it prints with what you expect.
-   `--debug` adds the sanitizers and a check that nothing leaked.
-4. `midnight loops FILE` says where each loop runs and what keeps one on
-   one core; `midnight plan FILE` lists what moves between CPU and GPU;
-   `midnight assets FILE` lists declared images and sheets.
+1. Write the program in a `.12am` file. Zero-parameter `def`, zero-argument
+   calls (`rand`, `e.despawn`, `World.run`, `3.times do |i|`), and commands
+   (`puts`, `print`, `emit`, `spawn`, `return spawn …`) take no parentheses
+   (bind `e = spawn …` before using it); constructors (`Vec2()`, `Image()`) keep `()`.
+2. Run `midnight tidy FILE && midnight check FILE` until clean. `tidy` fixes
+   mechanical parenthesis slips in place (`--check` checks without writing);
+   each error names the line, column, and often the fix.
+3. `midnight run FILE` and check what it prints (`--debug` adds sanitizers
+   and leak checks).
+4. `midnight loops FILE` shows where each loop runs; `midnight plan FILE`
+   lists CPU-GPU transfers; `midnight assets FILE` lists images and sheets.
 
 ```sh
+midnight tidy --check examples/move.12am
 midnight check examples/move.12am
 midnight run examples/move.12am
 midnight loops examples/bounce.12am
 midnight assets examples/moths.12am
 ```
 
-Every command except `emit-c` and `emit-wgsl` takes `--format json` for JSON lines (`docs/json.md`).
+Every command except `emit-c` and `emit-wgsl` takes `--format json` (`docs/json.md`).
 
 ## Looking at a running program
 
@@ -118,17 +122,12 @@ Sessions run windows headless. `capture` needs a device: don't set
 
 ## Choosing `strict` and the GPU
 
-The reference decides these; read it before choosing:
-
-- "GPU systems" says what a `gpu system` may contain and touch;
-  "What a GPU system costs" when the GPU pays for itself.
-- "Strict GPU systems", under **When to use it**, says when results must
-  be the same on every device and when the default is right.
-- `Math.sin`, `Math.cos`, `Math.tan` and `Math.atan2` are exact in 64-bit
-  ordinary code and 32-bit GPU code (`docs/trig.md`), so they are allowed
-  in `strict gpu system` as well as ordinary `gpu system`.
-- `midnight loops` and `midnight plan` show where loops run and what
-  moves, once the program compiles.
+Read the reference before choosing:
+- "GPU systems" and "What a GPU system costs": rules and when the GPU pays.
+- "Strict GPU systems" (**When to use it**): cross-device bit identity vs. speed.
+- `Math.sin`, `Math.cos`, `Math.tan`, `Math.atan2` are exact in 64-bit CPU and
+  32-bit GPU code (`docs/trig.md`), so they work in `strict gpu system` too.
+- `midnight loops` and `midnight plan` show where loops run and what moves.
 
 ## Mistakes to avoid
 

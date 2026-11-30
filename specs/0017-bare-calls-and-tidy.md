@@ -1,6 +1,6 @@
 # 0017 — Single-spelling bare calls and `midnight tidy`
 
-- **Status:** approved
+- **Status:** implemented
 - **Depends on:** 0016
 
 ## Goal
@@ -961,3 +961,54 @@ valid programs are unchanged (apart from the version string `"0.17.0"` in
 10. **No codegen regression:** For valid programs, `emit-wgsl` is
     byte-for-byte identical and `emit-c` differs only in the compiler
     version string (`"0.17.0"`).
+
+---
+
+## Outcome
+
+Implemented in Midnight **0.17.0** (JSON `format` stays `3`).
+
+### Verification
+
+- **AST, parser, and source loading:**
+  Added parenthesis and command-root metadata to `FuncDecl`, `StmtKind::{Puts,
+  Print, Emit}`, and `ExprKind::{Call, Member, Spawn}` in `src/ast.rs`,
+  recorded it in `src/parser.rs` (including bare `return spawn …` via
+  `command_expr()` and updated nested bare `spawn` diagnostics), and added
+  `SourceMap::len`, `SourceMap::file_ids`, `source::canonical_key`, and
+  `source::load_with_overrides` in `src/source.rs`.
+- **Single-pass checker diagnostics and `TidyChange` collection:**
+  Implemented `check::check_for_tidy`, empty-paren diagnostics and tidy rules
+  for zero-parameter `def` (preserving `def +()` operator-arity errors),
+  zero-argument functions/methods/members/fields/`do`-loops/compile-time
+  image and sheet expressions/`when:` guards, command parentheses on
+  `puts`/`print`/`emit`/`spawn`, nested `spawn(A, B)` rejection, shadowing
+  diagnostics with definition notes (local variable, `self` field, and
+  zero-parameter `self` method), and non-cascading continuation so chained
+  calls, nested commands, and unrelated type errors report in a single pass.
+- **`midnight tidy` engine and CLI:**
+  Added `src/tidy.rs` (bounded fixpoint up to 4 passes, atomic disjoint edit
+  selection, token-gluing boundary guard, UTF-8 char-boundary checks,
+  in-memory re-parse safety guard via `load_with_overrides`, untouched-file
+  skipping, aligned text output, and `tidy_change`/`tidy` JSON lines) and
+  wired `midnight tidy FILE [--check] [--format text|json]` in `src/main.rs`.
+- **Documentation, skill, and tests:**
+  Updated `Cargo.toml` (`0.17.0`), `docs/language.md`, `docs/json.md`,
+  `docs/running.md`, `docs/testing.md`, `README.md`, `AGENTS.md`,
+  `skills/midnight/SKILL.md` (149 lines), and `tests/COVERAGE.md`; migrated
+  affected tests and added `tests/run/bare_calls_and_return_spawn.12am`,
+  9 `tests/fail/` diagnostic programs, and 5 `tidy_*` CLI/JSON integration
+  tests plus `json_lines::tidy_text`.
+- **Codegen parity:** 587/587 valid programs match `0.16.0` on `emit-c`
+  (differing only in `"0.16.0"` → `"0.17.0"`) and 164/164 match byte for byte
+  on `emit-wgsl` (0 mismatches).
+- **Full suite:** 490 compiler unit tests, 5 `midnight-eval` unit tests, 96
+  eval harness tests, 146 integration suite tests, `skill_is_short_and_works`,
+  `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`,
+  `nix flake check` (all 11 checks: `package`, `clippy`, `rustfmt`, `nixfmt`,
+  `evals`, `gpu` 13/13, `tsan` 2/2, `window` 9/9 + smoke), and
+  `nix run .#gpu-test` (13/13) all pass cleanly.
+
+### Differences from the design
+
+None.

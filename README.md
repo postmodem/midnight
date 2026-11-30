@@ -224,6 +224,7 @@ nix run . -- check tests/fail/unknown_component_query_suggest.12am --format json
 midnight build FILE [-o OUT] [--debug]   compile to an executable
 midnight run FILE [--debug]              compile to a temporary directory and run
 midnight check FILE                      report errors without generating code
+midnight tidy FILE [--check]             fix mechanical parenthesis slips in place
 midnight plan FILE                       print the CPU-GPU transfers of one tick
 midnight loops FILE                      print where each loop runs
 midnight assets FILE [--write DIR [--scale N]]
@@ -240,9 +241,9 @@ midnight drive [--session NAME] COMMAND...
 midnight --version | --help
 ```
 
-`build`, `run`, `check`, `plan`, `loops`, `assets`, `session` and `drive`
-take `--format json`, which writes their diagnostics and output as JSON
-lines; [`docs/json.md`](docs/json.md) describes them.
+`build`, `run`, `check`, `tidy`, `plan`, `loops`, `assets`, `session` and
+`drive` take `--format json`, which writes their diagnostics and output as
+JSON lines; [`docs/json.md`](docs/json.md) describes them.
 [`docs/running.md`](docs/running.md#sessions) describes sessions.
 
 `build` names the executable after the file, without its extension,
@@ -294,12 +295,12 @@ run them.
 
 ## Status
 
-Midnight is at 0.16 and young. Until 1.0 a better syntax is worth a
+Midnight is at 0.17 and young. Until 1.0 a better syntax is worth a
 breaking change, and every spec that changes the language raises the
 minor version.
 
 There is no sound or 3D yet, and no files or command-line arguments.
-[Not in 0.16](docs/language.md#not-in-016) lists everything the language
+[Not in 0.17](docs/language.md#not-in-017) lists everything the language
 leaves out.
 
 It is tested on `x86_64-linux`: GPU systems on an NVIDIA device, on an AMD

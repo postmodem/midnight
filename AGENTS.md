@@ -94,9 +94,10 @@ nix develop -c cargo test --test harness   # the evals' harness alone
 nix develop -c cargo clippy --all-targets -- -D warnings
 nix develop -c cargo fmt
 nix develop -c cargo run -- run FILE.12am  # also: build, check, emit-c; add --debug
+nix develop -c cargo run -- tidy FILE.12am # fix mechanical parenthesis slips; add --check or --format json
 nix develop -c cargo run -- loops FILE.12am  # where each loop runs, and what keeps one on one core
 nix develop -c cargo run -- assets FILE.12am # declared images and sheets; add --write DIR [--scale N]
-nix develop -c cargo run -- check --format json FILE.12am  # JSON lines; also build, run, plan, loops, assets
+nix develop -c cargo run -- check --format json FILE.12am  # JSON lines; also build, run, plan, loops, assets, tidy
 nix develop -c cargo run -- session start FILE.12am  # then `drive 'tick 3' 'query Ball'`, `session stop`
 nix flake check                            # package, clippy, rustfmt, nixfmt, evals' harness, GPU programs on llvmpipe, ThreadSanitizer, windows
 nix run .#bench                            # timings against bench/baseline.c

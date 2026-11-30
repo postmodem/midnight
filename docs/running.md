@@ -258,15 +258,37 @@ total texels against the 33,554,432 limit.
   8192 pixels on a side is an error.
 - `midnight assets` needs no device.
 
+## Tidy
+
+```
+midnight tidy FILE [--check] [--format text|json]
+```
+
+`midnight tidy` loads `FILE` and every transitively `require`d file and
+rewrites mechanical parenthesis slips in place—empty `()` on zero-parameter
+`def` and zero-argument calls, and single-line command parentheses on `puts`,
+`print`, `emit` and command-position `spawn`—without changing comments, blank
+lines or indentation. Untouched files are not rewritten.
+
+- `--check` reports needed changes without modifying files and exits with
+  status 1 when any file would change (0 when clean).
+- Default mode exits with status 0 when tidying succeeds, even if unrelated
+  type errors or unfixable constructs remain, so
+  `midnight tidy FILE && midnight check FILE` runs cleanly in one step. Read,
+  load, parse, re-parse or write failures exit with status 1; usage errors
+  exit with status 2.
+- `--format json` writes `tidy_change` lines and a final `tidy` line on
+  standard output ([JSON output](json.md)).
+
 ## JSON
 
 `MIDNIGHT_FORMAT=json` makes every line a program writes to standard
 error a JSON object: answers, `draws`, `stats`, `info` lines and errors.
 Standard output does not change. `midnight run --format json` and
 `midnight session start --format json` set it for the program they run, and
-`check`, `build`, `plan`, `loops`, `assets`, `session` and `drive` take
-`--format json` for their own output. [JSON output](json.md) describes every
-line.
+`check`, `build`, `plan`, `loops`, `assets`, `tidy`, `session` and `drive`
+take `--format json` for their own output. [JSON output](json.md) describes
+every line.
 
 ```sh
 MIDNIGHT_FORMAT=json MIDNIGHT_DRIVE=look.drive nix run . -- run examples/move.12am

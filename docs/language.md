@@ -1,6 +1,6 @@
 # The Midnight language
 
-This is Midnight 0.16.
+This is Midnight 0.17.
 
 Midnight is a compiled, statically typed language for games and
 simulations, built around the entity-component-system (ECS) pattern. Its
@@ -15,7 +15,7 @@ compiler and this document disagree, one of them has a bug.
 - [Entities](#entities) · [Queries](#queries) · [Structural changes inside `every`](#structural-changes-inside-every) · [Systems and ticks](#systems-and-ticks) · [Events](#events) · [Built-ins](#built-ins) · [Programs and files](#programs-and-files)
 - [Driving](#driving) · [The window](#the-window) · [Drawing](#drawing) · [Keyboard and mouse](#keyboard-and-mouse)
 - [GPU systems](#gpu-systems) · [Several cores](#several-cores) · [What things cost](#what-things-cost)
-- [Errors](#errors) · [Grammar](#grammar) · [Not in 0.16](#not-in-016) · [Specs](#specs)
+- [Errors](#errors) · [Grammar](#grammar) · [Not in 0.17](#not-in-017) · [Specs](#specs)
 
 ## A first program
 
@@ -420,11 +420,21 @@ end
 - The return type may be left out; it is then inferred from the body. A
   function whose value depends on a call to itself, directly or through
   other functions, must declare it.
-- A function with no parameters is declared without parentheses and may be
-  called without them: `greet` or `greet()`. Calls with arguments use
-  parentheses: `clamp(x, 0, 1)`. The same holds for methods.
-- A local variable hides a function of the same name when the name is used
-  bare. `name(…)` is always a function call.
+- A function with no parameters is declared without parentheses (`def greet`,
+  `def -@ -> Vec2`), and every zero-argument function, method, built-in
+  member, or `do`-block loop is called without parentheses (`greet`, `rand`,
+  `e.despawn`, `World.run`, `v.length`, `3.times do |i|`). Calls with one or
+  more arguments use parentheses (`clamp(x, 0, 1)`, `rand(10)`), and
+  zero-argument type constructors keep parentheses (`Vec2()`, `Color()`,
+  `Image()`). Writing empty `()` on a zero-parameter `def` or a
+  zero-argument call is a compile error.
+- A local variable, parameter, or block parameter may share a name with a
+  top-level user function or built-in function, and hides it when the name is
+  used bare. While a local variable, a field of `self`, or a zero-parameter
+  method of `self` hides a zero-argument function, that function cannot be
+  called by name until the shadowing name is renamed (calling it with `()`
+  reports the shadow). Functions that take arguments (`clamp(x, 0, 1)`,
+  `rand(10)`) and methods of `self` (`self.m`) remain callable.
 - Functions may be used before they are defined, and may do anything a system
   can: query, spawn, emit, and read or write resources. A function that a
   GPU system calls is held to the rules of [GPU systems](#gpu-systems).
@@ -468,7 +478,8 @@ constants.
 
 **Methods.** Inside a method, the fields of the receiver are in scope by name
 and `self` is the whole value. Methods cannot modify the receiver; a method
-that computes a changed value returns it. Call a method with `value.name` or
+that computes a changed value returns it. Call a zero-parameter method as
+`value.name` (without parentheses) and a method that takes arguments as
 `value.name(args)`.
 
 A method named `+`, `-`, `*`, `/` or `%` defines that operator for the struct
@@ -573,10 +584,23 @@ Each argument is a component value, or a bare type name: a tag, or a
 component whose fields all have defaults. Listing a type twice is a compile
 error. `spawn` alone creates an entity with no components.
 
-`spawn`, like `puts`, `print`, `emit`, `return` and `require`, takes its
-arguments without parentheses. `spawn(…)`, with the parenthesis directly
-after the keyword, is the same thing and is the form to use inside a larger
-expression.
+`spawn`, like `puts`, `print`, `emit` and `require`, takes its arguments
+without command parentheses; writing `(` directly after `puts`, `print`,
+`emit` or `spawn` is a compile error (writing `(` after whitespace starts a
+grouped expression as the first argument, as in `puts (1 + 2) * 3`).
+
+- Bare `spawn` with no arguments creates an entity with no components and is
+  valid in any non-constant expression (`e = spawn`, `units.push(spawn)`,
+  `[spawn, spawn]`, `return spawn`).
+- `spawn` with arguments (`spawn A, B`) is valid in four command positions,
+  each also allowing a trailing `if` or `unless` modifier: as a standalone
+  statement (`spawn Player, Health(10)`), on the right-hand side of an
+  assignment (`e = spawn Player, Health(10)`), on the right-hand side of a
+  typed variable declaration (`e: Entity = spawn Player, Health(10)`), or on
+  the right-hand side of `return` (`return spawn Player, Health(10)`).
+  Writing `spawn` with arguments inside a larger expression (bare or
+  parenthesized) is a compile error: bind it on the line before
+  (`e = spawn …`).
 
 | Operation              | Meaning                                                    |
 | ---------------------- | ---------------------------------------------------------- |
@@ -1459,7 +1483,7 @@ color. Nothing of a previous frame is carried into the next.
 the statements run in: render systems in source order, the statements of a
 render system in theirs, and the entities of an `every` in visiting order. A
 draw is added when its arguments have been evaluated: in
-`Draw.rect(f(), 0, 8, 8, c)`, what `f` draws comes before the rectangle.
+`Draw.rect(f, 0, 8, 8, c)`, what `f` draws comes before the rectangle.
 
 The visiting order of a query is deterministic and not specified (see
 [Queries](#queries)), and it changes when an entity is despawned: two
@@ -3537,7 +3561,8 @@ reaches it.
 ### Output
 
 `puts a, b` writes each argument's `to_s` followed by a newline. `puts` alone
-writes an empty line. `print` writes its arguments with nothing added.
+writes an empty line. `print` writes its arguments with nothing added. Both
+take their arguments without command parentheses.
 
 Every value has `to_s`:
 
@@ -4098,6 +4123,12 @@ error: unknown component `Postion`
    |         ^^^^^^^ did you mean `Position`?
 ```
 
+`midnight tidy FILE` fixes mechanical parenthesis slips across `FILE` and its
+`require`d files in place—removing empty `()` on zero-parameter `def` and
+zero-argument calls, and single-line command parentheses on `puts`, `print`,
+`emit` and command-position `spawn`—without disturbing comments, blank lines
+or indentation. `--check` reports needed changes without modifying files.
+
 **Runtime errors** print a message with the source location to standard error
 and end the program with status 1:
 
@@ -4153,73 +4184,74 @@ There are no exceptions to catch.
 `NL` is a statement-ending newline. Keywords and punctuation are quoted.
 
 ```
-program     = { item NL }
-item        = declaration | require | constant | statement
-require     = "require" STRING
-constant    = CONST "=" expr
+program      = { item NL }
+item         = declaration | require | constant | statement
+require      = "require" STRING
+constant     = CONST "=" expr
 
-declaration = struct | enum | component | tag | resource | event | def | system
-struct      = "struct" TYPE NL { field NL | def NL } "end"
-component   = "component" TYPE NL { field NL | def NL } "end"
-resource    = "resource" TYPE NL { field NL } "end"
-event       = "event" TYPE NL { field NL } "end"
-enum        = "enum" TYPE NL { TYPE { "," TYPE } NL } "end"
-tag         = "tag" TYPE
-field       = IDENT ":" type [ "=" expr ]
-def         = "def" (IDENT | OPERATOR) [ "(" [ param { "," param } ] ")" ]
-              [ "->" type ] NL block "end"
-param       = IDENT ":" type
-system      = [ "strict" ] [ "gpu" ] [ "render" ] "system" IDENT [ "when" ":" expr ] NL block "end"
-type        = TYPE | "[" type "]"
+declaration  = struct | enum | component | tag | resource | event | def | system
+struct       = "struct" TYPE NL { field NL | def NL } "end"
+component    = "component" TYPE NL { field NL | def NL } "end"
+resource     = "resource" TYPE NL { field NL } "end"
+event        = "event" TYPE NL { field NL } "end"
+enum         = "enum" TYPE NL { TYPE { "," TYPE } NL } "end"
+tag          = "tag" TYPE
+field        = IDENT ":" type [ "=" expr ]
+def          = "def" (IDENT | OPERATOR) [ "(" param { "," param } ")" ]
+               [ "->" type ] NL block "end"
+param        = IDENT ":" type
+system       = [ "strict" ] [ "gpu" ] [ "render" ] "system" IDENT [ "when" ":" expr ] NL block "end"
+type         = TYPE | "[" type "]"
 
-block       = { statement NL }
-statement   = simple [ ("if" | "unless") expr ]
-            | if | unless | case | while | until | loop | every | on
-simple      = IDENT ":" type "=" expr
-            | place ASSIGN_OP expr
-            | "return" [ expr ] | "break" | "next"
-            | "puts" [ args ] | "print" args | "emit" expr
-            | expr
+block        = { statement NL }
+statement    = simple [ ("if" | "unless") expr ]
+             | if | unless | case | while | until | loop | every | on
+simple       = IDENT ":" type "=" command_expr
+             | place ASSIGN_OP command_expr
+             | "return" [ command_expr ] | "break" | "next"
+             | "puts" [ expr { "," expr } ] | "print" expr { "," expr } | "emit" expr
+             | command_expr
+command_expr = "spawn" expr { "," expr } | expr
 
-if          = "if" expr then block { "elsif" expr then block }
-              [ "else" block ] "end"
-unless      = "unless" expr then block [ "else" block ] "end"
-case        = "case" expr NL { "when" expr { "," expr } then block }
-              [ "else" block ] "end"
-then        = NL | "then"
-while       = "while" expr NL block "end"
-until       = "until" expr NL block "end"
-loop        = "loop" do_block
-every       = "every" query do_block
-on          = "on" TYPE do_block
-query       = term { "," term } { "," filter }
-term        = TYPE
-filter      = ("with" | "without") ":" ( TYPE | "[" TYPE { "," TYPE } "]" )
-do_block    = "do" [ "|" IDENT { "," IDENT } "|" ] NL block "end"
+if           = "if" expr then block { "elsif" expr then block }
+               [ "else" block ] "end"
+unless       = "unless" expr then block [ "else" block ] "end"
+case         = "case" expr NL { "when" expr { "," expr } then block }
+               [ "else" block ] "end"
+then         = NL | "then"
+while        = "while" expr NL block "end"
+until        = "until" expr NL block "end"
+loop         = "loop" do_block
+every        = "every" query do_block
+on           = "on" TYPE do_block
+query        = term { "," term } { "," filter }
+term         = TYPE
+filter       = ("with" | "without") ":" ( TYPE | "[" TYPE { "," TYPE } "]" )
+do_block     = "do" [ "|" IDENT { "," IDENT } "|" ] NL block "end"
 
-expr        = ternary
-ternary     = or [ "?" expr ":" expr ]
-or          = and { "||" and }
-and         = equality { "&&" equality }
-equality    = compare { ("==" | "!=") compare }
-compare     = additive { ("<" | "<=" | ">" | ">=") additive }
-additive    = multiply { ("+" | "-") multiply }
-multiply    = unary { ("*" | "/" | "%") unary }
-unary       = "-" unary | power
-power       = not [ "**" unary ]
-not         = "!" not | postfix
-postfix     = primary { "." NAME [ "(" [ args ] ")" ] [ do_block ]
-                      | "[" expr "]" | "::" TYPE }
-primary     = INT | FLOAT | STRING | "true" | "false" | "self"
-            | IDENT [ "(" [ args ] ")" ]
-            | TYPE [ "(" [ args ] ")" ]
-            | "spawn" [ args ] | "spawn(" [ args ] ")"
-            | "[" [ expr { "," expr } ] "]"
-            | "(" expr ")"
-            | if | unless | case
-args        = arg { "," arg }
-arg         = [ IDENT ":" ] expr
-place       = postfix
+expr         = ternary
+ternary      = or [ "?" expr ":" expr ]
+or           = and { "||" and }
+and          = equality { "&&" equality }
+equality     = compare { ("==" | "!=") compare }
+compare      = additive { ("<" | "<=" | ">" | ">=") additive }
+additive     = multiply { ("+" | "-") multiply }
+multiply     = unary { ("*" | "/" | "%") unary }
+unary        = "-" unary | power
+power        = not [ "**" unary ]
+not          = "!" not | postfix
+postfix      = primary { "." NAME [ "(" args ")" ] [ do_block ]
+                       | "[" expr "]" | "::" TYPE }
+primary      = INT | FLOAT | STRING | "true" | "false" | "self"
+             | IDENT [ "(" args ")" ]
+             | TYPE [ "(" [ args ] ")" ]
+             | "spawn"
+             | "[" [ expr { "," expr } ] "]"
+             | "(" expr ")"
+             | if | unless | case
+args         = arg { "," arg }
+arg          = [ IDENT ":" ] expr
+place        = postfix
 ```
 
 `IDENT` is a lowercase name, `TYPE` and `CONST` are capitalized names, and
@@ -4234,7 +4266,7 @@ argument on `Draw.rect` and `Draw.image`; it is not an expression. The `NL` afte
 block, may be left out when the block goes on along the same line:
 `xs.length.times do |i| xs[i] *= 2 end`.
 
-## Not in 0.16
+## Not in 0.17
 
 These are deliberately absent from this version: optional values and `nil`,
 maps and sets, ranges and slices, string indexing, user-defined generics,
