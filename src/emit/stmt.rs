@@ -1109,7 +1109,13 @@ impl<'a> FnCx<'a, '_> {
             }
             return;
         }
+        let gradient = self
+            .cx
+            .prog
+            .gradient
+            .is_some_and(|id| color_arg.ty == Type::Record(id));
         if shape == Shape::Rect
+            && !gradient
             && let Some(angle) = angle_val
         {
             let [x, y, w, h] = values.as_slice() else {
@@ -1132,26 +1138,54 @@ impl<'a> FnCx<'a, '_> {
             return;
         }
         let record = self.tmp();
+        let two = gradient && shape.continues(tapered);
+        let alloc = if two { "mn_draw2" } else { "mn_draw" };
         if let Some(z) = z_val {
             self.line(&format!(
-                "MnDraw *const {record} = mn_draw_z((float)({}));",
+                "MnDraw *const {record} = {alloc}_z((float)({}));",
                 z.c
             ));
         } else {
-            self.line(&format!("MnDraw *const {record} = mn_draw();"));
+            self.line(&format!("MnDraw *const {record} = {alloc}();"));
         }
         let kind = match (shape, &angle_val) {
             (Shape::Ellipse, Some(_)) => "MN_DRAW_ELLIPSE_ROTATED",
+            (Shape::Rect, Some(_)) => "MN_DRAW_RECT_ROTATED",
             (Shape::Line, Some(_)) if tapered => "MN_DRAW_LINE_TAPERED",
             _ => draw_kind(shape),
         };
-        self.line(&format!("{record}->kind = {kind};"));
+        if gradient {
+            let way = names::field("way");
+            self.line(&format!(
+                "{record}->kind = {kind} | ((uint32_t){color_name}.{way} + 1u) << 8;"
+            ));
+        } else {
+            self.line(&format!("{record}->kind = {kind};"));
+        }
         for (index, num) in values.iter().chain(&angle_val).enumerate() {
             self.line(&format!("{record}->n[{index}] = (float)({});", num.c));
         }
+        if !gradient {
+            self.line(&format!(
+                "memcpy(&{record}->color, &{color_name}, sizeof {record}->color);"
+            ));
+            return;
+        }
+        let from = names::field("from");
+        let to = names::field("to");
         self.line(&format!(
-            "memcpy(&{record}->color, &{color_name}, sizeof {record}->color);"
+            "memcpy(&{record}->color, &{color_name}.{from}, sizeof {record}->color);"
         ));
+        if two {
+            self.line(&format!("{record}[1].kind = MN_DRAW_MORE;"));
+            self.line(&format!(
+                "memcpy(&{record}[1].color, &{color_name}.{to}, sizeof {record}[1].color);"
+            ));
+        } else {
+            self.line(&format!(
+                "memcpy(&{record}->n[5], &{color_name}.{to}, sizeof {record}->n[5]);"
+            ));
+        }
     }
 
     fn emit_event(&mut self, event: EventId, value: &'a Expr) {

@@ -80,7 +80,7 @@ pub fn struct_order(
 /// The shader of one block.
 pub fn module(gpu: &Lowered, block: &Block) -> String {
     let mut printer = Printer {
-        gpu,
+        gpu: Some(gpu),
         out: String::new(),
         indent: 0,
         draws: block.draws,
@@ -187,9 +187,30 @@ pub fn module(gpu: &Lowered, block: &Block) -> String {
 /// The shader of the strict check, in the layout `MnGpuCheck` gives: the
 /// run for row `row` writes the result of each expression over the row's
 /// inputs.
+/// The WGSL of the strict `/` and `sqrt` of GPU code, `s32_div` and
+/// `s32_sqrt`, as every shader that calls them has them: what the 2D
+/// renderer paints gradients with. Neither calls another helper or binds
+/// anything.
+pub fn strict_div_sqrt() -> String {
+    let mut library = super::ir::Library::default();
+    super::helpers::require(&mut library, super::helpers::DIV_F);
+    super::helpers::require(&mut library, super::helpers::SQRT_F);
+    let mut printer = Printer {
+        gpu: None,
+        out: String::new(),
+        indent: 0,
+        draws: 0,
+    };
+    for name in [super::helpers::DIV_F, super::helpers::SQRT_F] {
+        printer.function(library.get(name));
+        printer.out.push('\n');
+    }
+    printer.out
+}
+
 pub fn check_module(gpu: &Lowered) -> String {
     let mut printer = Printer {
-        gpu,
+        gpu: Some(gpu),
         out: String::new(),
         indent: 0,
         draws: 0,
@@ -239,11 +260,21 @@ enum Shift {
 }
 
 struct Printer<'g, 'a> {
-    gpu: &'g Lowered<'a>,
+    /// The program's GPU code; `None` while printing helpers alone.
+    gpu: Option<&'g Lowered<'a>>,
     out: String,
     indent: usize,
     /// In a block's shader, the number of its draw statements.
     draws: u32,
+}
+
+/// The word of a draw record that holds the four bytes of a `Color` value
+/// `color`, red lowest.
+fn color_word(color: &str) -> String {
+    format!(
+        "u32({color}.f_r) | (u32({color}.f_g) << 8u) | (u32({color}.f_b) << 16u) | \
+         (u32({color}.f_a) << 24u)"
+    )
 }
 
 fn symbol(op: BinOp) -> &'static str {
@@ -319,13 +350,18 @@ fn without_next(body: &[Stmt]) -> Option<Vec<Stmt>> {
     continues(body).then(|| rewrite(body))
 }
 
-impl Printer<'_, '_> {
+impl<'g, 'a> Printer<'g, 'a> {
     fn line(&mut self, text: &str) {
         for _ in 0..self.indent {
             self.out.push_str("    ");
         }
         self.out.push_str(text);
         self.out.push('\n');
+    }
+
+    fn lowered(&self) -> &'g Lowered<'a> {
+        self.gpu
+            .expect("helpers printed alone name no record and no site")
     }
 
     fn ty(&self, ty: Ty) -> String {
@@ -337,7 +373,7 @@ impl Printer<'_, '_> {
             Ty::Bool => "bool".to_string(),
             Ty::Entity => "MnEntity".to_string(),
             Ty::Image => "MnImage".to_string(),
-            Ty::Record(id) => gpu_struct(self.gpu.prog, id).name,
+            Ty::Record(id) => gpu_struct(self.lowered().prog, id).name,
         }
     }
 
@@ -367,7 +403,7 @@ impl Printer<'_, '_> {
             Expr::Uniform(word, _) => format!("u.w{word}"),
             Expr::Key => "g_key".to_string(),
             Expr::Draws => "g_draws".to_string(),
-            Expr::Site(site) => format!("{}u", self.gpu.site_index[*site]),
+            Expr::Site(site) => format!("{}u", self.lowered().site_index[*site]),
             Expr::Load(cell) => self.load(cell),
             Expr::Unary(op, inner) => {
                 let symbol = match op {
@@ -727,24 +763,44 @@ impl Printer<'_, '_> {
                 kind,
                 words,
                 color,
+                paint,
             } => {
                 let word = self.record_word(*slot, 0);
-                self.line(&format!("{word} = {kind}u;"));
+                match paint {
+                    Some(paint) => {
+                        let way = self.expr(&paint.way);
+                        self.line(&format!("{word} = {kind}u | ((u32({way}) + 1u) << 8u);"));
+                    }
+                    None => self.line(&format!("{word} = {kind}u;")),
+                }
+                let stop = paint
+                    .as_ref()
+                    .map(|paint| (self.expr(&paint.stop), paint.more));
                 for index in 0..6 {
                     let word = self.record_word(*slot, 1 + index as u32);
-                    let value = match words.get(index) {
-                        Some(DrawWord::F32(num)) => format!("bitcast<u32>({})", self.top(num)),
-                        Some(DrawWord::U32(num)) => self.top(num),
-                        None => "0u".to_string(),
+                    let value = match (index, &stop, words.get(index)) {
+                        (5, Some((stop, false)), _) => color_word(stop),
+                        (_, _, Some(DrawWord::F32(num))) => {
+                            format!("bitcast<u32>({})", self.top(num))
+                        }
+                        (_, _, Some(DrawWord::U32(num))) => self.top(num),
+                        (_, _, None) => "0u".to_string(),
                     };
                     self.line(&format!("{word} = {value};"));
                 }
                 let word = self.record_word(*slot, 7);
                 let color = self.expr(color);
-                self.line(&format!(
-                    "{word} = u32({color}.f_r) | (u32({color}.f_g) << 8u) | \
-                     (u32({color}.f_b) << 16u) | (u32({color}.f_a) << 24u);"
-                ));
+                self.line(&format!("{word} = {};", color_word(&color)));
+                if let Some((stop, true)) = &stop {
+                    let word = self.record_word(slot + 1, 0);
+                    self.line(&format!("{word} = 13u;"));
+                    for index in 1..7 {
+                        let word = self.record_word(slot + 1, index);
+                        self.line(&format!("{word} = 0u;"));
+                    }
+                    let word = self.record_word(slot + 1, 7);
+                    self.line(&format!("{word} = {};", color_word(stop)));
+                }
             }
         }
     }

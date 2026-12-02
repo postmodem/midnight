@@ -193,6 +193,11 @@ impl Checker<'_> {
                 "Math" => return self.math_member(name, args, span).map(Resolved::Value),
                 "Entity" => return self.entity_namespace(site),
                 "Color" => return self.color_namespace(name, args, span),
+                "Gradient" if self.gradient_id().is_some() => {
+                    return self
+                        .gradient_namespace(name, args, span)
+                        .map(Resolved::Value);
+                }
                 "Keyboard" if self.builtins.is_some() => {
                     return self.keyboard_member(name, args, span);
                 }
@@ -332,6 +337,31 @@ impl Checker<'_> {
             return None;
         }
         let type_name = self.records[record.0].name.clone();
+        if self.gradient_id() == Some(record) && name.name != "to_s" {
+            if self.field_index(record, &name.name).is_some() {
+                self.err_label(
+                    format!("unknown field `{}` for `Gradient`", name.name),
+                    name.span,
+                    "keep the colors it is made from in constants",
+                );
+            } else {
+                let what = if args.is_some() {
+                    "method"
+                } else {
+                    "field or method"
+                };
+                self.unknown(
+                    format!("unknown {what} `{}` for `Gradient`", name.name),
+                    name.span,
+                    &name.name,
+                    &["to_s".to_string()],
+                );
+            }
+            for arg in args.unwrap_or(&[]) {
+                self.probe(&arg.value);
+            }
+            return None;
+        }
         if let Some(field) = self.field_index(record, &name.name) {
             if let Some(args) = args {
                 self.err_label(
@@ -1024,6 +1054,81 @@ impl Checker<'_> {
             Type::Record(color_id),
             span,
         )))
+    }
+
+    /// `Gradient.down(top, bottom)`, `Gradient.right(left, right)` and
+    /// `Gradient.out(center, edge)`: the two colors and the direction.
+    fn gradient_namespace(
+        &mut self,
+        name: &ast::Ident,
+        args: Option<&[ast::Arg]>,
+        span: Span,
+    ) -> Option<tir::Expr> {
+        let way = match name.name.as_str() {
+            "down" => 0,
+            "right" => 1,
+            "out" => 2,
+            other => {
+                let label = match other {
+                    "linear" => {
+                        "write `Gradient.down(top, bottom)` or `Gradient.right(left, right)`"
+                    }
+                    "vertical" => "write `Gradient.down(top, bottom)`",
+                    "horizontal" => "write `Gradient.right(left, right)`",
+                    "radial" | "circular" => "write `Gradient.out(center, edge)`",
+                    "up" => "write `Gradient.down(b, a)`",
+                    "left" => "write `Gradient.right(b, a)`",
+                    "conic" | "sweep" | "angular" => "a gradient goes `down`, `right` or `out`",
+                    _ => {
+                        "write `Gradient.down(top, bottom)`, `Gradient.right(left, right)` or `Gradient.out(center, edge)`"
+                    }
+                };
+                self.err_label(
+                    format!("unknown method `{other}` for the type `Gradient`"),
+                    name.span,
+                    label,
+                );
+                if self.cx.const_use().is_none() {
+                    for arg in args.unwrap_or(&[]) {
+                        self.probe(&arg.value);
+                    }
+                }
+                return None;
+            }
+        };
+        let method = format!("Gradient.{}", name.name);
+        let args = args.unwrap_or(&[]);
+        let color = Type::Record(
+            self.color_id()
+                .expect("with_builtins injects Color with Gradient"),
+        );
+        self.no_keywords(&method, args);
+        let arity_ok = self.arity(&method, 2, args.len(), span);
+        let values: Vec<Option<tir::Expr>> = args
+            .iter()
+            .enumerate()
+            .map(|(index, arg)| {
+                if index < 2 {
+                    self.store(&arg.value, &color)
+                } else {
+                    self.probe(&arg.value);
+                    None
+                }
+            })
+            .collect();
+        if !arity_ok {
+            return None;
+        }
+        let mut fields: Vec<tir::Expr> = values.into_iter().collect::<Option<_>>()?;
+        fields.push(mk(ExprKind::Int(way), Type::Int, span));
+        let gradient = self
+            .gradient_id()
+            .expect("with_builtins injects Gradient whenever `Gradient` appears");
+        Some(mk(
+            ExprKind::Construct(fields),
+            Type::Record(gradient),
+            span,
+        ))
     }
 
     /// `Color.lerp(a, b, t)`.

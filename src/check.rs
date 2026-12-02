@@ -81,6 +81,7 @@ const BUILTIN_NAMES: &[&str] = &[
     "Window",
     "View",
     "Color",
+    "Gradient",
     "Filter",
     "Camera2D",
     "WindowResized",
@@ -699,6 +700,14 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// The built-in `Gradient` record id, when the program names it.
+    fn gradient_id(&self) -> Option<RecordId> {
+        match self.globals.get("Gradient") {
+            Some((Global::Record(id), span)) if self.is_builtin(*span) => Some(*id),
+            _ => None,
+        }
+    }
+
     /// The built-in `Color` record id, when the program names it.
     fn color_id(&self) -> Option<RecordId> {
         match self.globals.get("Color") {
@@ -1115,6 +1124,7 @@ impl<'a> Checker<'a> {
         const CHECKED: &str = "a program without errors is fully typed";
         let window = self.window();
         let camera2d = self.camera2d_id();
+        let gradient = self.gradient_id();
         let rets: Vec<Type> = self
             .funcs
             .iter()
@@ -1292,6 +1302,7 @@ impl<'a> Checker<'a> {
             main,
             window,
             camera2d,
+            gradient,
             images,
             capabilities: tir::Capabilities::default(),
         };

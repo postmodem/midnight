@@ -193,6 +193,10 @@ pub struct Program {
     pub window: Option<Window>,
     /// Set when the program names the built-in `Camera2D` value struct.
     pub camera2d: Option<RecordId>,
+    /// Set when the program names the built-in `Gradient` value struct,
+    /// whose fields are the first color, the second and the direction
+    /// (0 down, 1 right, 2 out).
+    pub gradient: Option<RecordId>,
     /// Declared images and sheets, in declaration order (files in the order
     /// loaded). At run time they are numbered from 1 (`id.0 + 1`).
     pub images: Vec<ImageDecl>,
@@ -256,6 +260,8 @@ pub struct Capabilities {
     pub text: bool,
     /// The program has at least one `Draw.image` statement.
     pub images: bool,
+    /// A draw's color is a `Gradient`.
+    pub gradients: bool,
     /// Ordinary C code (constants, resources, functions, non-GPU systems or
     /// top-level code) calls `Math.sin`, `Math.cos`, `Math.tan` or
     /// `Math.atan2`.
@@ -316,6 +322,7 @@ impl Capabilities {
             draws: false,
             text: false,
             images: false,
+            gradients: false,
             ordinary_trig: false,
         };
         visit::program(program, &mut |node| {
@@ -324,8 +331,14 @@ impl Capabilities {
                     StmtKind::Every {
                         run: Run::Cores(_), ..
                     } => caps.threads = true,
-                    StmtKind::Draw { shape, .. } => {
+                    StmtKind::Draw { shape, args, .. } => {
                         caps.draws = true;
+                        if program.gradient.is_some_and(|id| {
+                            args.last()
+                                .is_some_and(|color| color.ty == Type::Record(id))
+                        }) {
+                            caps.gradients = true;
+                        }
                         if *shape == Shape::Text {
                             caps.text = true;
                         }
@@ -818,7 +831,8 @@ pub enum StmtKind {
     ViewReset,
     /// `Draw.rect(…)`, the other shapes and `Draw.text(…)`: `args` holds the
     /// positional arguments in source order, of the types of
-    /// [`Shape::param_types`] and then a `Color`; `angle`
+    /// [`Shape::param_types`] and then a `Color`, or a `Gradient` for every
+    /// shape but text and images; `angle`
     /// (`Rect`/`Image`/`Ellipse` only), `end_width` (`Line` only) and `z`
     /// (any shape, CPU render systems only) follow in written order
     /// (`z_first` distinguishes `z:, angle:` from `angle:, z:`, and likewise
@@ -947,6 +961,16 @@ impl Shape {
             (Shape::Line, _, true) => 12,
             _ => self.kind(),
         }
+    }
+
+    /// Whether a draw of the shape with a `Gradient` keeps the second stop
+    /// in a continuation record, its `n[5]` holding a number: a triangle,
+    /// and a line with `end_width:`.
+    pub fn continues(self, end_width: bool) -> bool {
+        matches!(
+            (self, end_width),
+            (Shape::Triangle, _) | (Shape::Line, true)
+        )
     }
 
     /// The statement as the reference writes it:

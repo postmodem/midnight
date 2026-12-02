@@ -319,13 +319,27 @@ pub enum Stmt {
     Undraw(u32),
     /// Fills the run's record for draw statement `slot`: `kind`, the
     /// shape's words (at most six; the rest are zero), and `color`, a
-    /// `Color` value that is a path.
+    /// `Color` value that is a path. With `paint`, `color` is a gradient's
+    /// first color and the paint adds its direction to the kind word and
+    /// puts its second color in word 5 or, with `more`, in the record of
+    /// slot `slot + 1`, a continuation.
     Draw {
         slot: u32,
         kind: u32,
         words: Vec<DrawWord>,
         color: Expr,
+        paint: Option<Paint>,
     },
+}
+
+/// The gradient of a draw: its direction (`0` down, `1` right, `2` out)
+/// and its second color, both paths.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Paint {
+    pub way: Expr,
+    pub stop: Expr,
+    /// The second color goes in a continuation record.
+    pub more: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -511,11 +525,20 @@ impl Uses {
                     self.expr(site);
                 }
                 Stmt::Undraw(_) => {}
-                Stmt::Draw { words, color, .. } => {
+                Stmt::Draw {
+                    words,
+                    color,
+                    paint,
+                    ..
+                } => {
                     for word in words {
                         self.expr(word.expr());
                     }
                     self.expr(color);
+                    if let Some(paint) = paint {
+                        self.expr(&paint.way);
+                        self.expr(&paint.stop);
+                    }
                 }
             }
         }

@@ -170,6 +170,14 @@ command that needs it.
   `midnight_render_2d.c` includes the header, and generated code never does.
   A program that draws no text is built without either, and its C and
   shaders are those it had before text existed.
+- In a program that paints gradients (a draw whose color is a
+  `Gradient`), the driver writes `midnight_strict.h`, the WGSL of the
+  strict `/` and `sqrt` (`s32_div`, `s32_sqrt`) printed from the same IR
+  as the shaders of strict GPU systems, beside `midnight_render_2d.c`, and
+  builds with `-DMN_GRADIENTS` whenever `-DMN_RENDER` is enabled; only
+  `midnight_render_2d.c` includes the header, and generated code never
+  does. A program with no gradient is built without either, and its
+  generated C and shaders are unchanged.
 - In a program that draws images (`Draw.image`), the driver writes
   `midnight_images.bin`, every declaration's RGBA texels in declaration
   order, beside `midnight_images.c`, and builds with `-DMN_IMAGES` and

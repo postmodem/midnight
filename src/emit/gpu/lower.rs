@@ -22,8 +22,8 @@ use super::super::names;
 use super::check;
 use super::helpers;
 use super::ir::{
-    BinOp, Cell, DrawWord, Expr, Func, Library, MathFn, Param, Stmt, Storage, Ty, UnOp, Uses,
-    assign, binary, call, cast, choose, closure, compare, field, float, float_arith, if_,
+    BinOp, Cell, DrawWord, Expr, Func, Library, MathFn, Paint, Param, Stmt, Storage, Ty, UnOp,
+    Uses, assign, binary, call, cast, choose, closure, compare, field, float, float_arith, if_,
     int_arith, let_, logic, not, unary, var,
 };
 use super::layout::{
@@ -1030,17 +1030,39 @@ impl<'l, 'a> BodyCx<'l, 'a> {
                 if let Some(named) = named {
                     words.push(DrawWord::F32(named.e));
                 }
+                let gradient =
+                    self.lo.prog.gradient.is_some_and(|id| {
+                        args.last().is_some_and(|arg| arg.ty == Type::Record(id))
+                    });
+                let (color, paint) = if gradient {
+                    let more = shape.continues(end_width.is_some());
+                    let part = |name: &str| field(color.e.clone(), &field_name(name));
+                    let paint = Paint {
+                        way: part("way"),
+                        stop: part("to"),
+                        more,
+                    };
+                    (part("from"), Some(paint))
+                } else {
+                    (color.e, None)
+                };
+                let records = if paint.as_ref().is_some_and(|paint| paint.more) {
+                    2
+                } else {
+                    1
+                };
                 let block = self
                     .block
                     .as_mut()
                     .expect("the checker keeps draws in GPU blocks");
                 let slot = block.draws;
-                block.draws += 1;
+                block.draws += records;
                 self.out.push(Stmt::Draw {
                     slot,
                     kind,
                     words,
-                    color: color.e,
+                    color,
+                    paint,
                 });
             }
             StmtKind::ListEach { .. }

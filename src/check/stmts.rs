@@ -832,6 +832,8 @@ impl Checker<'_> {
             Some(Global::Record(id)) => Type::Record(id),
             _ => unreachable!("a program that names `Draw` has the built-in `Color`"),
         };
+        let gradient = self.gradient_id().map(Type::Record);
+        let is_paint = |ty: &Type| *ty == color || gradient.as_ref() == Some(ty);
 
         // Rule 1: named argument before a positional argument.
         if let Some(first_named) = args.iter().position(|arg| arg.name.is_some())
@@ -1023,7 +1025,7 @@ impl Checker<'_> {
 
         // Rule 4: positional order and arity rules.
         if let Some(Some(first)) = values.first()
-            && first.ty == color
+            && is_paint(&first.ty)
         {
             self.err_label(
                 format!("`{statement}` takes its color last"),
@@ -1059,9 +1061,9 @@ impl Checker<'_> {
         if matches!(shape, tir::Shape::Rect | tir::Shape::Ellipse)
             && angle_arg.is_none()
             && pos_args.len() == 6
-            && (values[4].as_ref().is_some_and(|v| v.ty == color)
+            && (values[4].as_ref().is_some_and(|v| is_paint(&v.ty))
                 || (values[4].as_ref().is_some_and(|v| is_number(&v.ty))
-                    && values[5].as_ref().is_some_and(|v| v.ty == color)))
+                    && values[5].as_ref().is_some_and(|v| is_paint(&v.ty))))
         {
             self.err_label(
                 format!("`{statement}` takes its angle by name"),
@@ -1112,7 +1114,8 @@ impl Checker<'_> {
 
         // Rule 5: type check positional arguments and optional named options in written order.
         let mut types = shape.param_types();
-        types.push(color);
+        types.push(color.clone());
+        let color_index = types.len() - 1;
         let mut converted = Vec::new();
         let mut ok = true;
         for (index, (value, ty)) in values.into_iter().zip(&types).enumerate() {
@@ -1129,6 +1132,27 @@ impl Checker<'_> {
                         );
                     }
                     None
+                }
+                Some(value) if index == color_index && gradient.as_ref() == Some(&value.ty) => {
+                    match shape {
+                        tir::Shape::Text => {
+                            self.err_label(
+                                "`Draw.text` takes a `Color`, not a `Gradient`",
+                                value.span,
+                                "a gradient paints shapes: give the text a color",
+                            );
+                            None
+                        }
+                        tir::Shape::Image => {
+                            self.err_label(
+                                "`Draw.image` takes a `Color`, not a `Gradient`",
+                                value.span,
+                                "a gradient paints shapes: tint the image with a color",
+                            );
+                            None
+                        }
+                        _ => Some(value),
+                    }
                 }
                 Some(value) if *ty == Type::String => self.text_value(value, &statement),
                 Some(value) if *ty == Type::Image => {
@@ -1361,6 +1385,9 @@ impl Checker<'_> {
             _ => {}
         }
         let label = match member {
+            "gradient" | "rect_gradient" | "gradient_rect" | "circle_gradient" => Some(
+                "put a `Gradient` in the color slot: `Draw.rect(x, y, width, height, Gradient.down(top, bottom))`",
+            ),
             "polygon" | "poly" | "quad" | "path" => Some(
                 "write `Draw.triangle(x1, y1, x2, y2, x3, y3, color)`, or a tapered `Draw.line(…, end_width: w)`",
             ),

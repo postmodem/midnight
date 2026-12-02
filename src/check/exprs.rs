@@ -130,7 +130,7 @@ impl Checker<'_> {
                 block: None,
                 ..
             } => {
-                matches!(&recv.kind, ast::ExprKind::Const(owner) if owner == "Math" || owner == "Entity" || owner == "Color" || matches!(self.global(owner), Some(Global::Sheet(_))))
+                matches!(&recv.kind, ast::ExprKind::Const(owner) if owner == "Math" || owner == "Entity" || owner == "Color" || owner == "Gradient" || matches!(self.global(owner), Some(Global::Sheet(_))))
                     || matches!(
                         name.name.as_str(),
                         "flip_x"
@@ -1227,6 +1227,19 @@ impl Checker<'_> {
                 return None;
             }
         };
+        if self.gradient_id() == Some(record) {
+            self.err_label(
+                "`Gradient` is made by `Gradient.down`, `Gradient.right` or `Gradient.out`",
+                name.span,
+                "write `Gradient.down(top, bottom)`",
+            );
+            if self.cx.const_use().is_none() {
+                for arg in args {
+                    self.probe(&arg.value);
+                }
+            }
+            return None;
+        }
         let type_name = self.records[record.0].name.clone();
         let field_count = self.records[record.0].fields.len();
         let named = args.iter().filter(|a| a.name.is_some()).count();

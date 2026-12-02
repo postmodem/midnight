@@ -1,0 +1,77 @@
+error: unknown field `from` for `Gradient`
+ --> tests/fail/gradient_values.12am:8:8
+  |
+8 | puts g.from
+  |        ^^^^ keep the colors it is made from in constants
+
+error: unknown field `to` for `Gradient`
+ --> tests/fail/gradient_values.12am:9:8
+  |
+9 | puts g.to
+  |        ^^ keep the colors it is made from in constants
+
+error: unknown field `way` for `Gradient`
+  --> tests/fail/gradient_values.12am:10:8
+   |
+10 | puts g.way
+   |        ^^^ keep the colors it is made from in constants
+
+error: unknown field `from` for `Gradient`
+  --> tests/fail/gradient_values.12am:11:3
+   |
+11 | g.from = Color(1, 2, 3)
+   |   ^^^^ keep the colors it is made from in constants
+
+error: unknown field or method `colors` for `Gradient`
+  --> tests/fail/gradient_values.12am:12:8
+   |
+12 | puts g.colors
+   |        ^^^^^^
+
+error: `Draw.text` takes a `Color`, not a `Gradient`
+  --> tests/fail/gradient_values.12am:14:29
+   |
+14 |   Draw.text(1, 2, "hi", 12, SKY)
+   |                             ^^^ a gradient paints shapes: give the text a color
+
+error: `Draw.image` takes a `Color`, not a `Gradient`
+  --> tests/fail/gradient_values.12am:15:29
+   |
+15 |   Draw.image(1, 2, WALL, 1, SKY)
+   |                             ^^^ a gradient paints shapes: tint the image with a color
+
+error: expected `Color`, found `Gradient`
+  --> tests/fail/gradient_values.12am:17:21
+   |
+17 | Window.background = SKY
+   |                     ^^^
+
+error: `Gradient.down` takes 2 arguments, but 1 was given
+  --> tests/fail/gradient_values.12am:18:5
+   |
+18 | h = Gradient.down(Color(1, 2, 3))
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: expected `Color`, found `Int`
+  --> tests/fail/gradient_values.12am:19:34
+   |
+19 | h = Gradient.out(Color(1, 2, 3), 7)
+   |                                  ^
+
+error: `Gradient.right` takes no keyword arguments
+  --> tests/fail/gradient_values.12am:20:20
+   |
+20 | h = Gradient.right(top: Color(1, 2, 3), bottom: Color(4, 5, 6))
+   |                    ^^^ pass the value by position
+
+error: `Gradient.right` takes no keyword arguments
+  --> tests/fail/gradient_values.12am:20:41
+   |
+20 | h = Gradient.right(top: Color(1, 2, 3), bottom: Color(4, 5, 6))
+   |                                         ^^^^^^ pass the value by position
+
+error: expected `Color`, found `Gradient`
+  --> tests/fail/gradient_values.12am:21:16
+   |
+21 | c = Color.lerp(SKY, Color(1, 2, 3), 0.5)
+   |                ^^^

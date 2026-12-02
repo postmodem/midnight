@@ -379,7 +379,8 @@ fn quoted_text(text: &str) -> String {
 /// The leaves of a value of the world in its text form, in order: numbers
 /// as written (`n:`), Booleans (`b:`), empty objects/images (`{}`), and as
 /// strings (`s:`) strings unescaped, entities, enum variants, declared
-/// images and non-finite numbers. Struct and field names and punctuation are
+/// images, the direction of a gradient and non-finite numbers. Struct and
+/// field names and punctuation are
 /// left out, so that the JSON form, which has no struct names, gives the
 /// same leaves.
 pub fn text_leaves(text: &str) -> Vec<String> {
@@ -424,6 +425,15 @@ pub fn text_leaves(text: &str) -> Vec<String> {
             let word: String = chars[start..i].iter().collect();
             match chars.get(i) {
                 Some(':') => i += 1,
+                // `Gradient.down(…)`: the direction, as JSON's `"gradient"`.
+                Some('.') if word == "Gradient" => {
+                    let way = i + 1;
+                    i = way;
+                    while i < chars.len() && chars[i].is_alphabetic() {
+                        i += 1;
+                    }
+                    leaves.push(format!("s:{}", chars[way..i].iter().collect::<String>()));
+                }
                 Some('(') if word == "Entity" => {
                     let end = chars[i..]
                         .iter()
@@ -783,6 +793,20 @@ fn answer_text(line: &Value) -> Result<Vec<String>, String> {
                 expected_keys.push("shape");
                 expected_keys.extend_from_slice(names);
                 expected_keys.push("color");
+                let gradient = match draw.get("gradient") {
+                    Some(_) if matches!(shape, "text" | "image") => {
+                        return Err(format!("a gradient on `{shape}`: {}", draw.text()));
+                    }
+                    Some(way) => {
+                        let way = way.as_str().ok_or("`gradient` must be a string")?;
+                        if !matches!(way, "down" | "right" | "out") {
+                            return Err(format!("no gradient `{way}`"));
+                        }
+                        expected_keys.extend(["gradient", "to"]);
+                        Some(way)
+                    }
+                    None => None,
+                };
                 let has_angle =
                     matches!(shape, "rect" | "image" | "ellipse") && draw.get("angle").is_some();
                 if has_angle {
@@ -849,7 +873,14 @@ fn answer_text(line: &Value) -> Result<Vec<String>, String> {
                     }
                     args.push(number_text(draw.get(name).ok_or(format!("no `{name}`"))?)?);
                 }
-                args.push(color_text(draw.get("color").ok_or("no color")?)?);
+                let color = color_text(draw.get("color").ok_or("no color")?)?;
+                match gradient {
+                    Some(way) => args.push(format!(
+                        "Gradient.{way}({color}, {})",
+                        color_text(draw.get("to").ok_or("no `to`")?)?
+                    )),
+                    None => args.push(color),
+                }
                 if has_angle {
                     args.push(format!(
                         "angle: {}",
@@ -1694,6 +1725,50 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn draws_gradients_in_runtime_text() {
+        let line = parse_line(
+            r#"{"kind":"answer","name":"draws","command":"draws","line":2,"tick":1,"frame_tick":1,"width":320,"height":200,"background":[0,0,0,255],"count":3,"from":0,"draws":[{"shape":"ellipse","x":240.0,"y":238.0,"rx":78.0,"ry":9.0,"color":[20,40,20,110],"gradient":"out","to":[20,40,20,0]},{"shape":"line","x1":240.0,"y1":236.0,"x2":240.0,"y2":190.0,"width":14.0,"color":[97,70,50,255],"gradient":"out","to":[55,39,28,255],"end_width":8.68,"z":1.0},{"shape":"rect","x":0.0,"y":0.0,"width":480.0,"height":236.0,"color":[70,110,180,255],"gradient":"down","to":[220,220,230,255],"angle":0.5}]}"#,
+        )
+        .unwrap();
+        let expected = concat!(
+            "midnight: drive: draws: 1 tick, 320x200, 3 draws\n",
+            "midnight: drive:   Window.background = Color(0, 0, 0, 255)\n",
+            "midnight: drive:   Draw.ellipse(240.0, 238.0, 78.0, 9.0, Gradient.out(Color(20, 40, 20, 110), Color(20, 40, 20, 0)))\n",
+            "midnight: drive:   Draw.line(240.0, 236.0, 240.0, 190.0, 14.0, Gradient.out(Color(97, 70, 50, 255), Color(55, 39, 28, 255)), end_width: 8.68, z: 1.0)\n",
+            "midnight: drive:   Draw.rect(0.0, 0.0, 480.0, 236.0, Gradient.down(Color(70, 110, 180, 255), Color(220, 220, 230, 255)), angle: 0.5)\n",
+        );
+        assert_eq!(runtime_text(&[line]).unwrap(), expected);
+
+        for bad in [
+            r#"{"shape":"circle","x":1.0,"y":2.0,"radius":3.0,"color":[1,2,3,4],"gradient":"up","to":[1,2,3,4]}"#,
+            r#"{"shape":"circle","x":1.0,"y":2.0,"radius":3.0,"color":[1,2,3,4],"gradient":"out"}"#,
+            r#"{"shape":"circle","x":1.0,"y":2.0,"radius":3.0,"color":[1,2,3,4],"to":[1,2,3,4]}"#,
+            r#"{"shape":"circle","x":1.0,"y":2.0,"radius":3.0,"color":[1,2,3,4],"to":[1,2,3,4],"gradient":"out"}"#,
+            r#"{"shape":"text","x":1.0,"y":2.0,"text":"a","size":3.0,"color":[1,2,3,4],"gradient":"out","to":[1,2,3,4]}"#,
+        ] {
+            let answer = format!(
+                r#"{{"kind":"answer","name":"draws","command":"draws","line":2,"tick":1,"frame_tick":1,"width":320,"height":200,"background":[0,0,0,255],"count":1,"from":0,"draws":[{bad}]}}"#
+            );
+            assert!(
+                runtime_text(&[parse_line(&answer).unwrap()]).is_err(),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn gradient_leaves_match_between_text_and_json() {
+        let text = "Gradient.down(Color(r: 70, g: 110, b: 180, a: 255), Color(r: 220, g: 220, b: 230, a: 255))";
+        let json =
+            parse_line(r#"{"gradient":"down","from":[70,110,180,255],"to":[220,220,230,255]}"#)
+                .unwrap();
+        let mut leaves = Vec::new();
+        json_leaves(&json, &mut leaves);
+        assert_eq!(text_leaves(text), leaves);
+        assert_eq!(leaves[0], "s:down");
     }
 
     #[test]

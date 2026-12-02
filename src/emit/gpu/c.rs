@@ -886,10 +886,31 @@ impl Printer<'_, '_> {
                 kind,
                 words,
                 color,
+                paint,
             } => {
                 let record = self.record(*slot);
-                self.line(&format!("{record}.kind = {kind};"));
+                match paint {
+                    Some(paint) => {
+                        let way = self.expr(&paint.way);
+                        self.line(&format!(
+                            "{record}.kind = {kind}u | (((uint32_t){way} + 1u) << 8);"
+                        ));
+                    }
+                    None => self.line(&format!("{record}.kind = {kind};")),
+                }
+                let stop = paint
+                    .as_ref()
+                    .map(|paint| (self.expr(&paint.stop), paint.more));
                 for index in 0..6 {
+                    if index == 5
+                        && let Some((stop, false)) = &stop
+                    {
+                        self.line(&format!(
+                            "memcpy(&{record}.n[5], &(MnColor){{(uint8_t){stop}.f_r, (uint8_t){stop}.f_g, \
+                             (uint8_t){stop}.f_b, (uint8_t){stop}.f_a}}, sizeof(MnColor));"
+                        ));
+                        continue;
+                    }
                     match words.get(index) {
                         Some(DrawWord::F32(num)) => {
                             let num = self.top(num);
@@ -911,6 +932,17 @@ impl Printer<'_, '_> {
                     "{record}.color = (MnColor){{(uint8_t){color}.f_r, (uint8_t){color}.f_g, \
                      (uint8_t){color}.f_b, (uint8_t){color}.f_a}};"
                 ));
+                if let Some((stop, true)) = &stop {
+                    let more = self.record(slot + 1);
+                    self.line(&format!("{more}.kind = MN_DRAW_MORE;"));
+                    for index in 0..6 {
+                        self.line(&format!("{more}.n[{index}] = 0.0f;"));
+                    }
+                    self.line(&format!(
+                        "{more}.color = (MnColor){{(uint8_t){stop}.f_r, (uint8_t){stop}.f_g, \
+                         (uint8_t){stop}.f_b, (uint8_t){stop}.f_a}};"
+                    ));
+                }
             }
         }
     }

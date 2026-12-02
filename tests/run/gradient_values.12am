@@ -1,0 +1,77 @@
+# `Gradient` as a plain value: constants (built from constants and color
+# helpers), a resource field's default, struct, component and event fields,
+# list elements, parameters and results, `==`, `!=`, `to_s` and
+# interpolation, and the query and resource answers of the drive. The
+# all-zero gradient is `Gradient.down` of two clear colors.
+
+INK = Color(20, 40, 60)
+SKY = Gradient.down(Color(70, 110, 180), Color(220, 220, 230))
+GLOW = Gradient.out(Color(255, 236, 190, 150), Color(255, 236, 190, 0))
+FADE = Gradient.right(INK.with_alpha(200), INK.scale(2.0).with_alpha(0))
+SKIES = [SKY, Gradient.down(Color(70, 110, 180), Color(220, 220, 230)), GLOW]
+
+struct Banner
+  label: Int
+  paint: Gradient
+end
+
+component Glow
+  paint: Gradient
+end
+
+event Painted
+  paint: Gradient
+end
+
+resource Palette
+  sky: Gradient = SKY
+  fade: Gradient = Gradient.right(Color(1, 2, 3), Color(4, 5, 6, 7))
+  plain: Banner = Banner(0, Gradient.out(Color(9, 9, 9), Color(0, 0, 0, 0)))
+end
+
+def turned(g: Gradient, dark: Bool) -> Gradient
+  if dark
+    Gradient.out(INK, INK.with_alpha(0))
+  else
+    g
+  end
+end
+
+system paint
+  every Glow do |g|
+    emit Painted(g.paint)
+  end
+end
+
+system report
+  on Painted do |p|
+    puts "painted #{p.paint}"
+  end
+end
+
+puts SKY
+puts GLOW
+puts FADE
+puts SKY == SKIES[1]
+puts SKY != SKIES[1]
+puts SKY == GLOW
+puts SKIES[0] == SKIES[2]
+puts Gradient.down(INK, INK) == Gradient.right(INK, INK)
+puts Gradient.out(INK, INK) == Gradient.out(INK, INK.with_alpha(254))
+puts turned(SKY, false)
+puts turned(SKY, true).to_s
+b = Banner(label: 3, paint: GLOW)
+puts b
+puts "banner #{b.paint}"
+puts Palette.plain
+puts Palette.sky == SKY
+Palette.fade = FADE
+spawn Glow(SKY)
+spawn Glow(turned(GLOW, true))
+list = [FADE]
+list.push(SKY)
+puts list.length
+puts list
+empty = Banner(label: 0, paint: Gradient.down(Color(0, 0, 0, 0), Color(0, 0, 0, 0)))
+puts empty.paint
+World.tick

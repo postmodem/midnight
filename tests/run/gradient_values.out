@@ -1,0 +1,20 @@
+Gradient.down(Color(r: 70, g: 110, b: 180, a: 255), Color(r: 220, g: 220, b: 230, a: 255))
+Gradient.out(Color(r: 255, g: 236, b: 190, a: 150), Color(r: 255, g: 236, b: 190, a: 0))
+Gradient.right(Color(r: 20, g: 40, b: 60, a: 200), Color(r: 40, g: 80, b: 120, a: 0))
+true
+false
+false
+false
+false
+false
+Gradient.down(Color(r: 70, g: 110, b: 180, a: 255), Color(r: 220, g: 220, b: 230, a: 255))
+Gradient.out(Color(r: 20, g: 40, b: 60, a: 255), Color(r: 20, g: 40, b: 60, a: 0))
+Banner(label: 3, paint: Gradient.out(Color(r: 255, g: 236, b: 190, a: 150), Color(r: 255, g: 236, b: 190, a: 0)))
+banner Gradient.out(Color(r: 255, g: 236, b: 190, a: 150), Color(r: 255, g: 236, b: 190, a: 0))
+Banner(label: 0, paint: Gradient.out(Color(r: 9, g: 9, b: 9, a: 255), Color(r: 0, g: 0, b: 0, a: 0)))
+true
+2
+[Gradient.right(Color(r: 20, g: 40, b: 60, a: 200), Color(r: 40, g: 80, b: 120, a: 0)), Gradient.down(Color(r: 70, g: 110, b: 180, a: 255), Color(r: 220, g: 220, b: 230, a: 255))]
+Gradient.down(Color(r: 0, g: 0, b: 0, a: 0), Color(r: 0, g: 0, b: 0, a: 0))
+painted Gradient.down(Color(r: 70, g: 110, b: 180, a: 255), Color(r: 220, g: 220, b: 230, a: 255))
+painted Gradient.out(Color(r: 20, g: 40, b: 60, a: 255), Color(r: 20, g: 40, b: 60, a: 0))

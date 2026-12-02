@@ -1,0 +1,26 @@
+# expect: the names other toolkits give gradients each name the constructor to write: `Gradient(…)`, the other directions and kinds of `Gradient.NAME`, and members of `Draw` that draw a gradient
+# at: line 7, `Gradient(…)`; lines 8 to 20, each unknown method of the type `Gradient`; lines 22 to 25, each unknown member of `Draw`
+
+A = Color(255, 255, 255)
+B = Color(0, 0, 0)
+Window.open("Names", 64, 48)
+g = Gradient(A, B)
+g = Gradient.linear(A, B)
+g = Gradient.vertical(A, B)
+g = Gradient.horizontal(A, B)
+g = Gradient.radial(A, B)
+g = Gradient.circular(A, B)
+g = Gradient.up(A, B)
+g = Gradient.left(A, B)
+g = Gradient.conic(A, B)
+g = Gradient.sweep(A, B)
+g = Gradient.angular(A, B)
+g = Gradient.diagonal(A, B)
+g = Gradient.new(A, B)
+g = Gradient.DOWN(A, B)
+render system shapes
+  Draw.gradient(0, 0, 10, 10, A, B)
+  Draw.rect_gradient(0, 0, 10, 10, A, B)
+  Draw.gradient_rect(0, 0, 10, 10, A, B)
+  Draw.circle_gradient(5, 5, 4, A, B)
+end

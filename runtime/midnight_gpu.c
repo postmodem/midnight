@@ -1113,10 +1113,18 @@ static uint32_t records_binding(const MnGpuBlock *block) {
     return zeros_binding(block) + (block->strict ? 1 : 0);
 }
 
-/* The bytes of a block's draw records for a table of `rows` rows. */
+/* The bytes of a block's draw records for a table of `rows` rows. In a
+ * program with gradients they keep one spare record at the end, which the
+ * renderer's last instance reads as the record after its own. */
 static uint64_t records_bytes(const MnGpuBlock *block, uint64_t rows) {
     uint64_t per_row = (uint64_t)block->draws * sizeof(MnDraw);
     if (per_row != 0 && rows > UINT64_MAX / per_row) return UINT64_MAX;
+#ifdef MN_GRADIENTS
+    if (per_row != 0) {
+        if (rows * per_row > UINT64_MAX - sizeof(MnDraw)) return UINT64_MAX;
+        return rows * per_row + sizeof(MnDraw);
+    }
+#endif
     return rows * per_row;
 }
 

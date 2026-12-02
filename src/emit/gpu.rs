@@ -215,6 +215,7 @@ mod tests {
             },
             window: None,
             camera2d: None,
+            gradient: None,
             images: Vec::new(),
             capabilities: Capabilities::default(),
         }

@@ -1,0 +1,29 @@
+# Gradients with text (MN_GRADIENTS with MN_TEXT): text over and under
+# gradients, and a triangle and a tapered line, which take two records,
+# between draws of text, under each filter.
+
+def scene(ox: Float)
+  Draw.rect(ox + 4.0, 4.0, 60.0, 30.0, Gradient.down(Color(40, 60, 120), Color(200, 120, 60)))
+  Draw.text(ox + 8.0, 8.0, "SKY", 12.0, Color(250, 250, 250))
+  Draw.triangle(ox + 6.0, 70.0, ox + 40.0, 40.0, ox + 60.0, 72.0, Gradient.right(Color(250, 200, 80), Color(90, 20, 140, 160)))
+  Draw.text(ox + 10.0, 50.0, "A1", 18.0, Color(20, 20, 20, 200))
+  Draw.line(ox + 8.0, 86.0, ox + 60.0, 78.0, 9.0, Gradient.out(Color(120, 80, 50), Color(60, 40, 25)), end_width: 2.0)
+  Draw.text(ox + 30.0, 88.0, "end", 9.0, Color(230, 230, 120))
+end
+
+render system crisp
+  scene(0.0)
+end
+
+render system pixel, filter: Filter::Pixel
+  scene(70.0)
+end
+
+render system smooth, filter: Filter::Smooth
+  scene(140.0)
+end
+
+Window.background = Color(18, 22, 30)
+Window.open("GradientText", 210, 100)
+World.tick
+puts "ok"

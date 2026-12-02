@@ -304,12 +304,18 @@ static struct {
 
 uint32_t mn_window_draw_slot(void) { return drawing.slot; }
 
-/* What a draw is given while no window is open. */
+/* What a draw, or a draw and its continuation, is given while no window is
+ * open. */
 #ifdef MN_THREADS
-static _Thread_local MnDraw draw_dropped;
+static _Thread_local MnDraw draw_dropped[2];
 #else
-static MnDraw draw_dropped;
+static MnDraw draw_dropped[2];
 #endif
+
+/* Whether a record is a continuation. */
+static bool draw_is_more(const MnDraw *draw) {
+    return (draw->kind & MN_DRAW_KIND) == MN_DRAW_MORE;
+}
 
 /* Records at the end of `drawing.list` reserved for mn_draw (see
  * midnight_rt.h), and how many mn_draw_more reserves at once. */
@@ -662,6 +668,8 @@ static void window_finalize_list(DrawList *list) {
             } else {
                 for (size_t k = 0; k < sp->count; k++) {
                     size_t ri = sp->first + k;
+                    /* A continuation moves with its head. */
+                    if (draw_is_more(&list->records.data[ri])) continue;
                     float z = list->keys[ri].has_z ? list->keys[ri].z : 0.0f;
                     entries[ei++] = (SortEntry){
                         mn_sort_key_bits(z),
@@ -671,6 +679,7 @@ static void window_finalize_list(DrawList *list) {
                 }
             }
         }
+        cpu_draws = ei;
 
         SortEntry *tmp = NULL;
         SortEntry *sorted = entries;
@@ -733,23 +742,28 @@ static void window_finalize_list(DrawList *list) {
             uint32_t ri = sorted[i].rec_idx;
             uint32_t view = list->keys[ri].view;
             bool nan_z = sorted[i].key == 0xffffffffu;
-            out_records[out_rec_len] = list->records.data[ri];
-            out_keys[out_rec_len] = list->keys[ri];
+            size_t moved = ri + 1 < list->records.len &&
+                                   draw_is_more(&list->records.data[ri + 1])
+                               ? 2
+                               : 1;
+            memcpy(out_records + out_rec_len, list->records.data + ri,
+                   moved * sizeof(MnDraw));
+            memcpy(out_keys + out_rec_len, list->keys + ri, moved * sizeof(MnDrawKey));
             DrawSpan *last = out_span_count ? &out_spans[out_span_count - 1] : NULL;
             if (last && !last->state && last->layer == layer &&
                 last->view == view && last->nan_z == nan_z) {
-                last->count++;
+                last->count += moved;
             } else {
                 DrawSpan sp = {0};
                 sp.first = out_rec_len;
-                sp.count = 1;
+                sp.count = moved;
                 sp.layer = layer;
                 sp.view = view;
                 sp.seq_start = sorted[i].seq;
                 sp.nan_z = nan_z;
                 append_out_span(&out_spans, &out_span_count, &out_span_cap, sp);
             }
-            out_rec_len++;
+            out_rec_len += moved;
         }
         while (gi < gi_len) {
             append_out_span(&out_spans, &out_span_count, &out_span_cap, gpus[gi]);
@@ -800,45 +814,67 @@ static void list_free(DrawList *list) {
     memset(list, 0, sizeof *list);
 }
 
-static MnDraw *draw_alloc_one(bool has_z, float z) {
+/* `count` (1 or 2) consecutive records of a draw, all zeros, kept with the
+ * frame's list, with the piece the thread runs, or nowhere while no window
+ * is open. */
+static MnDraw *draw_alloc_records(size_t count, bool has_z, float z) {
     MnDraw *record;
     if (!win.open) {
-        record = &draw_dropped;
+        record = draw_dropped;
     }
 #ifdef MN_THREADS
     /* In a piece the draw is kept with the piece. */
     else if (mn_loop_thread) {
-        record = mn_piece_draw(mn_loop_thread, has_z, z);
+        record = mn_piece_draw(mn_loop_thread, count, has_z, z);
     }
 #endif
     else {
-        record = list_extend_keys(&drawing.list, 1, NULL, has_z, z);
+        record = list_extend_keys(&drawing.list, count, NULL, has_z, z);
     }
-    memset(record, 0, sizeof *record);
+    memset(record, 0, count * sizeof *record);
     return record;
 }
 
-/* Makes a draw as mn_draw does, reserving records for the next ones when
- * the window is open, the frame has no `z:` and the thread runs no piece. */
-MnDraw *mn_draw_more(void) {
+static MnDraw *draw_alloc_one(bool has_z, float z) {
+    return draw_alloc_records(1, has_z, z);
+}
+
+/* Makes the `count` records of a draw as mn_draw does, reserving records for
+ * the next ones when the window is open, the frame has no `z:` and the
+ * thread runs no piece. */
+static MnDraw *draw_reserve(size_t count) {
     draw_settle();
     bool reserve = win.open && !drawing.list.has_z;
 #ifdef MN_THREADS
     if (mn_loop_thread) reserve = false;
 #endif
-    if (!reserve) return draw_alloc_one(false, 0.0f);
+    if (!reserve) return draw_alloc_records(count, false, 0.0f);
     MnDraw *record = list_extend_keys(&drawing.list, DRAW_RESERVE, NULL, false, 0.0f);
-    mn_draw_next = record + 1;
+    mn_draw_next = record + count;
     mn_draw_end = record + DRAW_RESERVE;
-    memset(record, 0, sizeof *record);
+    memset(record, 0, count * sizeof *record);
     return record;
 }
+
+MnDraw *mn_draw_more(void) { return draw_reserve(1); }
 
 static MnDraw *draw_alloc(bool has_z, float z) {
     return has_z ? draw_alloc_one(true, z) : mn_draw();
 }
 
 MnDraw *mn_draw_z(float z) { return draw_alloc_one(true, z); }
+
+MnDraw *mn_draw2(void) {
+    MnDraw *record = mn_draw_next;
+    if (mn_draw_end != NULL && mn_draw_end - record >= 2) {
+        mn_draw_next = record + 2;
+        memset(record, 0, 2 * sizeof *record);
+        return record;
+    }
+    return draw_reserve(2);
+}
+
+MnDraw *mn_draw2_z(float z) { return draw_alloc_records(2, true, z); }
 
 static void draw_text_impl(float x, float y, MnString text, float size,
                            MnColor color, bool has_z, float z) {
@@ -1440,19 +1476,45 @@ static void json_color(MnBuilder *b, MnColor color) {
 /* The most draws an answer to `draws` lists. */
 #define MN_DRAWS_LISTED 100
 
-/* Whether `draws` lists a draw: every draw but those of nothing. */
+/* Whether `draws` lists a draw: every draw but those of nothing and
+ * continuations. */
 static bool draw_listed(const MnDraw *draw) {
-    return (draw->kind >= MN_DRAW_RECT && draw->kind <= MN_DRAW_TEXT) ||
-           (draw->kind >= MN_DRAW_IMAGE && draw->kind <= MN_DRAW_LINE_TAPERED);
+    uint32_t kind = draw->kind & MN_DRAW_KIND;
+    return (kind >= MN_DRAW_RECT && kind <= MN_DRAW_TEXT) ||
+           (kind >= MN_DRAW_IMAGE && kind <= MN_DRAW_LINE_TAPERED);
 }
 
-/* One listed draw collected for a `draws` / `draws from N` page. */
+/* The names of the paints of the kind word, for `Gradient.NAME`. */
+static const char *const paint_names[4] = {"", "down", "right", "out"};
+
+/* One listed draw collected for a `draws` / `draws from N` page: the
+ * record with its kind masked, its paint, and a gradient's second stop. */
 typedef struct PageDraw {
     MnDraw draw;
     uint32_t view;
     float z;
     bool has_z;
+    uint32_t paint;
+    MnColor to;
 } PageDraw;
+
+/* The page entry of the draw `draws[0]`, of which `draws[1]` is the next
+ * record of its span when `more` is set. */
+static PageDraw page_draw(const MnDraw *draws, bool more, uint32_t view, float z,
+                          bool has_z) {
+    PageDraw page = {draws[0], view, z, has_z, 0, {0, 0, 0, 0}};
+    page.draw.kind = draws[0].kind & MN_DRAW_KIND;
+    page.paint = (draws[0].kind & MN_DRAW_PAINT) >> MN_DRAW_PAINT_SHIFT;
+    if (page.paint != 0) {
+        if (page.draw.kind == MN_DRAW_TRIANGLE ||
+            page.draw.kind == MN_DRAW_LINE_TAPERED) {
+            if (more && draw_is_more(&draws[1])) page.to = draws[1].color;
+        } else {
+            memcpy(&page.to, &draws[0].n[5], sizeof page.to);
+        }
+    }
+    return page;
+}
 
 static void json_view_object(MnBuilder *b) {
     const char *mode = win.frame_view_mode == MN_VIEW_FIT       ? "fit"
@@ -1601,6 +1663,11 @@ static void draws_json(const DrawList *list, const PageDraw *page,
         }
         mn_j_key(&b, "color");
         json_color(&b, draw->color);
+        if (page[i].paint != 0) {
+            mn_j_str(&b, "gradient", paint_names[page[i].paint]);
+            mn_j_key(&b, "to");
+            json_color(&b, page[i].to);
+        }
         if (draw->kind == MN_DRAW_IMAGE_ROTATED) {
             mn_j_key(&b, "angle");
             mn_json_float32(&b, draw->n[5]);
@@ -1704,12 +1771,10 @@ static void window_draws(const char *text, int64_t from) {
             const MnDraw *draw = &src[k];
             if (!draw_listed(draw)) continue;
             if (count >= from && page_len < MN_DRAWS_LISTED) {
-                page[page_len++] = (PageDraw){
-                    *draw,
-                    span->view,
+                page[page_len++] = page_draw(
+                    draw, k + 1 < span->count, span->view,
                     keys_src ? keys_src[k].z : 0.0f,
-                    keys_src ? (keys_src[k].has_z != 0) : false,
-                };
+                    keys_src ? (keys_src[k].has_z != 0) : false);
             }
             count++;
         }
@@ -1834,16 +1899,27 @@ static void window_draws(const char *text, int64_t from) {
             free(line.bytes);
             continue;
         }
-        char line[384];
+        char line[512];
         int len = snprintf(line, sizeof line, "  Draw.%s(", shapes[draw->kind]);
         for (int n = 0; n < numbers[draw->kind]; n++) {
             len += mn_format_number((double)draw->n[n], true, line + len);
             line[len++] = ',';
             line[len++] = ' ';
         }
-        len += snprintf(line + len, sizeof line - (size_t)len, "Color(%u, %u, %u, %u)",
-                        (unsigned)draw->color.r, (unsigned)draw->color.g,
-                        (unsigned)draw->color.b, (unsigned)draw->color.a);
+        if (page[i].paint != 0) {
+            const MnColor *to = &page[i].to;
+            len += snprintf(line + len, sizeof line - (size_t)len,
+                            "Gradient.%s(Color(%u, %u, %u, %u), Color(%u, %u, %u, %u))",
+                            paint_names[page[i].paint], (unsigned)draw->color.r,
+                            (unsigned)draw->color.g, (unsigned)draw->color.b,
+                            (unsigned)draw->color.a, (unsigned)to->r, (unsigned)to->g,
+                            (unsigned)to->b, (unsigned)to->a);
+        } else {
+            len += snprintf(line + len, sizeof line - (size_t)len,
+                            "Color(%u, %u, %u, %u)", (unsigned)draw->color.r,
+                            (unsigned)draw->color.g, (unsigned)draw->color.b,
+                            (unsigned)draw->color.a);
+        }
         if (draw->kind == MN_DRAW_RECT_ROTATED || draw->kind == MN_DRAW_ELLIPSE_ROTATED) {
             memcpy(line + len, ", angle: ", 9);
             len += 9;

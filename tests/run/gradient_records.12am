@@ -1,0 +1,77 @@
+# Draws whose second stop takes a record of its own (a triangle and a
+# tapered line with a gradient) beside those that keep it in the record:
+# the same block in an ordinary render system, whose `every` runs on all
+# cores, in a GPU render system and in a strict GPU render system, with
+# branches that skip some draws, gradients read from a component, a
+# constant and a resource field and built in the block. Each system shows
+# its draws through a camera of its own; `draws from 100` begins beside a
+# continuation.
+
+FADE = Gradient.right(Color(250, 240, 220), Color(40, 60, 90, 120))
+
+resource Palette
+  sky: Gradient = Gradient.down(Color(90, 140, 210), Color(230, 200, 160))
+end
+
+component Petal
+  x: Float32
+  y: Float32
+  a: Float32
+  k: Int32
+  c: Color
+end
+
+component Paint
+  g: Gradient
+end
+
+render system ordinary, layer: 0
+  Draw.rect(2.0, 190.0, 30.0, 8.0, Palette.sky)
+  Draw.circle(40.0, 194.0, 4.0, FADE)
+  Draw.line(50.0, 194.0, 80.0, 192.0, 3.0, FADE)
+  Draw.ellipse(90.0, 194.0, 8.0, 3.0, Palette.sky, angle: 0.4)
+  Draw.rect(104.0, 190.0, 14.0, 7.0, FADE, angle: -0.3)
+  every Petal, Paint do |p, q|
+    Draw.rect(p.x, p.y, 10.0, 7.0, q.g, angle: p.a)
+    Draw.circle(p.x + 16.0, p.y + 4.0, 4.5, FADE)
+    Draw.line(p.x + 22.0, p.y + 2.0, p.x + 44.0, p.y + 6.0, 3.0, Palette.sky)
+    Draw.ellipse(p.x + 8.0, p.y + 16.0, 8.0, 3.5, Gradient.out(p.c, p.c.with_alpha(0)), angle: p.a)
+    Draw.triangle(p.x + 18.0, p.y + 22.0, p.x + 30.0, p.y + 10.0, p.x + 34.0, p.y + 24.0, q.g)
+    Draw.line(p.x + 36.0, p.y + 12.0, p.x + 46.0, p.y + 26.0, 6.0, Gradient.down(p.c, Color(20, 20, 30)), end_width: 1.0)
+  end
+end
+
+gpu render system on_device, layer: 1, camera: Camera2D(x: 80.0, y: 100.0, zoom: 1.0, angle: 0.0)
+  every Petal, Paint do |p, q|
+    g = q.g
+    Draw.rect(p.x, p.y, 10.0, 7.0, g, angle: p.a)
+    Draw.circle(p.x + 16.0, p.y + 4.0, 4.5, FADE) if p.k != 1
+    Draw.line(p.x + 22.0, p.y + 2.0, p.x + 44.0, p.y + 6.0, 3.0, Palette.sky)
+    Draw.ellipse(p.x + 8.0, p.y + 16.0, 8.0, 3.5, Gradient.out(p.c, p.c.with_alpha(0)), angle: p.a)
+    Draw.triangle(p.x + 18.0, p.y + 22.0, p.x + 30.0, p.y + 10.0, p.x + 34.0, p.y + 24.0, g) if p.k != 2
+    Draw.line(p.x + 36.0, p.y + 12.0, p.x + 46.0, p.y + 26.0, 6.0, Gradient.down(p.c, Color(20, 20, 30)), end_width: 1.0) if p.k != 0
+  end
+end
+
+strict gpu render system on_device_strict, layer: 2, camera: Camera2D(x: -80.0, y: 100.0, zoom: 1.0, angle: 0.0), filter: Filter::Smooth
+  every Petal, Paint do |p, q|
+    Draw.rect(p.x, p.y, 10.0, 7.0, q.g, angle: p.a)
+    Draw.circle(p.x + 16.0, p.y + 4.0, 4.5, FADE) if p.k != 1
+    Draw.line(p.x + 22.0, p.y + 2.0, p.x + 44.0, p.y + 6.0, 3.0, Palette.sky)
+    Draw.ellipse(p.x + 8.0, p.y + 16.0, 8.0, 3.5, Gradient.out(p.c, p.c.with_alpha(0)), angle: p.a)
+    Draw.triangle(p.x + 18.0, p.y + 22.0, p.x + 30.0, p.y + 10.0, p.x + 34.0, p.y + 24.0, q.g) if p.k != 2
+    Draw.line(p.x + 36.0, p.y + 12.0, p.x + 46.0, p.y + 26.0, 6.0, Gradient.down(p.c, Color(20, 20, 30)), end_width: 1.0) if p.k != 0
+  end
+end
+
+i = 0
+while i < 18
+  c = Color(80 + i * 9, 200 - i * 7, 120 + i * 5)
+  ways = [Gradient.down(c, Color(30, 30, 40)), Gradient.right(Color(250, 250, 250, 200), c), Gradient.out(c.scale(1.3), c.scale(0.6))]
+  spawn Petal(x: 4.0 + (i % 3).to_f * 52.0 + i.to_f * 0.13, y: 4.0 + (i / 3).to_f * 30.5, a: i.to_f * 0.37, k: i % 3, c: c), Paint(ways[i % 3])
+  i += 1
+end
+Window.background = Color(16, 18, 24)
+Window.open("GradientRecords", 480, 200)
+World.run
+puts "done"

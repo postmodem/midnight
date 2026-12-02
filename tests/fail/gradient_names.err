@@ -1,0 +1,107 @@
+error: `Gradient` is made by `Gradient.down`, `Gradient.right` or `Gradient.out`
+ --> tests/fail/gradient_names.12am:7:5
+  |
+7 | g = Gradient(A, B)
+  |     ^^^^^^^^ write `Gradient.down(top, bottom)`
+
+error: unknown method `linear` for the type `Gradient`
+ --> tests/fail/gradient_names.12am:8:14
+  |
+8 | g = Gradient.linear(A, B)
+  |              ^^^^^^ write `Gradient.down(top, bottom)` or `Gradient.right(left, right)`
+
+error: unknown method `vertical` for the type `Gradient`
+ --> tests/fail/gradient_names.12am:9:14
+  |
+9 | g = Gradient.vertical(A, B)
+  |              ^^^^^^^^ write `Gradient.down(top, bottom)`
+
+error: unknown method `horizontal` for the type `Gradient`
+  --> tests/fail/gradient_names.12am:10:14
+   |
+10 | g = Gradient.horizontal(A, B)
+   |              ^^^^^^^^^^ write `Gradient.right(left, right)`
+
+error: unknown method `radial` for the type `Gradient`
+  --> tests/fail/gradient_names.12am:11:14
+   |
+11 | g = Gradient.radial(A, B)
+   |              ^^^^^^ write `Gradient.out(center, edge)`
+
+error: unknown method `circular` for the type `Gradient`
+  --> tests/fail/gradient_names.12am:12:14
+   |
+12 | g = Gradient.circular(A, B)
+   |              ^^^^^^^^ write `Gradient.out(center, edge)`
+
+error: unknown method `up` for the type `Gradient`
+  --> tests/fail/gradient_names.12am:13:14
+   |
+13 | g = Gradient.up(A, B)
+   |              ^^ write `Gradient.down(b, a)`
+
+error: unknown method `left` for the type `Gradient`
+  --> tests/fail/gradient_names.12am:14:14
+   |
+14 | g = Gradient.left(A, B)
+   |              ^^^^ write `Gradient.right(b, a)`
+
+error: unknown method `conic` for the type `Gradient`
+  --> tests/fail/gradient_names.12am:15:14
+   |
+15 | g = Gradient.conic(A, B)
+   |              ^^^^^ a gradient goes `down`, `right` or `out`
+
+error: unknown method `sweep` for the type `Gradient`
+  --> tests/fail/gradient_names.12am:16:14
+   |
+16 | g = Gradient.sweep(A, B)
+   |              ^^^^^ a gradient goes `down`, `right` or `out`
+
+error: unknown method `angular` for the type `Gradient`
+  --> tests/fail/gradient_names.12am:17:14
+   |
+17 | g = Gradient.angular(A, B)
+   |              ^^^^^^^ a gradient goes `down`, `right` or `out`
+
+error: unknown method `diagonal` for the type `Gradient`
+  --> tests/fail/gradient_names.12am:18:14
+   |
+18 | g = Gradient.diagonal(A, B)
+   |              ^^^^^^^^ write `Gradient.down(top, bottom)`, `Gradient.right(left, right)` or `Gradient.out(center, edge)`
+
+error: unknown method `new` for the type `Gradient`
+  --> tests/fail/gradient_names.12am:19:14
+   |
+19 | g = Gradient.new(A, B)
+   |              ^^^ write `Gradient.down(top, bottom)`, `Gradient.right(left, right)` or `Gradient.out(center, edge)`
+
+error: unknown method `DOWN` for the type `Gradient`
+  --> tests/fail/gradient_names.12am:20:14
+   |
+20 | g = Gradient.DOWN(A, B)
+   |              ^^^^ write `Gradient.down(top, bottom)`, `Gradient.right(left, right)` or `Gradient.out(center, edge)`
+
+error: `Draw` has no `gradient`
+  --> tests/fail/gradient_names.12am:22:8
+   |
+22 |   Draw.gradient(0, 0, 10, 10, A, B)
+   |        ^^^^^^^^ put a `Gradient` in the color slot: `Draw.rect(x, y, width, height, Gradient.down(top, bottom))`
+
+error: `Draw` has no `rect_gradient`
+  --> tests/fail/gradient_names.12am:23:8
+   |
+23 |   Draw.rect_gradient(0, 0, 10, 10, A, B)
+   |        ^^^^^^^^^^^^^ put a `Gradient` in the color slot: `Draw.rect(x, y, width, height, Gradient.down(top, bottom))`
+
+error: `Draw` has no `gradient_rect`
+  --> tests/fail/gradient_names.12am:24:8
+   |
+24 |   Draw.gradient_rect(0, 0, 10, 10, A, B)
+   |        ^^^^^^^^^^^^^ put a `Gradient` in the color slot: `Draw.rect(x, y, width, height, Gradient.down(top, bottom))`
+
+error: `Draw` has no `circle_gradient`
+  --> tests/fail/gradient_names.12am:25:8
+   |
+25 |   Draw.circle_gradient(5, 5, 4, A, B)
+   |        ^^^^^^^^^^^^^^^ put a `Gradient` in the color slot: `Draw.rect(x, y, width, height, Gradient.down(top, bottom))`

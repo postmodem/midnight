@@ -31,6 +31,17 @@
 #define FONT_COUNT(n) FONT_STRING(n)
 #endif
 
+#ifdef MN_GRADIENTS
+/* MN_STRICT_WGSL: the WGSL of the strict `/` and `sqrt` of GPU code
+ * (s32_div, s32_sqrt), which the driver writes for a program with
+ * gradients. */
+#include "midnight_strict.h"
+
+#if defined(MN_RECORDS_CAP) && MN_RECORDS_CAP < 2
+#error "a draw and its continuation take two records: MN_RECORDS_CAP is at least 2"
+#endif
+#endif
+
 typedef struct MnUniform2D {
     float inv_px[2];
     float fwd_px[2];
@@ -386,6 +397,9 @@ static const char *SHAPE_WGSL =
     "  @location(0) @interpolate(flat) a: vec4<u32>,\n"
     "  @location(1) @interpolate(flat) b: vec4<u32>,\n"
     "  @location(2) @interpolate(flat) cs: vec2<f32>,\n"
+#ifdef MN_GRADIENTS
+    "  @location(3) @interpolate(flat) stop: u32,\n"
+#endif
     "};\n"
     "\n"
     "fn is_nan(bits: u32) -> bool {\n"
@@ -677,12 +691,19 @@ static const char *SHAPE_WGSL =
     "\n"
     "@vertex\n"
     "fn vs(@builtin(vertex_index) vi: u32, @location(0) a: vec4<u32>,\n"
+#ifdef MN_GRADIENTS
+    "      @location(1) b: vec4<u32>, @location(2) c: vec4<u32>,\n"
+    "      @location(3) d: vec4<u32>) -> V {\n"
+#else
     "      @location(1) b: vec4<u32>) -> V {\n"
-    "  let kind = a.x;\n"
+#endif
+    "  let kind = a.x & 0xffu;\n"
+    "  let paint = (a.x >> 8u) & 3u;\n"
+    "  let stop_in_n5 = paint != 0u && kind != 4u && kind != 12u;\n"
     "  let p = array<f32, 6>(bitcast<f32>(a.y), bitcast<f32>(a.z), bitcast<f32>(a.w),\n"
     "                        bitcast<f32>(b.x), bitcast<f32>(b.y), bitcast<f32>(b.z));\n"
     "  let six_nan = is_nan(a.y) || is_nan(a.z) || is_nan(a.w) || is_nan(b.x) ||\n"
-    "    is_nan(b.y) || is_nan(b.z);\n"
+    "    is_nan(b.y) || (is_nan(b.z) && !stop_in_n5);\n"
     "  var shown = kind >= 1u && kind <= 4u && !six_nan;\n"
     "  var lo = vec2<f32>(0.0, 0.0);\n"
     "  var hi = vec2<f32>(0.0, 0.0);\n"
@@ -930,6 +951,9 @@ static const char *SHAPE_WGSL =
     "  o.a = a;\n"
     "  o.b = b;\n"
     "  o.cs = cs;\n"
+#ifdef MN_GRADIENTS
+    "  o.stop = select(b.z, d.w, kind == 4u || kind == 12u);\n"
+#endif
     "  return o;\n"
     "}\n"
     "\n"
@@ -1136,17 +1160,18 @@ static const char *SHAPE_WGSL =
     "  return clamp(area, 0.0, 1.0);\n"
     "}\n"
     "\n"
-    "@fragment\n"
-    "fn fs(v: V) -> @location(0) vec4<f32> {\n"
+    "/* The pixel center `pos` in the draw's own coordinates, by the exact\n"
+    "   steps of the Filter::Crisp tests. */\n"
+    "fn crisp_pt(pos: vec2<f32>) -> vec2<f32> {\n"
     "  var c: vec2<f32>;\n"
     "  if ((u.flags & 1u) != 0u) {\n"
-    "    c = vec2<f32>(mul(v.pos.x, u.inv_px.x), mul(v.pos.y, u.inv_px.y));\n"
+    "    c = vec2<f32>(mul(pos.x, u.inv_px.x), mul(pos.y, u.inv_px.y));\n"
     "  } else if ((u.flags & 2u) == 0u) {\n"
-    "    c = vec2<f32>(mul(sub(v.pos.x, u.origin_px.x), u.inv_px.x),\n"
-    "                  mul(sub(v.pos.y, u.origin_px.y), u.inv_px.y));\n"
+    "    c = vec2<f32>(mul(sub(pos.x, u.origin_px.x), u.inv_px.x),\n"
+    "                  mul(sub(pos.y, u.origin_px.y), u.inv_px.y));\n"
     "  } else {\n"
-    "    let uc = mul(sub(v.pos.x, u.origin_px.x), u.inv_px.x);\n"
-    "    let vc = mul(sub(v.pos.y, u.origin_px.y), u.inv_px.y);\n"
+    "    let uc = mul(sub(pos.x, u.origin_px.x), u.inv_px.x);\n"
+    "    let vc = mul(sub(pos.y, u.origin_px.y), u.inv_px.y);\n"
     "    if ((u.flags & 4u) != 0u) {\n"
     "      c = vec2<f32>(\n"
     "        add(u.cam_pos.x, sub(mul(uc, u.cs.x), mul(vc, u.cs.y))),\n"
@@ -1156,6 +1181,174 @@ static const char *SHAPE_WGSL =
     "      c = vec2<f32>(add(u.cam_pos.x, uc), add(u.cam_pos.y, vc));\n"
     "    }\n"
     "  }\n"
+    "  return c;\n"
+    "}\n"
+    "\n"
+#ifdef MN_GRADIENTS
+    MN_STRICT_WGSL
+    "\n"
+    "/* A gradient's paint: `t` from the pixel center `c` in the shape's own\n"
+    "   box, every step one 32-bit operation under the strict rules, then the\n"
+    "   bytes by the integer formula, stored with the pixel's threshold. */\n"
+    "fn g_lim(v: f32) -> f32 {\n"
+    "  let bits = bitcast<u32>(v);\n"
+    "  if (bits > 0x7f800000u) {\n"
+    "    return 0.0;\n"
+    "  }\n"
+    "  if (bits >= 0x3f800000u) {\n"
+    "    return 1.0;\n"
+    "  }\n"
+    "  return v;\n"
+    "}\n"
+    "\n"
+    "fn g_lt(x: f32, y: f32) -> bool {\n"
+    "  return x < y;\n"
+    "}\n"
+    "\n"
+    "fn g_box_t(way: u32, lx: f32, ly: f32, hx: f32, hy: f32) -> f32 {\n"
+    "  let uu = mul(lx, s32_div(1.0, hx));\n"
+    "  let vv = mul(ly, s32_div(1.0, hy));\n"
+    "  if (way == 1u) {\n"
+    "    return mul(add(vv, 1.0), 0.5);\n"
+    "  }\n"
+    "  if (way == 2u) {\n"
+    "    return mul(add(uu, 1.0), 0.5);\n"
+    "  }\n"
+    "  return s32_sqrt(add(mul(uu, uu), mul(vv, vv)));\n"
+    "}\n"
+    "\n"
+    "fn g_line_t(way: u32, c: vec2<f32>, x1: f32, y1: f32, x2: f32, y2: f32,\n"
+    "            h1: f32, h2: f32) -> f32 {\n"
+    "  let dx = sub(x2, x1);\n"
+    "  let dy = sub(y2, y1);\n"
+    "  let qx = sub(c.x, x1);\n"
+    "  let qy = sub(c.y, y1);\n"
+    "  let l = add(mul(dx, dx), mul(dy, dy));\n"
+    "  if ((bitcast<u32>(l) & 0x7fffffffu) < 0x00800000u) {\n"
+    "    let h = select(h1, h2, g_lt(h1, h2));\n"
+    "    return g_box_t(way, qx, qy, h, h);\n"
+    "  }\n"
+    "  let il = s32_div(1.0, l);\n"
+    "  let a = g_lim(mul(add(mul(qx, dx), mul(qy, dy)), il));\n"
+    "  if (way == 2u) {\n"
+    "    return a;\n"
+    "  }\n"
+    "  let r = add(h1, mul(a, sub(h2, h1)));\n"
+    "  if (way == 1u) {\n"
+    "    let e = mul(sub(mul(qy, dx), mul(qx, dy)), s32_div(1.0, s32_sqrt(l)));\n"
+    "    return mul(add(s32_div(e, r), 1.0), 0.5);\n"
+    "  }\n"
+    "  let fx = sub(qx, mul(a, dx));\n"
+    "  let fy = sub(qy, mul(a, dy));\n"
+    "  return s32_div(s32_sqrt(add(mul(fx, fx), mul(fy, fy))), r);\n"
+    "}\n"
+    "\n"
+    "fn g_t(kind: u32, way: u32, c: vec2<f32>, a: vec4<u32>, b: vec4<u32>,\n"
+    "       cs: vec2<f32>) -> f32 {\n"
+    "  let n0 = bitcast<f32>(a.y);\n"
+    "  let n1 = bitcast<f32>(a.z);\n"
+    "  let n2 = bitcast<f32>(a.w);\n"
+    "  let n3 = bitcast<f32>(b.x);\n"
+    "  let n4 = bitcast<f32>(b.y);\n"
+    "  let n5 = bitcast<f32>(b.z);\n"
+    "  var t = 0.0;\n"
+    "  switch kind {\n"
+    "    case 1u, 9u: {\n"
+    "      let hx = mul(n2, 0.5);\n"
+    "      let hy = mul(n3, 0.5);\n"
+    "      if (kind == 9u && (b.y & 0x7f800000u) != 0u) {\n"
+    "        let dx = sub(c.x, add(n0, hx));\n"
+    "        let dy = sub(c.y, add(n1, hy));\n"
+    "        let lx = add(mul(dx, cs.x), mul(dy, cs.y));\n"
+    "        let ly = sub(mul(dy, cs.x), mul(dx, cs.y));\n"
+    "        t = g_box_t(way, lx, ly, hx, hy);\n"
+    "      } else {\n"
+    "        t = g_box_t(way, sub(c.x, add(n0, hx)), sub(c.y, add(n1, hy)), hx, hy);\n"
+    "      }\n"
+    "    }\n"
+    "    case 2u: {\n"
+    "      t = g_box_t(way, sub(c.x, n0), sub(c.y, n1), n2, n2);\n"
+    "    }\n"
+    "    case 3u: {\n"
+    "      let h = mul(n4, 0.5);\n"
+    "      t = g_line_t(way, c, n0, n1, n2, n3, h, h);\n"
+    "    }\n"
+    "    case 4u: {\n"
+    "      let xmin = select(select(n0, n2, g_lt(n2, n0)), n4, g_lt(n4, select(n0, n2, g_lt(n2, n0))));\n"
+    "      let xmax = select(select(n0, n2, g_lt(n0, n2)), n4, g_lt(select(n0, n2, g_lt(n0, n2)), n4));\n"
+    "      let ymin = select(select(n1, n3, g_lt(n3, n1)), n5, g_lt(n5, select(n1, n3, g_lt(n3, n1))));\n"
+    "      let ymax = select(select(n1, n3, g_lt(n1, n3)), n5, g_lt(select(n1, n3, g_lt(n1, n3)), n5));\n"
+    "      let hx = mul(sub(xmax, xmin), 0.5);\n"
+    "      let hy = mul(sub(ymax, ymin), 0.5);\n"
+    "      t = g_box_t(way, sub(c.x, add(xmin, hx)), sub(c.y, add(ymin, hy)), hx, hy);\n"
+    "    }\n"
+    "    case 10u, 11u: {\n"
+    "      let dx = sub(c.x, n0);\n"
+    "      let dy = sub(c.y, n1);\n"
+    "      if (kind == 11u && (b.y & 0x7f800000u) != 0u) {\n"
+    "        let ex = add(mul(dx, cs.x), mul(dy, cs.y));\n"
+    "        let ey = sub(mul(dy, cs.x), mul(dx, cs.y));\n"
+    "        t = g_box_t(way, ex, ey, n2, n3);\n"
+    "      } else {\n"
+    "        t = g_box_t(way, dx, dy, n2, n3);\n"
+    "      }\n"
+    "    }\n"
+    "    case 12u: {\n"
+    "      t = g_line_t(way, c, n0, n1, n2, n3, mul(n4, 0.5), mul(n5, 0.5));\n"
+    "    }\n"
+    "    default: {\n"
+    "    }\n"
+    "  }\n"
+    "  return t;\n"
+    "}\n"
+    "\n"
+    "fn g_unpremul(p: u32, a: u32) -> u32 {\n"
+    "  let s0 = p % a;\n"
+    "  let s1 = (s0 * 256u) % a;\n"
+    "  return (p / a) * 65536u + ((s0 * 256u) / a) * 256u + (s1 * 256u) / a;\n"
+    "}\n"
+    "\n"
+    "/* The four bytes a gradient from `c0` to `c1` paints at `t` at the pixel\n"
+    "   whose center is `pos`. */\n"
+    "fn g_paint(t: f32, c0: u32, c1: u32, pos: vec2<f32>) -> u32 {\n"
+    "  let tq = u32(g_lim(t) * 65536.0);\n"
+    "  let w0 = 65536u - tq;\n"
+    "  let a0 = c0 >> 24u;\n"
+    "  let a1 = c1 >> 24u;\n"
+    "  let aa = a0 * w0 + a1 * tq;\n"
+    "  if (aa == 0u) {\n"
+    "    return 0u;\n"
+    "  }\n"
+    "  let x = u32(pos.x) & 7u;\n"
+    "  let y = u32(pos.y) & 7u;\n"
+    "  let uu = x ^ y;\n"
+    "  let m = ((uu & 1u) << 5u) | ((y & 1u) << 4u) | ((uu & 2u) << 2u) |\n"
+    "    ((y & 2u) << 1u) | ((uu & 4u) >> 1u) | ((y & 4u) >> 2u);\n"
+    "  let th = m * 1024u + 512u;\n"
+    "  var out = ((aa + th) >> 16u) << 24u;\n"
+    "  for (var s = 0u; s < 24u; s = s + 8u) {\n"
+    "    let pp = (((c0 >> s) & 0xffu) * a0) * w0 + (((c1 >> s) & 0xffu) * a1) * tq;\n"
+    "    out = out | (((g_unpremul(pp, aa) + th) >> 16u) << s);\n"
+    "  }\n"
+    "  return out;\n"
+    "}\n"
+    "\n"
+    "/* The bytes a draw paints at the fragment `v`: its color, or its\n"
+    "   gradient's bytes there. */\n"
+    "fn paint_of(v: vec4<f32>, a: vec4<u32>, b: vec4<u32>, stop: u32, cs: vec2<f32>) -> u32 {\n"
+    "  let way = (a.x >> 8u) & 3u;\n"
+    "  if (way == 0u) {\n"
+    "    return b.w;\n"
+    "  }\n"
+    "  let t = g_t(a.x & 0xffu, way, crisp_pt(v.xy), a, b, cs);\n"
+    "  return g_paint(t, b.w, stop, v.xy);\n"
+    "}\n"
+    "\n"
+#endif
+    "@fragment\n"
+    "fn fs(v: V) -> @location(0) vec4<f32> {\n"
+    "  let c = crisp_pt(v.pos.xy);\n"
+    "  let kind = v.a.x & 0xffu;\n"
     "  let n0 = bitcast<f32>(v.a.y);\n"
     "  let n1 = bitcast<f32>(v.a.z);\n"
     "  let n2 = bitcast<f32>(v.a.w);\n"
@@ -1163,10 +1356,8 @@ static const char *SHAPE_WGSL =
     "  let n4 = bitcast<f32>(v.b.y);\n"
     "  let n5 = bitcast<f32>(v.b.z);\n"
     "  var inside = false;\n"
-#ifdef MN_IMAGES
     "  var color = v.b.w;\n"
-#endif
-    "  switch v.a.x {\n"
+    "  switch kind {\n"
     "    case 1u: {\n"
     "      inside = n0 <= c.x && c.x < n0 + n2 && n1 <= c.y && c.y < n1 + n3;\n"
     "    }\n"
@@ -1239,7 +1430,7 @@ static const char *SHAPE_WGSL =
     "          let gw = select(info.cell_w, info.cell_h, sw);\n"
     "          let gh = select(info.cell_h, info.cell_w, sw);\n"
     "          var q = c;\n"
-    "          if (v.a.x == 8u && (v.b.z & 0x7f800000u) != 0u) {\n"
+    "          if (kind == 8u && (v.b.z & 0x7f800000u) != 0u) {\n"
     "            let bw = mul(f32(gw), n2);\n"
     "            let bh = mul(f32(gh), n2);\n"
     "            let cx = add(n0, mul(bw, 0.5));\n"
@@ -1293,7 +1484,7 @@ static const char *SHAPE_WGSL =
     "      let dy = c.y - n1;\n"
     "      var ex = dx;\n"
     "      var ey = dy;\n"
-    "      if (v.a.x == 11u && (v.b.y & 0x7f800000u) != 0u) {\n"
+    "      if (kind == 11u && (v.b.y & 0x7f800000u) != 0u) {\n"
     "        ex = mul(dx, v.cs.x) + mul(dy, v.cs.y);\n"
     "        ey = mul(dy, v.cs.x) - mul(dx, v.cs.y);\n"
     "      }\n"
@@ -1325,17 +1516,19 @@ static const char *SHAPE_WGSL =
     "  if (!inside) {\n"
     "    discard;\n"
     "  }\n"
-#ifdef MN_IMAGES
-    "  return unpack4x8unorm(color);\n"
-#else
-    "  return unpack4x8unorm(v.b.w);\n"
+#ifdef MN_GRADIENTS
+    "  if (((v.a.x >> 8u) & 3u) != 0u) {\n"
+    "    color = paint_of(v.pos, v.a, v.b, v.stop, v.cs);\n"
+    "  }\n"
 #endif
+    "  return unpack4x8unorm(color);\n"
     "}\n"
     "\n"
     "@fragment\n"
     "fn fs_smooth(v: V) -> @location(0) vec4<f32> {\n"
     "  let p = v.pos.xy;\n"
     "  let c = inv_pt_smooth(p);\n"
+    "  let kind = v.a.x & 0xffu;\n"
     "  let n0 = bitcast<f32>(v.a.y);\n"
     "  let n1 = bitcast<f32>(v.a.z);\n"
     "  let n2 = bitcast<f32>(v.a.w);\n"
@@ -1348,9 +1541,9 @@ static const char *SHAPE_WGSL =
     "    v.cs.y * u.cs.x - v.cs.x * u.cs.y\n"
     "  );\n"
     "  var cov = 0.0;\n"
-    "  switch v.a.x {\n"
+    "  switch kind {\n"
     "    case 1u, 9u: {\n"
-    "      let is_rect_rot = v.a.x == 9u && (v.b.y & 0x7f800000u) != 0u;\n"
+    "      let is_rect_rot = kind == 9u && (v.b.y & 0x7f800000u) != 0u;\n"
     "      if (!is_rect_rot && (u.flags & 4u) == 0u) {\n"
     "        let x1 = n0 + n2;\n"
     "        let y1 = n1 + n3;\n"
@@ -1411,7 +1604,7 @@ static const char *SHAPE_WGSL =
     "      let off = c - vec2<f32>(n0, n1);\n"
     "      var dx = off.x;\n"
     "      var dy = off.y;\n"
-    "      if (v.a.x == 11u && (v.b.y & 0x7f800000u) != 0u) {\n"
+    "      if (kind == 11u && (v.b.y & 0x7f800000u) != 0u) {\n"
     "        dx = off.x * v.cs.x + off.y * v.cs.y;\n"
     "        dy = off.y * v.cs.x - off.x * v.cs.y;\n"
     "      }\n"
@@ -1505,7 +1698,7 @@ static const char *SHAPE_WGSL =
     "      let gh = select(info.cell_h, info.cell_w, sw);\n"
     "      let bw = f32(gw) * n2;\n"
     "      let bh = f32(gh) * n2;\n"
-    "      let is_rot = v.a.x == 8u && (v.b.z & 0x7f800000u) != 0u;\n"
+    "      let is_rot = kind == 8u && (v.b.z & 0x7f800000u) != 0u;\n"
     "      var qx = c.x;\n"
     "      var qy = c.y;\n"
     "      var edge_cov = 0.0;\n"
@@ -1584,7 +1777,11 @@ static const char *SHAPE_WGSL =
     "  if (cov <= 0.0 || is_nan(bitcast<u32>(cov))) {\n"
     "    discard;\n"
     "  }\n"
+#ifdef MN_GRADIENTS
+    "  let col = unpack4x8unorm(paint_of(v.pos, v.a, v.b, v.stop, v.cs));\n"
+#else
     "  let col = unpack4x8unorm(v.b.w);\n"
+#endif
     "  let a_eff = col.a * cov;\n"
     "  if (a_eff <= 0.0) {\n"
     "    discard;\n"
@@ -1690,11 +1887,26 @@ static WGPURenderPipeline shape_pipeline_build(const char *frag_entry,
     attributes[1].format = WGPUVertexFormat_Uint32x4;
     attributes[1].offset = 16;
     attributes[1].shaderLocation = 1;
-    WGPUVertexBufferLayout records = {0};
-    records.stepMode = WGPUVertexStepMode_Instance;
-    records.arrayStride = sizeof(MnDraw);
-    records.attributeCount = 2;
-    records.attributes = attributes;
+    WGPUVertexBufferLayout records[2] = {{0}};
+    records[0].stepMode = WGPUVertexStepMode_Instance;
+    records[0].arrayStride = sizeof(MnDraw);
+    records[0].attributeCount = 2;
+    records[0].attributes = attributes;
+#ifdef MN_GRADIENTS
+    /* The record after each instance's own: its continuation, if any. */
+    WGPUVertexAttribute next_attributes[2] = {0};
+    next_attributes[0].format = WGPUVertexFormat_Uint32x4;
+    next_attributes[0].offset = 0;
+    next_attributes[0].shaderLocation = 2;
+    next_attributes[1].format = WGPUVertexFormat_Uint32x4;
+    next_attributes[1].offset = 16;
+    next_attributes[1].shaderLocation = 3;
+    records[1] = records[0];
+    records[1].attributes = next_attributes;
+    const size_t buffer_count = 2;
+#else
+    const size_t buffer_count = 1;
+#endif
 
     WGPUBlendState blend = {0};
     blend.color.operation = WGPUBlendOperation_Add;
@@ -1720,8 +1932,8 @@ static WGPURenderPipeline shape_pipeline_build(const char *frag_entry,
     descriptor.layout = win.shape_pipeline_layout;
     descriptor.vertex.module = win.shape_module;
     descriptor.vertex.entryPoint = view("vs");
-    descriptor.vertex.bufferCount = 1;
-    descriptor.vertex.buffers = &records;
+    descriptor.vertex.bufferCount = buffer_count;
+    descriptor.vertex.buffers = records;
     descriptor.primitive.topology = WGPUPrimitiveTopology_TriangleStrip;
     descriptor.primitive.cullMode = WGPUCullMode_None;
     descriptor.multisample.count = 1;
@@ -1942,12 +2154,33 @@ static void shapes_drop(void) {
 #endif
 }
 
+/* The most records sent at once. With gradients the buffer keeps one spare
+ * record after them, which the last instance reads as the record after its
+ * own. */
 static uint64_t records_limit(void) {
     uint64_t cap = mn_gpu_largest_buffer() / sizeof(MnDraw);
+#ifdef MN_GRADIENTS
+    cap -= 1;
+#endif
 #ifdef MN_RECORDS_CAP
     if (cap > (uint64_t)MN_RECORDS_CAP) cap = (uint64_t)MN_RECORDS_CAP;
 #endif
     return cap;
+}
+
+/* The records a buffer of `count` records to send keeps: one more with
+ * gradients. */
+static uint64_t records_kept(uint64_t count) {
+#ifdef MN_GRADIENTS
+    return count + 1;
+#else
+    return count;
+#endif
+}
+
+/* Whether a record is a continuation, which is sent with its head. */
+static bool record_is_more(const MnDraw *record) {
+    return (record->kind & MN_DRAW_KIND) == MN_DRAW_MORE;
 }
 
 /* Makes the buffer of records hold `count` records, unless it does. */
@@ -1970,7 +2203,7 @@ static void records_size(uint64_t count) {
     }
     WGPUBufferDescriptor descriptor = {0};
     descriptor.usage = WGPUBufferUsage_Vertex | WGPUBufferUsage_CopyDst;
-    descriptor.size = grown * sizeof(MnDraw);
+    descriptor.size = records_kept(grown) * sizeof(MnDraw);
     win.records = wgpuDeviceCreateBuffer(mn_gpu_device(), &descriptor);
     if (!win.records) {
         window_fail("can't make a buffer of %llu bytes",
@@ -2117,7 +2350,13 @@ static void records_send(WGPUCommandEncoder *encoder, WGPURenderPassEncoder *pas
                          uint64_t *used, const MnDraw *records, uint64_t count) {
     uint64_t done = 0;
     while (done < count) {
-        if (*used == win.records_capacity) {
+        uint64_t n = count - done;
+        if (n > win.records_capacity - *used) {
+            n = win.records_capacity - *used;
+            /* A chunk never ends between a head and its continuation. */
+            if (n > 0 && record_is_more(&records[done + n])) n--;
+        }
+        if (n == 0) {
             wgpuRenderPassEncoderEnd(*pass);
             wgpuRenderPassEncoderRelease(*pass);
             mn_gpu_device_submit_commands(wgpuCommandEncoderFinish(*encoder, NULL), false);
@@ -2125,14 +2364,17 @@ static void records_send(WGPUCommandEncoder *encoder, WGPURenderPassEncoder *pas
             *encoder = wgpuDeviceCreateCommandEncoder(mn_gpu_device(), NULL);
             *pass = frame_pass(*encoder, target, NULL, state);
             *used = 0;
+            continue;
         }
-        uint64_t n = count - done;
-        if (n > win.records_capacity - *used) n = win.records_capacity - *used;
         uint64_t offset = *used * sizeof(MnDraw);
         uint64_t bytes = n * sizeof(MnDraw);
         wgpuQueueWriteBuffer(mn_gpu_queue(), win.records, offset, records + done,
                              (size_t)bytes);
         wgpuRenderPassEncoderSetVertexBuffer(*pass, 0, win.records, offset, bytes);
+#ifdef MN_GRADIENTS
+        wgpuRenderPassEncoderSetVertexBuffer(*pass, 1, win.records,
+                                             offset + sizeof(MnDraw), bytes);
+#endif
         wgpuRenderPassEncoderDraw(*pass, 4, (uint32_t)n, 0, 0);
         *used += n;
         done += n;
@@ -2230,7 +2472,16 @@ static void span_send_glyphs(WGPUCommandEncoder *encoder, WGPURenderPassEncoder 
     for (size_t r = 0; r < span->count; r++) {
         const MnDraw *record = &span->records[r];
         if (record->kind != MN_DRAW_TEXT) {
-            win.glyphs[made++] = *record;
+            /* A head and its continuation go in one batch. */
+            size_t take =
+                r + 1 < span->count && record_is_more(&span->records[r + 1]) ? 2 : 1;
+            if (made + take > GLYPHS_AT_ONCE) {
+                records_send(encoder, pass, target, state, used, win.glyphs, made);
+                made = 0;
+            }
+            memcpy(&win.glyphs[made], record, take * sizeof(MnDraw));
+            made += take;
+            r += take - 1;
             if (made == GLYPHS_AT_ONCE) {
                 records_send(encoder, pass, target, state, used, win.glyphs, made);
                 made = 0;
@@ -2404,6 +2655,11 @@ WGPUCommandEncoder mn_render_2d_record(WGPUCommandEncoder encoder,
             if (bytes == 0) continue;
             wgpuRenderPassEncoderSetVertexBuffer(pass, 0, mn_gpu_records(&span->on_device),
                                                  0, bytes);
+#ifdef MN_GRADIENTS
+            /* midnight_gpu.c keeps a spare record after a table's records. */
+            wgpuRenderPassEncoderSetVertexBuffer(pass, 1, mn_gpu_records(&span->on_device),
+                                                 sizeof(MnDraw), bytes);
+#endif
             wgpuRenderPassEncoderDraw(pass, 4, (uint32_t)span->count, 0, 0);
             continue;
         }

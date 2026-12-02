@@ -139,17 +139,46 @@ impl Default for ViewConfig {
     }
 }
 
+/// The direction of a gradient.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    Down,
+    Right,
+    Out,
+}
+
+impl Way {
+    fn named(name: &str) -> Option<Way> {
+        Some(match name {
+            "down" => Way::Down,
+            "right" => Way::Right,
+            "out" => Way::Out,
+            _ => return None,
+        })
+    }
+}
+
+/// The paint of a draw whose color is a gradient: its direction and its
+/// second color (the first is the draw's `color`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Gradient {
+    pub way: Way,
+    pub to: [u8; 4],
+}
+
 /// One draw: its shape, its numbers in the order of the statement's
 /// arguments (unused ones zero; for text `x`, `y` and `size`; for an image
-/// `x`, `y` and `scale`), its color, the text of a draw of text, the
-/// image of a draw of an image (`None` for other shapes and for `Image()`),
-/// the optional rotation angle in radians for `Draw.rect` and `Draw.image`,
-/// the optional `z:` sort key, and the active `ViewState` of the span.
+/// `x`, `y` and `scale`), its color (a gradient's first), its gradient, the
+/// text of a draw of text, the image of a draw of an image (`None` for
+/// other shapes and for `Image()`), the optional rotation angle in radians
+/// for `Draw.rect` and `Draw.image`, the optional `z:` sort key, and the
+/// active `ViewState` of the span.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Draw {
     pub shape: Shape,
     pub n: [f32; 6],
     pub color: [u8; 4],
+    pub gradient: Option<Gradient>,
     pub text: String,
     pub image: Option<ImageRef>,
     pub angle: Option<f32>,
@@ -469,7 +498,22 @@ fn parse_draw(line: &str) -> Result<Draw, String> {
             *number = parse_f32_token(digits)?;
             rest = after;
         }
-        let (color, rest) = color(rest)?;
+        let (color, gradient, rest) = match rest.strip_prefix("Gradient.") {
+            Some(after) => {
+                let (name, after) = after.split_once('(')?;
+                let way = Way::named(name)?;
+                if matches!(shape, Shape::Text | Shape::Image) {
+                    return None;
+                }
+                let (from, after) = color(after)?;
+                let (to, after) = color(after.strip_prefix(", ")?)?;
+                (from, Some(Gradient { way, to }), after.strip_prefix(')')?)
+            }
+            None => {
+                let (color, rest) = color(rest)?;
+                (color, None, rest)
+            }
+        };
         let mut rest = rest.strip_suffix(')')?;
         let mut angle = None;
         if let Some(after) = rest.strip_prefix(", angle: ") {
@@ -503,6 +547,7 @@ fn parse_draw(line: &str) -> Result<Draw, String> {
             shape,
             n,
             color,
+            gradient,
             text,
             image,
             angle,
@@ -1097,6 +1142,216 @@ pub fn covers(draw: &Draw, px: f32, py: f32) -> bool {
 /// zero, nor both zero (a NaN is neither).
 fn tapered_line_valid(width: f32, end_width: f32) -> bool {
     width >= 0.0 && end_width >= 0.0 && (width > 0.0 || end_width > 0.0)
+}
+
+/// `x` under the strict rules: zero with its sign when its magnitude is
+/// below 2 ** -126.
+fn ftz(x: f32) -> f32 {
+    if x != 0.0 && x.abs() < f32::MIN_POSITIVE {
+        0.0f32.copysign(x)
+    } else {
+        x
+    }
+}
+
+/// `+`, `-`, `*`, `/` and `sqrt` under the strict rules: each rounded on
+/// its own, with subnormal operands and results as zero.
+fn s_add(a: f32, b: f32) -> f32 {
+    ftz(ftz(a) + ftz(b))
+}
+
+fn s_sub(a: f32, b: f32) -> f32 {
+    ftz(ftz(a) - ftz(b))
+}
+
+fn s_mul(a: f32, b: f32) -> f32 {
+    ftz(ftz(a) * ftz(b))
+}
+
+fn s_div(a: f32, b: f32) -> f32 {
+    ftz(ftz(a) / ftz(b))
+}
+
+fn s_sqrt(a: f32) -> f32 {
+    ftz(ftz(a).sqrt())
+}
+
+/// `a < b` under the strict rules.
+fn s_lt(a: f32, b: f32) -> bool {
+    ftz(a) < ftz(b)
+}
+
+/// `v` limited to 0..1, and 0 for a NaN, on its bits.
+pub fn lim(v: f32) -> f32 {
+    let bits = v.to_bits();
+    if bits > 0x7f80_0000 {
+        0.0
+    } else if bits >= 0x3f80_0000 {
+        1.0
+    } else {
+        v
+    }
+}
+
+/// `t` of a box with half sizes `hx`, `hy` at offsets `lx`, `ly` from its
+/// center.
+fn box_t(way: Way, lx: f32, ly: f32, hx: f32, hy: f32) -> f32 {
+    let u = s_mul(lx, s_div(1.0, hx));
+    let v = s_mul(ly, s_div(1.0, hy));
+    match way {
+        Way::Down => s_mul(s_add(v, 1.0), 0.5),
+        Way::Right => s_mul(s_add(u, 1.0), 0.5),
+        Way::Out => s_sqrt(s_add(s_mul(u, u), s_mul(v, v))),
+    }
+}
+
+/// `t` of a line from `(x1, y1)` to `(x2, y2)` of half widths `h1` and
+/// `h2` at `(px, py)`.
+#[allow(clippy::too_many_arguments)]
+fn line_t(way: Way, px: f32, py: f32, x1: f32, y1: f32, x2: f32, y2: f32, h1: f32, h2: f32) -> f32 {
+    let dx = s_sub(x2, x1);
+    let dy = s_sub(y2, y1);
+    let qx = s_sub(px, x1);
+    let qy = s_sub(py, y1);
+    let l = s_add(s_mul(dx, dx), s_mul(dy, dy));
+    if l == 0.0 {
+        let h = if s_lt(h1, h2) { h2 } else { h1 };
+        return box_t(way, qx, qy, h, h);
+    }
+    let a = lim(s_mul(s_add(s_mul(qx, dx), s_mul(qy, dy)), s_div(1.0, l)));
+    let r = s_add(h1, s_mul(a, s_sub(h2, h1)));
+    match way {
+        Way::Right => a,
+        Way::Down => {
+            let e = s_mul(s_sub(s_mul(qy, dx), s_mul(qx, dy)), s_div(1.0, s_sqrt(l)));
+            s_mul(s_add(s_div(e, r), 1.0), 0.5)
+        }
+        Way::Out => {
+            let fx = s_sub(qx, s_mul(a, dx));
+            let fy = s_sub(qy, s_mul(a, dy));
+            s_div(s_sqrt(s_add(s_mul(fx, fx), s_mul(fy, fy))), r)
+        }
+    }
+}
+
+/// The parameter `t` of the gradient `way` of `draw` at the pixel center
+/// `(px, py)` in the draw's own coordinates, by "The box and the
+/// directions of each shape".
+pub fn gradient_t(draw: &Draw, way: Way, px: f32, py: f32) -> f32 {
+    let n = draw.n;
+    let min = |a: f32, b: f32| if s_lt(b, a) { b } else { a };
+    let max = |a: f32, b: f32| if s_lt(a, b) { b } else { a };
+    match draw.shape {
+        Shape::Rect => {
+            let hx = s_mul(n[2], 0.5);
+            let hy = s_mul(n[3], 0.5);
+            let dx = s_sub(px, s_add(n[0], hx));
+            let dy = s_sub(py, s_add(n[1], hy));
+            match rotation(draw.angle) {
+                Rotation::Turned(s, c) => {
+                    let lx = s_add(s_mul(dx, c), s_mul(dy, s));
+                    let ly = s_sub(s_mul(dy, c), s_mul(dx, s));
+                    box_t(way, lx, ly, hx, hy)
+                }
+                _ => box_t(way, dx, dy, hx, hy),
+            }
+        }
+        Shape::Circle => box_t(way, s_sub(px, n[0]), s_sub(py, n[1]), n[2], n[2]),
+        Shape::Ellipse => {
+            let dx = s_sub(px, n[0]);
+            let dy = s_sub(py, n[1]);
+            match rotation(draw.angle) {
+                Rotation::Turned(s, c) => {
+                    let ex = s_add(s_mul(dx, c), s_mul(dy, s));
+                    let ey = s_sub(s_mul(dy, c), s_mul(dx, s));
+                    box_t(way, ex, ey, n[2], n[3])
+                }
+                _ => box_t(way, dx, dy, n[2], n[3]),
+            }
+        }
+        Shape::Triangle => {
+            let xmin = min(min(n[0], n[2]), n[4]);
+            let xmax = max(max(n[0], n[2]), n[4]);
+            let ymin = min(min(n[1], n[3]), n[5]);
+            let ymax = max(max(n[1], n[3]), n[5]);
+            let hx = s_mul(s_sub(xmax, xmin), 0.5);
+            let hy = s_mul(s_sub(ymax, ymin), 0.5);
+            box_t(
+                way,
+                s_sub(px, s_add(xmin, hx)),
+                s_sub(py, s_add(ymin, hy)),
+                hx,
+                hy,
+            )
+        }
+        Shape::Line => {
+            let h = s_mul(n[4], 0.5);
+            line_t(way, px, py, n[0], n[1], n[2], n[3], h, h)
+        }
+        Shape::TaperedLine => line_t(
+            way,
+            px,
+            py,
+            n[0],
+            n[1],
+            n[2],
+            n[3],
+            s_mul(n[4], 0.5),
+            s_mul(n[5], 0.5),
+        ),
+        Shape::Text | Shape::Image => 0.0,
+    }
+}
+
+/// The Bayer index `M` of the pixel at column `i` and row `j` of the
+/// frame, by "Storing a color to 8 bits".
+pub fn bayer(i: u32, j: u32) -> u32 {
+    let x = i & 7;
+    let y = j & 7;
+    let u = x ^ y;
+    ((u & 1) << 5)
+        | ((y & 1) << 4)
+        | ((u & 2) << 2)
+        | ((y & 2) << 1)
+        | ((u & 4) >> 1)
+        | ((y & 4) >> 2)
+}
+
+/// The bytes a gradient from `c0` to `c1` paints at `t` at the pixel at
+/// column `i` and row `j`, by "The exact paint".
+pub fn gradient_bytes(t: f32, c0: [u8; 4], c1: [u8; 4], i: u32, j: u32) -> [u8; 4] {
+    let tq = (lim(t) * 65536.0) as u32;
+    let w0 = 65536 - tq;
+    let (a0, a1) = (u32::from(c0[3]), u32::from(c1[3]));
+    let a = a0 * w0 + a1 * tq;
+    if a == 0 {
+        return [0; 4];
+    }
+    let threshold = bayer(i, j) * 1024 + 512;
+    let store = |v: u32| ((v + threshold) >> 16) as u8;
+    let mut out = [0u8; 4];
+    for k in 0..3 {
+        let p = (u32::from(c0[k]) * a0) * w0 + (u32::from(c1[k]) * a1) * tq;
+        let (q0, s0) = (p / a, p % a);
+        let (q1, s1) = ((s0 * 256) / a, (s0 * 256) % a);
+        let q2 = (s1 * 256) / a;
+        out[k] = store(q0 * 65536 + q1 * 256 + q2);
+    }
+    out[3] = store(a);
+    out
+}
+
+/// The bytes `draw` paints at the pixel at column `i` and row `j`, whose
+/// center is `(px, py)` in the draw's own coordinates by the steps of the
+/// `Filter::Crisp` test: its color, or its gradient's bytes there.
+pub fn paint(draw: &Draw, px: f32, py: f32, i: u32, j: u32) -> [u8; 4] {
+    match draw.gradient {
+        None => draw.color,
+        Some(gradient) => {
+            let t = gradient_t(draw, gradient.way, px, py);
+            gradient_bytes(t, draw.color, gradient.to, i, j)
+        }
+    }
 }
 
 /// A frame's pixels: four bytes each, rows from the top, and for each
@@ -2143,7 +2398,7 @@ pub fn render_with_images(
             continue;
         }
         let a = draw.color[3];
-        if a == 0 {
+        if a == 0 && draw.gradient.is_none_or(|gradient| gradient.to[3] == 0) {
             continue;
         }
         let u = Uniform2D::new(frame, pixel_width, pixel_height, &vp, &draw.state);
@@ -2186,13 +2441,15 @@ pub fn render_with_images(
                         if !hit {
                             continue;
                         }
+                        let color = paint(draw, cx, cy, i, j);
+                        let a = color[3];
                         let at = j as usize * pixel_width as usize + i as usize;
                         let pixel = &mut picture.rgba[at * 4..at * 4 + 4];
                         if a == 255 {
-                            pixel[..3].copy_from_slice(&draw.color[..3]);
+                            pixel[..3].copy_from_slice(&color[..3]);
                             picture.layers[at] = 0;
-                        } else {
-                            for (byte, color) in pixel.iter_mut().zip(draw.color).take(3) {
+                        } else if a != 0 {
+                            for (byte, color) in pixel.iter_mut().zip(color).take(3) {
                                 *byte = over(a, color, *byte);
                             }
                             picture.layers[at] += 1;
@@ -2212,6 +2469,14 @@ pub fn render_with_images(
                         if cov <= 0.0 || cov.is_nan() {
                             continue;
                         }
+                        let (color, col_f) = if draw.gradient.is_some() {
+                            let (cx, cy) = u.inv_pt_crisp(px, py);
+                            let color = paint(draw, cx, cy, i, j);
+                            (color, color.map(|byte| f32::from(byte) / 255.0))
+                        } else {
+                            (draw.color, col_f)
+                        };
+                        let a = color[3];
                         let a_eff = col_f[3] * cov;
                         if a_eff <= 0.0 {
                             continue;
@@ -2219,7 +2484,7 @@ pub fn render_with_images(
                         let at = j as usize * pixel_width as usize + i as usize;
                         let pixel = &mut picture.rgba[at * 4..at * 4 + 4];
                         if cov >= 1.0 && a == 255 {
-                            pixel[..3].copy_from_slice(&draw.color[..3]);
+                            pixel[..3].copy_from_slice(&color[..3]);
                             pixel[3] = 255;
                             picture.layers[at] = 0;
                         } else {
@@ -2284,6 +2549,7 @@ mod tests {
             shape,
             n,
             color: WHITE,
+            gradient: None,
             text: String::new(),
             image: None,
             angle: None,
@@ -4791,6 +5057,283 @@ midnight: drive:   Draw.line(0.0, 0.0, 10.0, 10.0, 1.0, Color(0, 0, 255, 255), z
             );
             assert!(parse(&answer).is_err(), "{wrong}");
         }
+    }
+
+    fn gradient(shape: Shape, numbers: &[f32], way: Way, from: [u8; 4], to: [u8; 4]) -> Draw {
+        Draw {
+            color: from,
+            gradient: Some(Gradient { way, to }),
+            ..draw(shape, numbers)
+        }
+    }
+
+    /// `t` quantized as "The exact paint" does.
+    fn tq(t: f32) -> u32 {
+        (lim(t) * 65536.0) as u32
+    }
+
+    #[test]
+    fn gradients_are_read() {
+        let frame = parse(
+            "draws: 1 tick, 64x48, 3 draws\n  \
+             Window.background = Color(0, 0, 0, 255)\n  \
+             Draw.rect(1.0, 2.0, 3.0, 4.0, Gradient.down(Color(1, 2, 3, 255), Color(4, 5, 6, 7)), angle: 0.5)\n  \
+             Draw.line(1.0, 2.0, 3.0, 4.0, 5.0, Gradient.out(Color(1, 2, 3, 255), Color(0, 0, 0, 0)), end_width: 0.5, z: 1.0)\n  \
+             Draw.triangle(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, Gradient.right(Color(9, 9, 9, 9), Color(8, 8, 8, 8)))\n",
+        )
+        .unwrap();
+        let d = &frame.draws;
+        assert_eq!(
+            (d[0].color, d[0].gradient, d[0].angle),
+            (
+                [1, 2, 3, 255],
+                Some(Gradient {
+                    way: Way::Down,
+                    to: [4, 5, 6, 7]
+                }),
+                Some(0.5)
+            )
+        );
+        assert_eq!(d[1].shape, Shape::TaperedLine);
+        assert_eq!(d[1].n, [1.0, 2.0, 3.0, 4.0, 5.0, 0.5]);
+        assert_eq!(d[1].gradient.unwrap().way, Way::Out);
+        assert_eq!(d[1].z, Some(1.0));
+        assert_eq!(
+            d[2].gradient.unwrap(),
+            Gradient {
+                way: Way::Right,
+                to: [8, 8, 8, 8]
+            }
+        );
+        for wrong in [
+            "  Draw.rect(1.0, 2.0, 3.0, 4.0, Gradient.up(Color(1, 2, 3, 255), Color(4, 5, 6, 7)))",
+            "  Draw.rect(1.0, 2.0, 3.0, 4.0, Gradient.down(Color(1, 2, 3, 255)))",
+            "  Draw.text(1.0, 2.0, \"a\", 12.0, Gradient.down(Color(1, 2, 3, 255), Color(4, 5, 6, 7)))",
+        ] {
+            let answer = format!(
+                "draws: 1 tick, 2x2, 1 draw\n  Window.background = Color(0, 0, 0, 255)\n{wrong}\n"
+            );
+            assert!(parse(&answer).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn the_dither_is_the_bayer_matrix() {
+        let first_row: Vec<u32> = (0..8).map(|i| bayer(i, 0)).collect();
+        assert_eq!(first_row, [0, 32, 8, 40, 2, 34, 10, 42]);
+        for (bx, by) in [(0, 0), (8, 0), (16, 24), (1000, 504)] {
+            let mut seen = [false; 64];
+            for j in by..by + 8 {
+                for i in bx..bx + 8 {
+                    let m = bayer(i, j) as usize;
+                    assert!(!seen[m], "{m} twice in the block at {bx}, {by}");
+                    seen[m] = true;
+                }
+            }
+            assert!(seen.iter().all(|&s| s));
+        }
+        // The thresholds run from 512 to 65,024 with a mean of 32,768.
+        let sum: u32 = (0..8)
+            .flat_map(|j| (0..8).map(move |i| bayer(i, j) * 1024 + 512))
+            .sum();
+        assert_eq!(sum / 64, 32768);
+    }
+
+    #[test]
+    fn the_paint_of_a_gradient_by_hand() {
+        // Opaque, half way: every byte exact whatever the threshold.
+        let c0 = [10, 20, 30, 255];
+        let c1 = [250, 120, 0, 255];
+        for (i, j) in [(0, 0), (1, 0), (5, 3), (7, 7)] {
+            assert_eq!(gradient_bytes(0.5, c0, c1, i, j), [130, 70, 15, 255]);
+        }
+        // Translucent at a quarter: A = 5,734,400 (87.5 * 65536), red
+        // 171.43, blue 28.57, alpha 87.5, stored by the pixel's threshold.
+        let c0 = [200, 0, 0, 100];
+        let c1 = [0, 0, 200, 50];
+        assert_eq!(tq(0.25), 16384);
+        assert_eq!(gradient_bytes(0.25, c0, c1, 0, 0), [171, 0, 28, 87]);
+        assert_eq!(gradient_bytes(0.25, c0, c1, 1, 0), [171, 0, 29, 88]);
+        // M = 37 is the first that rounds red up, 27 blue, 32 alpha.
+        let at = |m: u32| {
+            (0..8)
+                .flat_map(|j| (0..8).map(move |i| (i, j)))
+                .find(|&(i, j)| bayer(i, j) == m)
+                .unwrap()
+        };
+        for (m, want) in [
+            (26, [171, 0, 28, 87]),
+            (27, [171, 0, 29, 87]),
+            (31, [171, 0, 29, 87]),
+            (32, [171, 0, 29, 88]),
+            (36, [171, 0, 29, 88]),
+            (37, [172, 0, 29, 88]),
+        ] {
+            let (i, j) = at(m);
+            assert_eq!(gradient_bytes(0.25, c0, c1, i, j), want, "M = {m}");
+        }
+        // An opaque eighth of the way from black to white: red is
+        // 255 * 8192 / 65536 = 31.875, 31 below M = 8 and 32 from it.
+        let black = [0, 0, 0, 255];
+        let white = [255, 255, 255, 255];
+        assert_eq!(gradient_bytes(0.125, black, white, 0, 0), [31, 31, 31, 255]);
+        assert_eq!(gradient_bytes(0.125, black, white, 2, 0), [32, 32, 32, 255]);
+    }
+
+    #[test]
+    fn the_box_of_each_shape_by_hand() {
+        let (a, b) = ([0, 0, 0, 255], [255, 255, 255, 255]);
+        // A rectangle's box is its own: down at the first row is 1/8.
+        let rect = gradient(Shape::Rect, &[0.0, 0.0, 10.0, 4.0], Way::Down, a, b);
+        assert_eq!(gradient_t(&rect, Way::Down, 3.5, 0.5), 0.125);
+        assert_eq!(gradient_t(&rect, Way::Right, 7.5, 0.5), 0.75);
+        // Its corners take the second color of `out`.
+        assert!(gradient_t(&rect, Way::Out, 9.5, 3.5) > 1.0);
+        let out = gradient(Shape::Rect, &[0.0, 0.0, 10.0, 4.0], Way::Out, a, b);
+        assert_eq!(paint(&out, 9.5, 3.5, 9, 3), b);
+        // A circle's: half way out.
+        let circle = gradient(Shape::Circle, &[10.5, 10.5, 8.0], Way::Out, a, b);
+        assert_eq!(gradient_t(&circle, Way::Out, 14.5, 10.5), 0.5);
+        assert_eq!(tq(gradient_t(&circle, Way::Out, 14.5, 10.5)), 32768);
+        // An ellipse's: 1.5 down of a half height of 4.
+        let ellipse = gradient(Shape::Ellipse, &[10.0, 10.0, 8.0, 4.0], Way::Down, a, b);
+        assert_eq!(gradient_t(&ellipse, Way::Down, 10.5, 11.5), 0.6875);
+        // A triangle's box is its upright bounding box: 0 to 8 across.
+        let triangle = gradient(
+            Shape::Triangle,
+            &[0.0, 0.0, 8.0, 2.0, 2.0, 4.0],
+            Way::Right,
+            a,
+            b,
+        );
+        assert_eq!(gradient_t(&triangle, Way::Right, 6.5, 1.5), 0.8125);
+        assert_eq!(gradient_t(&triangle, Way::Down, 6.5, 1.5), 0.375);
+        // A line's: along it from its first end, across it from its left.
+        let line = gradient(Shape::Line, &[0.0, 0.0, 8.0, 0.0, 4.0], Way::Right, a, b);
+        assert_eq!(gradient_t(&line, Way::Right, 2.5, 1.5), 0.3125);
+        assert_eq!(tq(0.3125), 20480);
+        assert_eq!(gradient_t(&line, Way::Down, 2.5, 1.5), 0.875);
+        assert_eq!(gradient_t(&line, Way::Out, 2.5, -1.5), 0.75);
+        // Past an end, its position is that end's.
+        assert_eq!(gradient_t(&line, Way::Right, -1.5, 0.5), 0.0);
+        assert_eq!(gradient_t(&line, Way::Right, 9.5, 0.5), 1.0);
+        // A tapered line: the half width goes from 2 to 0.
+        let tapered = gradient(
+            Shape::TaperedLine,
+            &[0.5, 0.5, 8.5, 0.5, 4.0, 0.0],
+            Way::Out,
+            a,
+            b,
+        );
+        let t = gradient_t(&tapered, Way::Out, 3.0, 1.0);
+        assert_eq!(tq(t), (0.5f64 / 1.375 * 65536.0).floor() as u32);
+        // At its tip `t` is 0 / 0, a NaN, and the first color is painted.
+        assert!(gradient_t(&tapered, Way::Out, 8.5, 0.5).is_nan());
+        assert_eq!(paint(&tapered, 8.5, 0.5, 8, 0), a);
+        // A line whose squared length counts as zero though its ends differ
+        // takes the circle's rule around its first end, with the larger
+        // half width.
+        let tiny = gradient(
+            Shape::TaperedLine,
+            &[1.0e-30, 0.0, 3.0e-30, 0.0, 4.0, 10.0],
+            Way::Right,
+            a,
+            b,
+        );
+        assert_eq!(gradient_t(&tiny, Way::Right, 2.5, 0.5), 0.75);
+        assert_eq!(tq(0.75), 49152);
+        // A rectangle of subnormal width: its half size counts as zero, so
+        // `t` is infinite or NaN and paints one of the two colors.
+        let thin = gradient(Shape::Rect, &[0.0, 0.0, 1.0e-40, 4.0], Way::Right, a, b);
+        assert!(!gradient_t(&thin, Way::Right, 0.5, 0.5).is_finite());
+        assert!([a, b].contains(&paint(&thin, 0.5, 0.5, 0, 0)));
+    }
+
+    #[test]
+    fn stops_paint_their_colors() {
+        let ts = [
+            0.0,
+            1.0e-6,
+            0.1,
+            0.333,
+            0.5,
+            0.75,
+            0.9999,
+            1.0,
+            f32::NAN,
+            -3.0,
+            7.0,
+        ];
+        for c in [
+            [37, 99, 201, 77],
+            [0, 0, 0, 255],
+            [255, 255, 255, 1],
+            [12, 34, 56, 255],
+        ] {
+            for &t in &ts {
+                for j in 0..8 {
+                    for i in 0..8 {
+                        // Equal stops paint their color.
+                        assert_eq!(gradient_bytes(t, c, c, i, j), c, "{t} {i} {j}");
+                        // A clear stop adds no color, only less alpha.
+                        let mut clear = c;
+                        clear[3] = 0;
+                        assert_eq!(
+                            gradient_bytes(t, c, clear, i, j),
+                            gradient_bytes(t, c, [0, 0, 0, 0], i, j)
+                        );
+                    }
+                }
+            }
+        }
+        // The ends are the stops; a clear stop paints nothing.
+        let (c0, c1) = ([200, 10, 30, 90], [5, 250, 60, 255]);
+        for j in 0..8 {
+            for i in 0..8 {
+                assert_eq!(gradient_bytes(0.0, c0, c1, i, j), c0);
+                assert_eq!(gradient_bytes(1.0, c0, c1, i, j), c1);
+                assert_eq!(gradient_bytes(f32::NAN, c0, c1, i, j), c0);
+                assert_eq!(gradient_bytes(1.0, c0, [9, 9, 9, 0], i, j), [0; 4]);
+            }
+        }
+        // A solid draw paints its color: nothing is dithered.
+        let solid = draw(Shape::Rect, &[0.0, 0.0, 4.0, 4.0]).with([1, 2, 3, 128]);
+        for (i, j) in [(0, 0), (1, 0), (3, 3)] {
+            assert_eq!(
+                paint(&solid, i as f32 + 0.5, j as f32 + 0.5, i, j),
+                [1, 2, 3, 128]
+            );
+        }
+    }
+
+    #[test]
+    fn an_opaque_gradient_resets_the_tolerance() {
+        let frame = Frame {
+            width: 8,
+            height: 4,
+            background: [0, 0, 0, 255],
+            view: ViewConfig::default(),
+            draws: vec![
+                draw(Shape::Rect, &[0.0, 0.0, 8.0, 4.0]).with([255, 0, 0, 100]),
+                gradient(
+                    Shape::Rect,
+                    &[0.0, 0.0, 8.0, 2.0],
+                    Way::Right,
+                    [0, 0, 0, 255],
+                    [255, 255, 255, 255],
+                ),
+                gradient(
+                    Shape::Rect,
+                    &[0.0, 2.0, 8.0, 2.0],
+                    Way::Right,
+                    [0, 0, 0, 200],
+                    [255, 255, 255, 0],
+                ),
+            ],
+        };
+        let picture = render(&frame, 8, 4);
+        assert!(picture.layers[..16].iter().all(|&layers| layers == 0));
+        assert!(picture.layers[16..].iter().all(|&layers| layers >= 1));
     }
 
     impl Draw {

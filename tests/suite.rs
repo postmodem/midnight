@@ -1633,12 +1633,22 @@ fn compare_draws(expected: &str, actual: &str, tolerance: Option<f64>) -> Result
         ));
     }
     // A line that draws: `  Draw.NAME(` and the shape's numbers, then
-    // `Color(...)`, optionally `, angle: N` on `rect`/`image`/`ellipse` or
-    // `, end_width: N` on `line`, and optionally `, z: N` on any shape.
+    // `Color(...)` or `Gradient.WAY(Color(...), Color(...))`, optionally
+    // `, angle: N` on `rect`/`image`/`ellipse` or `, end_width: N` on
+    // `line`, and optionally `, z: N` on any shape.
     fn parts(line: &str) -> Option<(&str, Vec<&str>, &str, bool, bool)> {
         let rest = line.strip_prefix("  Draw.")?.strip_suffix(')')?;
         let (name, rest) = rest.split_once('(')?;
-        let at = rest.rfind("Color(")?;
+        let mut at = rest.rfind("Color(")?;
+        // The first color of a gradient.
+        if let Some(gradient) = rest[..at].rfind("Gradient.")
+            && let Some((way, first)) = rest[gradient + 9..at].split_once("(Color(")
+            && matches!(way, "down" | "right" | "out")
+            && first.ends_with("), ")
+            && !first[..first.len() - 3].contains(')')
+        {
+            at = gradient;
+        }
         let mut numbers: Vec<&str> = rest[..at].strip_suffix(", ")?.split(", ").collect();
         let after_color = &rest[at..];
         let (before_z, z_opt) = match after_color.split_once(", z: ") {
@@ -3191,11 +3201,36 @@ fn window_records_cap_keeps_oriented_quads() {
     let Some(device) = Device::from_env() else {
         return;
     };
+    agrees_with_records_capped(device, "tests/run/oriented_quads.12am", 4, 2);
+}
+
+/// GPU mode: `tests/run/gradients.12am` and
+/// `tests/run/gradient_records.12am`, built with `-DMN_RECORDS_CAP=4` and
+/// `=5`, agree with the reference renderer at a scale of 1 and of 1.5, in
+/// both build modes: no chunk of records ends between a draw and its
+/// continuation.
+#[test]
+fn window_records_cap_keeps_continuations() {
+    let Some(device) = Device::from_env() else {
+        return;
+    };
+    for cap in [4, 5] {
+        agrees_with_records_capped(device, "tests/run/gradients.12am", cap, 2);
+        agrees_with_records_capped(device, "tests/run/gradient_records.12am", cap, 1);
+    }
+}
+
+/// Builds `source` with `-DMN_RECORDS_CAP=cap`, so that `records_send`
+/// sends its records `cap` at a time, and requires its `captures` captures
+/// after a `draws` to agree with the reference renderer at a scale of 1
+/// and of 1.5, in both build modes.
+fn agrees_with_records_capped(device: Device, source: &str, cap: u32, captures: usize) {
     let base_flags = std::env::var("MIDNIGHT_GPU_FLAGS")
         .expect("GPU mode needs MIDNIGHT_GPU_FLAGS, which the dev shell and the flake set");
-    let capped_flags = format!("{base_flags} -DMN_RECORDS_CAP=4");
-    let dir = scratch("records-cap-quads");
-    let source = PathBuf::from("tests/run/oriented_quads.12am");
+    let capped_flags = format!("{base_flags} -DMN_RECORDS_CAP={cap}");
+    let source = PathBuf::from(source);
+    let name = source.file_stem().unwrap().to_string_lossy().to_string();
+    let dir = scratch(&format!("records-cap-{name}-{cap}"));
     let assets = load_program_assets(&source, &dir.join("assets")).expect("the program's images");
     let commands =
         std::fs::read_to_string(source.with_extension("drive")).expect("read the commands");
@@ -3207,7 +3242,7 @@ fn window_records_cap_keeps_oriented_quads() {
             cmd.arg("--debug");
         }
         cmd.env("MIDNIGHT_GPU_FLAGS", &capped_flags);
-        let out = cmd.output().expect("build oriented_quads");
+        let out = cmd.output().expect("build the program");
         assert!(
             out.status.success(),
             "build ({mode:?}) failed:\n{}",
@@ -3235,7 +3270,7 @@ fn window_records_cap_keeps_oriented_quads() {
                 assert_eq!(
                     (run.status, run.stderr.as_str()),
                     (Some(0), ""),
-                    "oriented_quads ({mode:?}, scale {scale:?}) failed:\n--- answers\n{}",
+                    "{name} ({mode:?}, scale {scale:?}, cap {cap}) failed:\n--- answers\n{}",
                     run.drive
                 );
                 run
@@ -3245,9 +3280,9 @@ fn window_records_cap_keeps_oriented_quads() {
                 run = run_given(&paged);
             }
             let count = check_drawn(&run.drive, &files, &assets).unwrap_or_else(|e| {
-                panic!("oriented_quads ({mode:?}, scale {scale:?}) mismatch: {e}");
+                panic!("{name} ({mode:?}, scale {scale:?}, cap {cap}) mismatch: {e}");
             });
-            assert_eq!(count, 2);
+            assert_eq!(count, captures);
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
@@ -3489,8 +3524,9 @@ fn frame_crc(width: u32, height: u32, rgb: [u8; 3]) -> u32 {
 
 /// The CRCs in the `.frames` files of the frame programs are those of the
 /// colors the programs paint: in `frame_bytes`, every value of a byte in
-/// each of red, green and blue, and in `taper_frames`, the reference
-/// renderer's pictures of its `draws` answers.
+/// each of red, green and blue, and in `taper_frames` and
+/// `gradient_frames`, the reference renderer's pictures of their `draws`
+/// answers.
 #[test]
 fn frames_are_the_colors_painted() {
     let answers = std::fs::read_to_string("tests/run/frame_bytes.frames").expect("read answers");
@@ -3517,25 +3553,31 @@ fn frames_are_the_colors_painted() {
     .map(|(file, width, height, rgb)| (file, width, height, frame_crc(width, height, rgb)));
     assert_eq!(captures, painted);
 
-    // Opaque tapered lines and ellipses under `Filter::Crisp`: each capture
-    // is the reference renderer's picture of the `draws` answer before it.
-    let draws = std::fs::read_to_string("tests/run/taper_frames.draws").expect("read draws");
-    let mut frames: Vec<String> = Vec::new();
-    for line in draws.lines() {
-        if line.starts_with("draws: ") {
-            frames.push(String::new());
+    // Opaque tapered lines and ellipses, and opaque gradients, under
+    // `Filter::Crisp`: each capture is the reference renderer's picture of
+    // the `draws` answer before it.
+    for program in ["taper_frames", "gradient_frames"] {
+        let draws =
+            std::fs::read_to_string(format!("tests/run/{program}.draws")).expect("read draws");
+        let mut frames: Vec<String> = Vec::new();
+        for line in draws.lines() {
+            if line.starts_with("draws: ") {
+                frames.push(String::new());
+            }
+            let frame = frames.last_mut().expect("a `draws` answer first");
+            frame.push_str(line);
+            frame.push('\n');
         }
-        let frame = frames.last_mut().expect("a `draws` answer first");
-        frame.push_str(line);
-        frame.push('\n');
-    }
-    let answers = std::fs::read_to_string("tests/run/taper_frames.frames").expect("read answers");
-    let captures: Vec<(&str, u32, u32, u32)> = answers.lines().filter_map(capture_answer).collect();
-    assert_eq!(captures.len(), frames.len());
-    for ((file, width, height, crc), frame) in captures.iter().zip(&frames) {
-        let frame = render::parse(frame).expect("a `draws` answer");
-        let painted = crc32(&render::render(&frame, *width, *height).rgba);
-        assert_eq!(*crc, painted, "{file}");
+        let answers =
+            std::fs::read_to_string(format!("tests/run/{program}.frames")).expect("read answers");
+        let captures: Vec<(&str, u32, u32, u32)> =
+            answers.lines().filter_map(capture_answer).collect();
+        assert_eq!(captures.len(), frames.len());
+        for ((file, width, height, crc), frame) in captures.iter().zip(&frames) {
+            let frame = render::parse(frame).expect("a `draws` answer");
+            let painted = crc32(&render::render(&frame, *width, *height).rgba);
+            assert_eq!(*crc, painted, "{program}: {file}");
+        }
     }
 }
 
@@ -11325,6 +11367,115 @@ fn tidy_json_contract_and_errors() {
     assert_eq!(err_lines[0].kind(), "cant_write");
     assert_eq!(err_lines[0].str("file"), Ok(ro_dirty.to_str().unwrap()));
     assert!(!err_lines[0].str("message").unwrap().is_empty());
+}
+
+/// The driver builds a program that paints gradients with `-DMN_GRADIENTS`
+/// and `midnight_strict.h`, and a program that does not with neither; the
+/// header holds exactly the text of `s32_div` and `s32_sqrt` that
+/// `midnight emit-wgsl` prints for a strict GPU system that divides and
+/// takes a square root. A C compiler of the test's own records what each
+/// compile is given.
+#[test]
+fn only_gradients_build_with_the_strict_header() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("strict-header");
+    let log = dir.join("cc.log");
+    let kept = dir.join("strict.h");
+    let cc = dir.join("cc.sh");
+    std::fs::write(
+        &cc,
+        format!(
+            "#!/bin/sh\n\
+             all=\" $* \"\n\
+             out=''\n\
+             src=''\n\
+             while [ $# -gt 0 ]; do\n\
+             \x20 case \"$1\" in\n\
+             \x20   -o) out=\"$2\"; shift ;;\n\
+             \x20   -c) src=\"$2\"; shift ;;\n\
+             \x20 esac\n\
+             \x20 shift\n\
+             done\n\
+             if [ -n \"$src\" ]; then\n\
+             \x20 flag=0\n\
+             \x20 case \"$all\" in *' -DMN_GRADIENTS '*) flag=1 ;; esac\n\
+             \x20 header=0\n\
+             \x20 beside=\"$(dirname \"$src\")/midnight_strict.h\"\n\
+             \x20 if [ -f \"$beside\" ]; then header=1; cp \"$beside\" '{}'; fi\n\
+             \x20 echo \"$(basename \"$src\") $flag $header\" >> '{}'\n\
+             fi\n\
+             : > \"$out\"\n",
+            kept.display(),
+            log.display()
+        ),
+    )
+    .expect("write the compiler");
+    std::fs::set_permissions(&cc, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let compiles = |source: &str| -> Vec<(String, bool, bool)> {
+        let _ = std::fs::remove_file(&log);
+        let output = midnight()
+            .args(["build", source, "-o"])
+            .arg(dir.join("program"))
+            .env("MIDNIGHT_CC", &cc)
+            .env("MIDNIGHT_CACHE", "off")
+            .env("MIDNIGHT_GPU_FLAGS", "-DMN_STRICT_HEADER_TEST")
+            .env_remove("MIDNIGHT_WINDOW_FLAGS")
+            .output()
+            .expect("run midnight build");
+        assert!(output.status.success(), "{}", text(&output.stderr));
+        std::fs::read_to_string(&log)
+            .expect("the compiler's log")
+            .lines()
+            .map(|line| {
+                let words: Vec<&str> = line.split(' ').collect();
+                (words[0].to_string(), words[1] == "1", words[2] == "1")
+            })
+            .collect()
+    };
+    let plain = compiles("tests/run/taper_frames.12am");
+    assert!(
+        plain
+            .iter()
+            .any(|(name, ..)| name == "midnight_render_2d.c")
+    );
+    assert!(
+        plain.iter().all(|(_, flag, header)| !flag && !header),
+        "{plain:?}"
+    );
+    let painted = compiles("tests/run/gradient_frames.12am");
+    assert!(
+        painted
+            .iter()
+            .any(|(name, flag, header)| name == "midnight_render_2d.c" && *flag && *header),
+        "{painted:?}"
+    );
+    assert!(painted.iter().all(|(_, flag, _)| *flag), "{painted:?}");
+
+    // The header's string, line by line, is the shaders' text.
+    let header = std::fs::read_to_string(&kept).expect("the header");
+    let mut wgsl = String::new();
+    for line in header.lines() {
+        if let Some(quoted) = line
+            .trim_start()
+            .strip_prefix('"')
+            .and_then(|rest| rest.strip_suffix("\\n\" \\"))
+        {
+            wgsl.push_str(&quoted.replace("\\\"", "\"").replace("\\\\", "\\"));
+            wgsl.push('\n');
+        }
+    }
+    let output = midnight()
+        .args(["emit-wgsl", "tests/run/strict_div_sqrt.12am"])
+        .output()
+        .expect("run midnight emit-wgsl");
+    let listing = text(&output.stdout);
+    let start = listing.find("fn s32_div(").expect("s32_div in the shader");
+    let sqrt = listing
+        .find("fn s32_sqrt(")
+        .expect("s32_sqrt in the shader");
+    let end = sqrt + listing[sqrt..].find("\n}\n").expect("the end of s32_sqrt") + 3;
+    assert_eq!(wgsl.trim_end(), listing[start..end].trim_end());
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The build cache: a release executable is the same bytes from an empty

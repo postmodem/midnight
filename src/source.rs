@@ -209,6 +209,17 @@ enum Filter
 end
 ";
 
+/// `Gradient`'s fields are the first color, the second and the direction
+/// (0 down, 1 right, 2 out); the source names none of them, and makes a
+/// gradient only with `Gradient.down`, `Gradient.right` and `Gradient.out`.
+const GRADIENT: &str = "\
+struct Gradient
+  from: Color
+  to: Color
+  way: UInt8
+end
+";
+
 const CAMERA2D: &str = "\
 struct Camera2D
   x: Float = 0.0
@@ -324,8 +335,8 @@ const WINDOW_NAMES: [&str; 13] = [
 /// The program of `items`, from every file in `sources`, preceded by the
 /// built-in declarations the files name: all window declarations when one
 /// names something of the window, view, keyboard, mouse, or draws; `Key` and
-/// `MouseButton`, `Color`, `Filter`, or `Camera2D` alone when only they are
-/// named.
+/// `MouseButton`, `Color`, `Gradient` (with `Color`), `Filter`, or
+/// `Camera2D` alone when only they are named.
 pub fn with_builtins(sources: &mut SourceMap, items: Vec<ast::Item>) -> ast::Program {
     let mut names = HashSet::new();
     let mut has_render = false;
@@ -346,9 +357,13 @@ pub fn with_builtins(sources: &mut SourceMap, items: Vec<ast::Item>) -> ast::Pro
     });
     let window = has_render || WINDOW_NAMES.iter().any(|name| names.contains(*name));
     let keys = names.contains("Key") || names.contains("MouseButton");
+    let gradient = names.contains("Gradient");
     let mut parts = Vec::new();
-    if window || names.contains("Color") {
+    if window || gradient || names.contains("Color") {
         parts.push(COLOR);
+    }
+    if gradient {
+        parts.push(GRADIENT);
     }
     if window || names.contains("Filter") {
         parts.push(FILTER);
@@ -530,6 +545,29 @@ mod tests {
         );
     }
 
+    /// The built-in structs `text` is given.
+    fn builtin_structs(text: &str) -> Vec<String> {
+        let mut sources = SourceMap::new();
+        let file = sources.add("t".to_string(), PathBuf::from("t"), text.to_string());
+        let items = parser::parse(file, &sources.file(file).text).unwrap();
+        let program = with_builtins(&mut sources, items);
+        let Some(builtins) = program.builtins else {
+            return Vec::new();
+        };
+        program
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                ast::Item::Record(d)
+                    if d.span.file == builtins && d.kind == ast::RecordKind::Struct =>
+                {
+                    Some(d.name.name.clone())
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     fn builtin_names(text: &str) -> Vec<String> {
         let mut sources = SourceMap::new();
         let file = sources.add("t".to_string(), PathBuf::from("t"), text.to_string());
@@ -559,6 +597,16 @@ mod tests {
         assert_eq!(builtin_names("x = Key::A\n"), ["Key", "MouseButton"]);
         assert_eq!(builtin_names("f = Filter::Pixel\n"), ["Filter"]);
         assert_eq!(builtin_names("c = Camera2D()\n"), Vec::<String>::new());
+        assert_eq!(builtin_structs("puts 1\n"), Vec::<String>::new());
+        assert_eq!(
+            builtin_structs("g = Gradient.down(c, d)\n"),
+            ["Color", "Gradient"]
+        );
+        assert_eq!(builtin_structs("c = Color(1, 2, 3)\n"), ["Color"]);
+        assert_eq!(
+            builtin_structs("enum Paint\n  Gradient\nend\nputs Paint::Gradient\n"),
+            Vec::<String>::new()
+        );
         assert_eq!(
             builtin_names("puts Mouse.x\n"),
             ["Filter", "Key", "MouseButton", "Window", "View", "Mouse"]

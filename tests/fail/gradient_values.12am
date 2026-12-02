@@ -1,0 +1,21 @@
+# expect: a gradient's fields are not read or written by name, it stands only in the color slot of a shape, and its constructors take two colors
+# at: lines 9 to 12, a field of a gradient read or written; line 13, a member that is not a method; lines 15 and 16, text and an image given a gradient; line 17, the window's background; lines 18 to 20, constructors given the wrong arguments; line 21, a gradient where a color is wanted
+
+SKY = Gradient.down(Color(70, 110, 180), Color(220, 220, 230))
+WALL = Image(1, 1, [Color(255, 255, 255)], ["0"])
+Window.open("Values", 64, 48)
+g = SKY
+puts g.from
+puts g.to
+puts g.way
+g.from = Color(1, 2, 3)
+puts g.colors
+render system shapes
+  Draw.text(1, 2, "hi", 12, SKY)
+  Draw.image(1, 2, WALL, 1, SKY)
+end
+Window.background = SKY
+h = Gradient.down(Color(1, 2, 3))
+h = Gradient.out(Color(1, 2, 3), 7)
+h = Gradient.right(top: Color(1, 2, 3), bottom: Color(4, 5, 6))
+c = Color.lerp(SKY, Color(1, 2, 3), 0.5)

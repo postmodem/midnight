@@ -22,15 +22,17 @@ fn numbers_of(kind: &str) -> Option<usize> {
 }
 
 /// What a line of a `draws` answer draws: a shape read from its numbers
-/// (a tapered line's `end_width` last among them), an image draw read from
-/// its numbers and image value, or any other line, `Draw.text` among them,
-/// as it is written.
+/// (a tapered line's `end_width` last among them) and its color, or a
+/// gradient's first color with the gradient's direction and second color
+/// in `paint`, an image draw read from its numbers and image value, or any
+/// other line, `Draw.text` among them, as it is written.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Shape {
     Draw {
         kind: String,
         numbers: Vec<u32>,
         color: [u32; 4],
+        paint: Option<(String, [u32; 4])>,
         angle: Option<u32>,
         z: Option<u32>,
     },
@@ -196,9 +198,18 @@ pub fn shape(line: &str) -> Shape {
     let Some(args) = rest[open + 1..].strip_suffix(')') else {
         return other();
     };
-    let Some(at) = args.rfind("Color(") else {
+    let Some(mut at) = args.rfind("Color(") else {
         return other();
     };
+    // The first color of a gradient, `Gradient.WAY(Color(…), Color(…))`.
+    if let Some(start) = args[..at].rfind("Gradient.")
+        && let Some((way, first)) = args[start + 9..at].split_once("(Color(")
+        && matches!(way, "down" | "right" | "out")
+        && first.ends_with("), ")
+        && !first[..first.len() - 3].contains(')')
+    {
+        at = start;
+    }
     let (before_z, z) = if let Some((head, z_part)) = args[at..].split_once(", z: ") {
         let Some(zv) = bits(z_part) else {
             return other();
@@ -230,8 +241,28 @@ pub fn shape(line: &str) -> Shape {
         } else {
             (color_str, None)
         };
-    let Some(c) = color(color_str) else {
-        return other();
+    let (c, paint) = match color_str.strip_prefix("Gradient.") {
+        Some(gradient) => {
+            let Some((way, colors)) = gradient.split_once('(') else {
+                return other();
+            };
+            let pair = colors
+                .strip_suffix(')')
+                .and_then(|colors| colors.split_once("), "))
+                .and_then(|(first, second)| Some((color(&format!("{first})"))?, color(second)?)));
+            match pair {
+                Some((first, second))
+                    if matches!(way, "down" | "right" | "out") && kind != "image" =>
+                {
+                    (first, Some((way.to_string(), second)))
+                }
+                _ => return other(),
+            }
+        }
+        None => match color(color_str) {
+            Some(c) => (c, None),
+            None => return other(),
+        },
     };
     let prefix = &args[..at];
     if !prefix.is_empty() && !prefix.ends_with(", ") {
@@ -246,7 +277,7 @@ pub fn shape(line: &str) -> Shape {
         return other();
     }
     if kind == "image" {
-        if items.len() != 4 || !is_image(items[2]) {
+        if paint.is_some() || items.len() != 4 || !is_image(items[2]) {
             return other();
         }
         let (Some(x), Some(y), Some(scale)) = (bits(items[0]), bits(items[1]), bits(items[3]))
@@ -268,6 +299,7 @@ pub fn shape(line: &str) -> Shape {
             kind: kind.to_string(),
             numbers: numbers.into_iter().chain(end_width).collect(),
             color: c,
+            paint,
             angle,
             z,
         },
@@ -470,6 +502,7 @@ fn likeness(a: &Shape, b: &Shape) -> i64 {
             Shape::Draw {
                 numbers: an,
                 color: ac,
+                paint: ap,
                 angle: aa,
                 z: az,
                 ..
@@ -477,6 +510,7 @@ fn likeness(a: &Shape, b: &Shape) -> i64 {
             Shape::Draw {
                 numbers: bn,
                 color: bc,
+                paint: bp,
                 angle: ba,
                 z: bz,
                 ..
@@ -484,6 +518,7 @@ fn likeness(a: &Shape, b: &Shape) -> i64 {
         ) => {
             an.iter().zip(bn).filter(|(x, y)| x == y).count() as i64
                 + i64::from(ac == bc)
+                + i64::from(ap == bp)
                 + i64::from(aa == ba)
                 + i64::from(az == bz)
         }
@@ -549,6 +584,7 @@ pub fn swapped(got: Option<&str>, want: Option<&str>) -> bool {
                 kind: gk,
                 numbers: gn,
                 color: gc,
+                paint: gp,
                 angle: ga,
                 z: gz,
             },
@@ -556,10 +592,11 @@ pub fn swapped(got: Option<&str>, want: Option<&str>) -> bool {
                 kind: wk,
                 numbers: wn,
                 color: wc,
+                paint: wp,
                 angle: wa,
                 z: wz,
             },
-        ) if gk == wk && gc == wc && ga == wa && gz == wz => (gn, wn),
+        ) if gk == wk && gc == wc && gp == wp && ga == wa && gz == wz => (gn, wn),
         (
             Shape::Image {
                 image: gi,
@@ -723,6 +760,7 @@ mod tests {
                     .map(|x| x.to_bits())
                     .collect(),
                 color: [24, 24, 30, 140],
+                paint: None,
                 angle: Some(0.5f32.to_bits()),
                 z: None,
             }
@@ -765,6 +803,7 @@ mod tests {
                 kind: "circle".to_string(),
                 numbers: [1.0f32, 2.0, 3.0].iter().map(|x| x.to_bits()).collect(),
                 color: [0, 0, 0, 255],
+                paint: None,
                 angle: None,
                 z: Some((-0.0f32).to_bits()),
             }

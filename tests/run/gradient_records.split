@@ -1,0 +1,3 @@
+tests/run/gradient_records.12am:34: 18 rows in 18 pieces on 4 threads
+tests/run/gradient_records.12am:45: 18 rows in 18 pieces on 4 threads
+tests/run/gradient_records.12am:57: 18 rows in 18 pieces on 4 threads

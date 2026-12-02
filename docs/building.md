@@ -79,6 +79,13 @@ A program with no GPU system and no window depends on libc and libm alone.
   rest of the build flags as C11), so the executable holds four bytes per
   texel; a debug executable adds AddressSanitizer padding as well. A
   program with no `Draw.image` is built without either.
+- A program that paints gradients (a draw whose color is a `Gradient`)
+  also writes `midnight_strict.h` beside `runtime/midnight_render_2d.c`,
+  the WGSL of the strict `/` and `sqrt` that the 2D renderer paints
+  gradients with, which `midnight` prints from the functions it puts in
+  the shaders of strict GPU systems, and is built with `-DMN_GRADIENTS`
+  (whenever `-DMN_RENDER` is active). A program with no gradient is built
+  without either.
 
 Of `MIDNIGHT_GPU_FLAGS` and `MIDNIGHT_WINDOW_FLAGS`, a compile takes the
 flags that name include folders and macros (`-I`, `-isystem`, `-iquote`,

@@ -311,31 +311,38 @@ static void bytes_reserve(MnBytes *bytes, size_t need) {
     }
 }
 
-MnDraw *mn_piece_draw(struct MnLoopThread *thread, bool has_z, float z) {
+MnDraw *mn_piece_draw(struct MnLoopThread *thread, size_t count, bool has_z,
+                      float z) {
     uint32_t kind = 1 + mn_world.program->event_count;
-    MnDraw *record = (MnDraw *)(void *)mn_piece_bytes(thread, kind, sizeof(MnDraw));
+    MnDraw *record =
+        (MnDraw *)(void *)mn_piece_bytes(thread, kind, count * sizeof(MnDraw));
     MnStretch *st = &thread->stretches[thread->last[kind]];
+    st->count += count - 1;
+    MnPieceKey key = {has_z ? z : 0.0f, has_z ? 1 : 0};
     if (!st->has_keys) {
         if (!has_z) return record;
         size_t need = mn_mul((size_t)st->count, sizeof(MnPieceKey));
         bytes_reserve(&thread->draw_keys, need);
         st->has_keys = true;
         st->keys_begin = thread->draw_keys.len;
-        if (st->count > 1) {
+        size_t before = (size_t)st->count - count;
+        if (before > 0) {
             memset(thread->draw_keys.data + thread->draw_keys.len, 0,
-                   (size_t)(st->count - 1) * sizeof(MnPieceKey));
+                   before * sizeof(MnPieceKey));
         }
-        MnPieceKey key = {z, 1};
-        memcpy(thread->draw_keys.data + thread->draw_keys.len +
-                   (size_t)(st->count - 1) * sizeof(MnPieceKey),
-               &key, sizeof key);
+        for (size_t i = 0; i < count; i++) {
+            memcpy(thread->draw_keys.data + thread->draw_keys.len +
+                       (before + i) * sizeof(MnPieceKey),
+                   &key, sizeof key);
+        }
         thread->draw_keys.len += need;
         st->keys_end = thread->draw_keys.len;
     } else {
-        bytes_reserve(&thread->draw_keys, sizeof(MnPieceKey));
-        MnPieceKey key = {has_z ? z : 0.0f, has_z ? 1 : 0};
-        memcpy(thread->draw_keys.data + thread->draw_keys.len, &key, sizeof key);
-        thread->draw_keys.len += sizeof(MnPieceKey);
+        bytes_reserve(&thread->draw_keys, count * sizeof(MnPieceKey));
+        for (size_t i = 0; i < count; i++) {
+            memcpy(thread->draw_keys.data + thread->draw_keys.len, &key, sizeof key);
+            thread->draw_keys.len += sizeof(MnPieceKey);
+        }
         st->keys_end = thread->draw_keys.len;
     }
     return record;

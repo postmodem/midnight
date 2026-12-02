@@ -192,9 +192,11 @@ _Noreturn void mn_piece_fail(struct MnLoopThread *thread, char *text);
 unsigned char *mn_piece_bytes(struct MnLoopThread *thread, uint32_t kind,
                               size_t need);
 #ifdef MN_WINDOW
-/* Appends one draw to the thread's piece, recording paired `z` metadata
+/* Appends `count` consecutive records of one draw (1, or 2 for a draw and
+ * its continuation) to the thread's piece, recording paired `z` metadata
  * lazily when any draw in the piece uses `z:`. */
-MnDraw *mn_piece_draw(struct MnLoopThread *thread, bool has_z, float z);
+MnDraw *mn_piece_draw(struct MnLoopThread *thread, size_t count, bool has_z,
+                      float z);
 #endif
 #endif
 

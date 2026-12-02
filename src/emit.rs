@@ -68,6 +68,12 @@ pub fn emit_wgsl(program: &Program, sources: &SourceMap) -> String {
     gpu::wgsl::listing(&gpu::lower(program, &cx.folded, cx.gpu.wide.clone()))
 }
 
+/// The WGSL of the strict `/` and `sqrt` of GPU code, `s32_div` and
+/// `s32_sqrt`, as every shader that calls them prints them.
+pub fn strict_div_sqrt_wgsl() -> String {
+    gpu::wgsl::strict_div_sqrt()
+}
+
 /// What is shared by everything generated for one program.
 struct Cx<'a> {
     prog: &'a Program,

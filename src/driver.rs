@@ -41,6 +41,8 @@ pub struct Parts {
     pub text: bool,
     /// Concatenated RGBA8 texels when the program has `Draw.image`.
     pub images: Option<Vec<u8>>,
+    /// A draw's color is a `Gradient`.
+    pub gradients: bool,
     /// Ordinary C code calls `Math.sin`, `Math.cos`, `Math.tan` or
     /// `Math.atan2`.
     pub ordinary_trig: bool,
@@ -400,6 +402,35 @@ const RUNTIME: &[(&str, &str)] = &[
 /// The name of the font's table.
 const FONT_HEADER: &str = "midnight_font.h";
 
+/// The name of the WGSL of the strict `/` and `sqrt`, for gradients.
+const STRICT_HEADER: &str = "midnight_strict.h";
+
+/// The text of `midnight_strict.h`: `MN_STRICT_WGSL`, a C string of the
+/// WGSL of `s32_div` and `s32_sqrt` as every strict shader has them.
+fn strict_header() -> String {
+    let mut out = String::from(
+        "/*\n * The strict `/` and `sqrt` of GPU code, made by midnight from the\n \
+         * functions s32_div and s32_sqrt it prints into strict GPU systems'\n \
+         * shaders. Only midnight_render_2d.c includes it.\n */\n\n\
+         #define MN_STRICT_WGSL \\\n",
+    );
+    for line in crate::emit::strict_div_sqrt_wgsl().lines() {
+        let mut quoted = String::new();
+        for c in line.chars() {
+            match c {
+                '"' | '\\' => {
+                    quoted.push('\\');
+                    quoted.push(c);
+                }
+                _ => quoted.push(c),
+            }
+        }
+        out.push_str(&format!("    \"{quoted}\\n\" \\\n"));
+    }
+    out.push_str("    \"\"\n");
+    out
+}
+
 /// The text of the runtime file `name`.
 fn runtime_text(name: &str) -> &'static str {
     RUNTIME
@@ -427,6 +458,8 @@ struct Plan<'a> {
     headers: Vec<&'static str>,
     /// The program draws text: the build includes the font's table.
     text: bool,
+    /// The program paints gradients: the build includes the strict WGSL.
+    gradients: bool,
     /// The texels of the program's images, which `midnight_images.c`
     /// embeds.
     images: Option<&'a [u8]>,
@@ -463,15 +496,26 @@ impl<'a> Plan<'a> {
     /// The plan of a build. Says on standard error, in `format`, what runs
     /// without flags.
     fn new(debug: bool, parts: &'a Parts, format: Format) -> Plan<'a> {
+        let flags = part_flags(parts.gpu, parts.window, format);
+        Plan::with_flags(debug, parts, flags)
+    }
+
+    /// The plan of a build with the flags variables `flags` (as
+    /// [`part_flags`] gives them).
+    fn with_flags(
+        debug: bool,
+        parts: &'a Parts,
+        (gpu_flags, render, window_flags): (Option<String>, bool, Option<String>),
+    ) -> Plan<'a> {
         let Parts {
             gpu,
             threads,
             window,
             text,
             ref images,
+            gradients,
             ordinary_trig,
         } = *parts;
-        let (gpu_flags, render, window_flags) = part_flags(gpu, window, format);
         let mut headers = vec!["midnight_rt.h", "midnight_internal.h"];
         let mut runtime = vec!["midnight_rt.c", "midnight_drive.c"];
         if gpu || window {
@@ -545,6 +589,11 @@ impl<'a> Plan<'a> {
             if images.is_some() {
                 flags.push("-DMN_IMAGES".to_string());
             }
+            // midnight_render_2d.c paints gradients with the strict WGSL of
+            // midnight_strict.h.
+            if gradients {
+                flags.push("-DMN_GRADIENTS".to_string());
+            }
         }
         if window_flags.is_some() {
             flags.push("-DMN_WINDOW_SHOW".to_string());
@@ -572,6 +621,7 @@ impl<'a> Plan<'a> {
             runtime,
             headers,
             text: render && text,
+            gradients: render && gradients,
             images,
         }
     }
@@ -582,17 +632,20 @@ impl<'a> Plan<'a> {
         let cache = Cache::open()?;
         let identity = cache::compiler_identity(&self.cc)?;
         let font = font_header(FONT);
+        let strict = strict_header();
         let mut parts: Vec<&[u8]> = vec![env!("CARGO_PKG_VERSION").as_bytes()];
         for (name, text) in RUNTIME {
             parts.extend([name.as_bytes(), text.as_bytes()]);
         }
         parts.push(font.as_bytes());
+        parts.push(strict.as_bytes());
         let runtime_key = cache::key(&parts);
         let sources = cache.sources(&runtime_key, |folder| {
             for (name, text) in RUNTIME {
                 std::fs::write(folder.join(name), text)?;
             }
-            std::fs::write(folder.join(FONT_HEADER), &font)
+            std::fs::write(folder.join(FONT_HEADER), &font)?;
+            std::fs::write(folder.join(STRICT_HEADER), &strict)
         })?;
         // Flags of MIDNIGHT_CFLAGS may name files relative to the working
         // directory.
@@ -640,6 +693,9 @@ impl<'a> Plan<'a> {
         }
         if self.text {
             write_file(dir, FONT_HEADER, font_header(FONT).as_bytes())?;
+        }
+        if self.gradients {
+            write_file(dir, STRICT_HEADER, strict_header().as_bytes())?;
         }
         Ok(())
     }

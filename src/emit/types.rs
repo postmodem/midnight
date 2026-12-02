@@ -386,6 +386,16 @@ impl Cx<'_> {
         }
         let mut body = String::new();
         let signature = match ty {
+            Type::Record(id) if prog.gradient == Some(*id) => {
+                let color = &prog.records[id.0].fields[0].ty;
+                let from = self.fmt_stmt("sb", &self.gradient_field("from"), color, true);
+                let to = self.fmt_stmt("sb", &self.gradient_field("to"), color, true);
+                self.gradient_body(&mut body, Form::Text, &from, &to);
+                format!(
+                    "static void {name}(MnBuilder *sb, const {} *v)",
+                    self.cty(ty)
+                )
+            }
             Type::Record(id) => {
                 let item = &prog.records[id.0];
                 let mut text = format!("{}(", item.name);
@@ -480,6 +490,14 @@ impl Cx<'_> {
         }
         let mut body = String::new();
         let signature = match ty {
+            Type::Record(id) if prog.gradient == Some(*id) => {
+                let _ = writeln!(body, "    const {} *v = p;", self.cty(ty));
+                let color = &prog.records[id.0].fields[0].ty;
+                let from = self.show_stmt("sb", &self.gradient_field("from"), color, form);
+                let to = self.show_stmt("sb", &self.gradient_field("to"), color, form);
+                self.gradient_body(&mut body, form, &from, &to);
+                format!("static void {name}(MnBuilder *sb, const void *p)")
+            }
             Type::Record(id) => {
                 let item = &prog.records[id.0];
                 let _ = writeln!(body, "    const {} *v = p;", self.cty(ty));
@@ -541,6 +559,36 @@ impl Cx<'_> {
         let _ = writeln!(self.helper_protos, "{signature};");
         let _ = writeln!(self.helper_defs, "{signature} {{\n{body}}}\n");
         name
+    }
+
+    /// The C of a field of the gradient `v` points at.
+    fn gradient_field(&self, field: &str) -> String {
+        format!("v->{}", names::field(field))
+    }
+
+    /// The body that appends a `Gradient` to `sb` in `form`: the
+    /// constructor with its two colors, `from` and `to` being the
+    /// statements that append them, or JSON's
+    /// `{"gradient":"down","from":[r,g,b,a],"to":[r,g,b,a]}`.
+    fn gradient_body(&self, body: &mut String, form: Form, from: &str, to: &str) {
+        let way = self.gradient_field("way");
+        let (open, between, close) = match form {
+            Form::Text => ("Gradient.{}(", ", ", ")"),
+            Form::Json => ("{\"gradient\":\"{}\",\"from\":", ",\"to\":", "}"),
+        };
+        for (index, name) in ["right", "out", "down"].into_iter().enumerate() {
+            let text = open.replace("{}", name);
+            let test = match index {
+                0 => format!("if ({way} == 1) "),
+                1 => format!("else if ({way} == 2) "),
+                _ => "else ".to_string(),
+            };
+            let _ = writeln!(body, "    {test}{}", sb_bytes("sb", &text));
+        }
+        let _ = writeln!(body, "    {from}");
+        let _ = writeln!(body, "    {}", sb_bytes("sb", between));
+        let _ = writeln!(body, "    {to}");
+        let _ = writeln!(body, "    {}", sb_bytes("sb", close));
     }
 
     /// A `bool` expression comparing two values stored as `ty`. `a` and

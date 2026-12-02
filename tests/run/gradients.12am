@@ -1,0 +1,126 @@
+# Gradients down, right and out on every shape that takes them (rectangle,
+# rotated rectangle, circle, ellipse, rotated ellipse, line, tapered line,
+# triangle), opaque and translucent, under each filter, on the screen in
+# the first frame and through a rotated Camera2D in the second; second
+# stops whose bytes are the bits of a NaN and of an infinity; a tapered
+# line ending in a point, where `t` is NaN at the tip and the first color
+# is painted; a rectangle of subnormal width; lines whose ends differ but
+# whose squared length counts as zero; `z:` on draws that take two records.
+
+resource State
+  turned: Bool = false
+end
+
+def nan -> Float
+  0.0 / 0.0
+end
+
+def row(ox: Float, oy: Float, a: Int)
+  c0 = Color(230, 60, 40, a)
+  c1 = Color(40, 90, 240, a)
+  down = Gradient.down(c0, c1)
+  right = Gradient.right(c0, c1)
+  out = Gradient.out(c0, c1)
+  Draw.rect(ox + 2.0, oy + 2.0, 16.0, 13.0, down)
+  Draw.rect(ox + 20.25, oy + 2.5, 15.5, 12.0, right)
+  Draw.rect(ox + 38.0, oy + 1.75, 17.0, 14.0, out)
+  Draw.rect(ox + 59.0, oy + 3.0, 15.0, 10.0, down, angle: 0.6)
+  Draw.rect(ox + 78.0, oy + 3.0, 15.0, 10.0, right, angle: -0.45)
+  Draw.rect(ox + 97.0, oy + 3.0, 15.0, 10.0, out, angle: 2.2)
+  Draw.circle(ox + 124.0, oy + 9.0, 7.5, down)
+  Draw.circle(ox + 139.5, oy + 9.25, 6.75, right)
+  Draw.circle(ox + 153.0, oy + 9.0, 6.0, out)
+
+  Draw.ellipse(ox + 10.0, oy + 26.0, 9.0, 5.0, down)
+  Draw.ellipse(ox + 29.5, oy + 26.0, 8.0, 6.0, right)
+  Draw.ellipse(ox + 47.25, oy + 26.5, 8.5, 5.5, out)
+  Draw.ellipse(ox + 67.0, oy + 26.0, 9.0, 4.5, down, angle: -0.8)
+  Draw.ellipse(ox + 86.0, oy + 26.0, 9.0, 4.5, right, angle: 0.9)
+  Draw.ellipse(ox + 105.0, oy + 26.0, 9.0, 4.5, out, angle: 2.5)
+  Draw.line(ox + 117.0, oy + 21.0, ox + 156.0, oy + 24.5, 5.0, down)
+  Draw.line(ox + 117.0, oy + 33.0, ox + 156.0, oy + 29.5, 4.5, right)
+
+  Draw.line(ox + 6.0, oy + 42.0, ox + 48.0, oy + 50.0, 7.0, out)
+  Draw.line(ox + 58.0, oy + 50.0, ox + 100.0, oy + 41.0, 9.0, down, end_width: 3.0)
+  Draw.line(ox + 108.0, oy + 42.0, ox + 152.0, oy + 49.0, 2.5, right, end_width: 8.0)
+  Draw.line(ox + 6.0, oy + 60.0, ox + 48.0, oy + 56.0, 10.0, out, end_width: 4.0)
+  Draw.line(ox + 58.0, oy + 58.0, ox + 100.0, oy + 63.0, 9.0, down, end_width: 0.0)
+  Draw.line(ox + 108.0, oy + 63.0, ox + 152.0, oy + 57.0, 9.0, out, end_width: 0.0)
+
+  Draw.triangle(ox + 4.0, oy + 84.0, ox + 46.0, oy + 70.0, ox + 30.0, oy + 88.0, down)
+  Draw.triangle(ox + 54.0, oy + 70.5, ox + 100.0, oy + 76.0, ox + 60.0, oy + 88.0, right)
+  Draw.triangle(ox + 108.0, oy + 88.0, ox + 130.25, oy + 69.5, ox + 154.0, oy + 86.0, out)
+end
+
+def specimens(ox: Float, oy: Float)
+  row(ox, oy, 255)
+  row(ox, oy + 92.0, 150)
+
+  # Second stops with the bits of NaNs and infinities, on draws that keep
+  # it in a number and in a continuation.
+  c = Color(240, 220, 90)
+  Draw.rect(ox + 2.0, oy + 186.0, 20.0, 12.0, Gradient.right(c, Color(0, 0, 200, 255)))
+  Draw.circle(ox + 32.0, oy + 192.0, 7.0, Gradient.out(c, Color(10, 10, 255, 127)))
+  Draw.line(ox + 44.0, oy + 192.0, ox + 70.0, oy + 190.0, 6.0, Gradient.down(c, Color(0, 0, 128, 127)))
+  Draw.ellipse(ox + 82.0, oy + 192.0, 8.0, 5.0, Gradient.right(c, Color(0, 0, 128, 255)), angle: 0.3)
+  Draw.line(ox + 94.0, oy + 188.0, ox + 120.0, oy + 196.0, 7.0, Gradient.out(c, Color(0, 0, 200, 255)), end_width: 2.0)
+  Draw.triangle(ox + 124.0, oy + 198.0, ox + 140.0, oy + 184.0, ox + 156.0, oy + 197.0, Gradient.down(c, Color(10, 10, 255, 127)))
+  Draw.rect(ox + 150.0, oy + 160.0, 1.0e-40, 12.0, Gradient.right(c, Color(0, 200, 0)))
+  Draw.line(ox + 150.0, nan, ox + 156.0, oy + 192.0, 6.0, Gradient.down(c, c), end_width: 2.0)
+
+  # Two records each, moved by `z:` as one.
+  Draw.triangle(ox + 10.0, oy + 202.0, ox + 40.0, oy + 214.0, ox + 4.0, oy + 216.0, Gradient.right(Color(250, 250, 250), Color(20, 20, 20, 200)), z: 1.0)
+  Draw.line(ox + 30.0, oy + 204.0, ox + 70.0, oy + 214.0, 8.0, Gradient.down(Color(60, 200, 90), Color(200, 60, 160)), z: -1.0, end_width: 2.0)
+  Draw.rect(ox + 44.0, oy + 202.0, 20.0, 12.0, Color(120, 120, 120))
+end
+
+def tiny
+  glow = Gradient.out(Color(255, 255, 255), Color(255, 120, 0))
+  Draw.line(1.0e-30, 0.0, 3.0e-30, 0.0, 10.0, glow)
+  Draw.line(1.0e-30, 2.0e-30, 4.0e-30, 0.0, 4.0, Gradient.right(Color(0, 60, 255), Color(0, 255, 60)), end_width: 7.0)
+end
+
+render system crisp, layer: 0, when: !State.turned
+  specimens(0.0, 0.0)
+end
+
+render system pixel, layer: 0, filter: Filter::Pixel, when: !State.turned
+  specimens(160.0, 0.0)
+end
+
+render system smooth, layer: 0, filter: Filter::Smooth, when: !State.turned
+  specimens(320.0, 0.0)
+end
+
+render system crisp_turned, layer: 0, camera: Camera2D(x: 240.0, y: 110.0, zoom: 1.1, angle: 0.3), when: State.turned
+  specimens(0.0, 0.0)
+end
+
+render system pixel_turned, layer: 0, camera: Camera2D(x: 240.0, y: 110.0, zoom: 1.1, angle: 0.3), filter: Filter::Pixel, when: State.turned
+  specimens(160.0, 0.0)
+end
+
+render system smooth_turned, layer: 0, camera: Camera2D(x: 240.0, y: 110.0, zoom: 1.1, angle: 0.3), filter: Filter::Smooth, when: State.turned
+  specimens(320.0, 0.0)
+end
+
+render system tiny_crisp, layer: 1, camera: Camera2D(x: 200.0, y: -100.0, zoom: 1.0, angle: 0.0)
+  tiny
+end
+
+render system tiny_pixel, layer: 1, camera: Camera2D(x: 40.0, y: -100.0, zoom: 1.0, angle: 0.0), filter: Filter::Pixel
+  tiny
+end
+
+render system tiny_smooth, layer: 1, camera: Camera2D(x: -120.0, y: -100.0, zoom: 1.0, angle: 0.0), filter: Filter::Smooth
+  tiny
+end
+
+system turn
+  State.turned = Time.tick >= 1
+end
+
+Window.background = Color(24, 28, 36)
+Window.open("Gradients", 480, 220)
+World.run
+puts "done"

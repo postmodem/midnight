@@ -233,6 +233,7 @@ mod tests {
             },
             window: None,
             camera2d: None,
+            gradient: None,
             images,
             capabilities: Capabilities::default(),
         }

@@ -1285,7 +1285,27 @@ void mn_json_image(MnBuilder *b, MnImage img);
  * MN_DRAW_ELLIPSE_ROTATED, holds its angle in n[4]. A tapered line, of kind
  * MN_DRAW_LINE_TAPERED, holds x1, y1, x2, y2, width and end_width in n[0]
  * to n[5].
+ *
+ * The kind word. Its low 8 bits (MN_DRAW_KIND) are the kind; bits 8 and 9
+ * (MN_DRAW_PAINT) are the paint: 0 the record's color, 1 Gradient.down, 2
+ * Gradient.right, 3 Gradient.out; bits 10 to 31 are zero. Whatever reads
+ * a kind word masks it. A gradient's first color is the record's color.
+ * Its second is the four bytes of n[5] for a rectangle, a rotated
+ * rectangle, a circle, a line and an ellipse, whose n[5] holds no number;
+ * a triangle and a tapered line keep it as the color of a second record,
+ * of kind MN_DRAW_MORE, with all-zero numbers: the continuation. A
+ * continuation always directly follows the record it continues, its head,
+ * and is never a draw of its own; whatever moves records keeps the two
+ * together and in order. The second stop is four bytes, never a number.
+ *
+ * A GPU block keeps two records for a draw statement that takes a
+ * continuation: the head in the statement's first and the continuation in
+ * its second, and its `draws` counts both.
  */
+
+#define MN_DRAW_KIND 0xffu
+#define MN_DRAW_PAINT_SHIFT 8u
+#define MN_DRAW_PAINT 0x300u
 
 enum {
     MN_DRAW_NOTHING,
@@ -1301,6 +1321,7 @@ enum {
     MN_DRAW_ELLIPSE = 10,         /* x, y, rx, ry */
     MN_DRAW_ELLIPSE_ROTATED = 11, /* x, y, rx, ry, angle */
     MN_DRAW_LINE_TAPERED = 12,    /* x1, y1, x2, y2, width, end_width */
+    MN_DRAW_MORE = 13,            /* zeros; the second stop as its color */
 };
 
 typedef struct MnDraw {
@@ -1330,6 +1351,11 @@ static inline MnDraw *mn_draw(void) {
     return record;
 }
 MnDraw *mn_draw_z(float z);
+
+/* Two consecutive records, all zeros, for a draw and its continuation, as
+ * mn_draw and mn_draw_z make one. Code in a piece may call them. */
+MnDraw *mn_draw2(void);
+MnDraw *mn_draw2_z(float z);
 
 /* Makes a draw of text, copying the bytes of `text`. While no window is
  * open it keeps nothing. Never called in a piece (see "Several threads"):
@@ -1684,6 +1710,7 @@ static inline void *mn_get_synced(MnEntity e, uint32_t component, size_t size,
  *       mn_query_update, mn_query_count, mn_query_rows, mn_entity_count,
  *           for queries listed in the MnLoop, which are up to date
  *       mn_add, mn_remove, mn_despawn, mn_emit, mn_draw, mn_draw_z,
+ *           mn_draw2, mn_draw2_z,
  *           mn_draw_image, mn_draw_image_z, mn_draw_image_angle,
  *           mn_draw_image_angle_z, mn_draw_rect_angle and
  *           mn_draw_rect_angle_z, which keep what they are given with the

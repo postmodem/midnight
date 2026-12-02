@@ -77,6 +77,7 @@ fn the_same_draws_written_otherwise() {
                 .map(|x| x.to_bits())
                 .collect(),
             color: [40, 40, 60, 255],
+            paint: None,
             angle: None,
             z: None,
         }
@@ -111,6 +112,7 @@ fn the_same_draws_written_otherwise() {
             kind: "ellipse".to_string(),
             numbers: bits_of(&[1.0, 2.0, 3.0, 4.0]),
             color: [0, 0, 0, 255],
+            paint: None,
             angle: Some(0.5f32.to_bits()),
             z: Some(1.0f32.to_bits()),
         }
@@ -121,10 +123,52 @@ fn the_same_draws_written_otherwise() {
             kind: "line".to_string(),
             numbers: bits_of(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),
             color: [0, 0, 0, 255],
+            paint: None,
             angle: None,
             z: None,
         }
     );
+    assert_eq!(
+        d::shape(
+            "Draw.line(1.0, 2.0, 3.0, 4.0, 5.0, Gradient.out(Color(1, 2, 3, 255), Color(4, 5, 6, 0)), end_width: 6.0, z: 1.0)"
+        ),
+        Shape::Draw {
+            kind: "line".to_string(),
+            numbers: bits_of(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),
+            color: [1, 2, 3, 255],
+            paint: Some(("out".to_string(), [4, 5, 6, 0])),
+            angle: None,
+            z: Some(1.0f32.to_bits()),
+        }
+    );
+    assert_eq!(
+        d::shape(
+            "Draw.rect(1.0, 2.0, 3.0, 4.0, Gradient.down(Color(1, 2, 3, 255), Color(4, 5, 6, 7)), angle: 0.5)"
+        ),
+        Shape::Draw {
+            kind: "rect".to_string(),
+            numbers: bits_of(&[1.0, 2.0, 3.0, 4.0]),
+            color: [1, 2, 3, 255],
+            paint: Some(("down".to_string(), [4, 5, 6, 7])),
+            angle: Some(0.5f32.to_bits()),
+            z: None,
+        }
+    );
+    assert_ne!(
+        d::shape(
+            "Draw.circle(1.0, 2.0, 3.0, Gradient.out(Color(1, 2, 3, 255), Color(4, 5, 6, 7)))"
+        ),
+        d::shape(
+            "Draw.circle(1.0, 2.0, 3.0, Gradient.right(Color(1, 2, 3, 255), Color(4, 5, 6, 7)))"
+        )
+    );
+    for wrong in [
+        "Draw.circle(1.0, 2.0, 3.0, Gradient.up(Color(1, 2, 3, 255), Color(4, 5, 6, 7)))",
+        "Draw.circle(1.0, 2.0, 3.0, Gradient.out(Color(1, 2, 3, 255)))",
+        "Draw.image(1.0, 2.0, HERO, 3.0, Gradient.out(Color(1, 2, 3, 255), Color(4, 5, 6, 7)))",
+    ] {
+        assert!(matches!(d::shape(wrong), Shape::Other(_)), "{wrong}");
+    }
     assert!(matches!(
         d::shape("Draw.circle(1.0, 2.0, 3.0, Color(0, 0, 0, 255), end_width: 6.0)"),
         Shape::Other(_)
