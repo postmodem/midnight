@@ -1443,7 +1443,7 @@ static void json_color(MnBuilder *b, MnColor color) {
 /* Whether `draws` lists a draw: every draw but those of nothing. */
 static bool draw_listed(const MnDraw *draw) {
     return (draw->kind >= MN_DRAW_RECT && draw->kind <= MN_DRAW_TEXT) ||
-           (draw->kind >= MN_DRAW_IMAGE && draw->kind <= MN_DRAW_RECT_ROTATED);
+           (draw->kind >= MN_DRAW_IMAGE && draw->kind <= MN_DRAW_LINE_TAPERED);
 }
 
 /* One listed draw collected for a `draws` / `draws from N` page. */
@@ -1484,9 +1484,10 @@ static void json_view_object(MnBuilder *b) {
 static void draws_json(const DrawList *list, const PageDraw *page,
                        size_t page_len, const char *command, int64_t count,
                        int64_t from) {
-    static const char *const shapes[] = {"",         "rect", "circle", "line",
-                                         "triangle", "text", "",       "image",
-                                         "image",    "rect"};
+    static const char *const shapes[] = {"",         "rect",    "circle",  "line",
+                                         "triangle", "text",    "",        "image",
+                                         "image",    "rect",    "ellipse", "ellipse",
+                                         "line"};
     static const char *const names[][6] = {
         {""},
         {"x", "y", "width", "height"},
@@ -1498,8 +1499,11 @@ static void draws_json(const DrawList *list, const PageDraw *page,
         {"x", "y", "scale"},
         {"x", "y", "scale"},
         {"x", "y", "width", "height"},
+        {"x", "y", "rx", "ry"},
+        {"x", "y", "rx", "ry"},
+        {"x1", "y1", "x2", "y2", "width"},
     };
-    static const int numbers[] = {0, 4, 3, 5, 6, 3, 0, 3, 3, 4};
+    static const int numbers[] = {0, 4, 3, 5, 6, 3, 0, 3, 3, 4, 4, 4, 5};
 
     MnViewState default_st = {
         .layer = 0,
@@ -1600,9 +1604,13 @@ static void draws_json(const DrawList *list, const PageDraw *page,
         if (draw->kind == MN_DRAW_IMAGE_ROTATED) {
             mn_j_key(&b, "angle");
             mn_json_float32(&b, draw->n[5]);
-        } else if (draw->kind == MN_DRAW_RECT_ROTATED) {
+        } else if (draw->kind == MN_DRAW_RECT_ROTATED ||
+                   draw->kind == MN_DRAW_ELLIPSE_ROTATED) {
             mn_j_key(&b, "angle");
             mn_json_float32(&b, draw->n[4]);
+        } else if (draw->kind == MN_DRAW_LINE_TAPERED) {
+            mn_j_key(&b, "end_width");
+            mn_json_float32(&b, draw->n[5]);
         }
         if (page[i].has_z) {
             mn_j_key(&b, "z");
@@ -1649,10 +1657,11 @@ static void emit_view_state_line(const MnViewState *cur, const MnViewState *next
  * configuration, the number of draws it lists, and the page of them from draw
  * `from`. */
 static void window_draws(const char *text, int64_t from) {
-    static const char *const shapes[] = {"",         "rect", "circle", "line",
-                                         "triangle", "text", "",       "",
-                                         "",         "rect"};
-    static const int numbers[] = {0, 4, 3, 5, 6, 3, 0, 0, 0, 4};
+    static const char *const shapes[] = {"",         "rect",    "circle",  "line",
+                                         "triangle", "text",    "",        "",
+                                         "",         "rect",    "ellipse", "ellipse",
+                                         "line"};
+    static const int numbers[] = {0, 4, 3, 5, 6, 3, 0, 0, 0, 4, 4, 4, 5};
     const DrawList *list = &drawing.frame;
     size_t on_device = 0;
     for (size_t s = 0; s < list->span_count; s++) {
@@ -1835,10 +1844,14 @@ static void window_draws(const char *text, int64_t from) {
         len += snprintf(line + len, sizeof line - (size_t)len, "Color(%u, %u, %u, %u)",
                         (unsigned)draw->color.r, (unsigned)draw->color.g,
                         (unsigned)draw->color.b, (unsigned)draw->color.a);
-        if (draw->kind == MN_DRAW_RECT_ROTATED) {
+        if (draw->kind == MN_DRAW_RECT_ROTATED || draw->kind == MN_DRAW_ELLIPSE_ROTATED) {
             memcpy(line + len, ", angle: ", 9);
             len += 9;
             len += mn_format_number((double)draw->n[4], true, line + len);
+        } else if (draw->kind == MN_DRAW_LINE_TAPERED) {
+            memcpy(line + len, ", end_width: ", 13);
+            len += 13;
+            len += mn_format_number((double)draw->n[5], true, line + len);
         }
         if (page[i].has_z) {
             memcpy(line + len, ", z: ", 5);

@@ -1,0 +1,1 @@
+tests/panic/draw_end_width_order.12am:6: runtime error: division by zero

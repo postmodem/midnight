@@ -1,0 +1,42 @@
+# LINES lines of 400 points at 45 degrees, 12 points wide, drawn by a render
+# system in a window of 1920 by 1080 at a scale of 1, for TICKS ticks with
+# no pause between them. Prints the time per tick.
+#
+# bench/draws.sh runs it with LINES set to several numbers, shown in the
+# compositor of the window tests and headless.
+
+LINES = 10_000
+TICKS = 200
+SIDE = 282.842712
+
+component Branch
+  x: Float32
+  y: Float32
+  tint: Color
+end
+
+render system show
+  every Branch do |b|
+    Draw.line(b.x, b.y, b.x + SIDE, b.y + SIDE, 12, b.tint)
+  end
+end
+
+Time.dt = 0.0
+Window.open("Draw lines", 1920, 1080)
+LINES.times do |i|
+  spawn Branch((i * 37) % 1620, (i * 101) % 780, Color(90 + i % 100, 60 + i % 50, 40))
+end
+
+# The first ticks build the pipelines.
+10.times do
+  World.tick
+end
+
+start = clock
+TICKS.times do
+  World.tick
+end
+seconds = clock - start
+
+puts "lines: #{LINES}"
+puts "ms_per_tick: #{(seconds * 1000 / TICKS).round(3)}"

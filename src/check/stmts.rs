@@ -806,11 +806,12 @@ impl Checker<'_> {
         }
         let statement = format!("Draw.{}", shape.name());
         let form = format!("`{}`", shape.form());
-        let takes_angle = matches!(shape, tir::Shape::Image | tir::Shape::Rect);
-        let angle_form = if shape == tir::Shape::Image {
-            "Draw.image(x, y, image, scale, color, angle: a)"
-        } else {
-            "Draw.rect(x, y, width, height, color, angle: a)"
+        let takes_angle = shape.takes_angle();
+        let takes_end_width = shape == tir::Shape::Line;
+        let angle_form = match shape {
+            tir::Shape::Image => "Draw.image(x, y, image, scale, color, angle: a)",
+            tir::Shape::Ellipse => "Draw.ellipse(x, y, rx, ry, color, angle: a)",
+            _ => "Draw.rect(x, y, width, height, color, angle: a)",
         };
         let opt_form = if takes_angle {
             format!(
@@ -818,6 +819,8 @@ impl Checker<'_> {
                 shape.name(),
                 shape.params().join(", ")
             )
+        } else if takes_end_width {
+            "Draw.line(x1, y1, x2, y2, width, color, end_width: w, z: key)".to_string()
         } else {
             format!(
                 "Draw.{}({}, color, z: key)",
@@ -845,8 +848,9 @@ impl Checker<'_> {
             }
             return None;
         }
-        // Rule 2: duplicate `angle:` or `z:`.
+        // Rule 2: duplicate `angle:`, `end_width:` or `z:`.
         let mut first_angle: Option<Span> = None;
+        let mut first_end_width: Option<Span> = None;
         let mut first_z: Option<Span> = None;
         for arg in args {
             let Some(kw) = &arg.name else {
@@ -854,6 +858,7 @@ impl Checker<'_> {
             };
             let prev = match kw.name.as_str() {
                 "angle" if takes_angle => &mut first_angle,
+                "end_width" if takes_end_width => &mut first_end_width,
                 "z" => &mut first_z,
                 _ => continue,
             };
@@ -875,10 +880,29 @@ impl Checker<'_> {
                 continue;
             };
             let opt = kw.name.as_str();
-            if opt == "z" || (opt == "angle" && takes_angle) {
+            if opt == "z"
+                || (opt == "angle" && takes_angle)
+                || (opt == "end_width" && takes_end_width)
+            {
                 continue;
             }
             match opt {
+                "end_width" => {
+                    self.err_label(
+                        format!("`{statement}` has no option `end_width`"),
+                        kw.span,
+                        "taper a line: `Draw.line(x1, y1, x2, y2, width, color, end_width: w)`",
+                    );
+                }
+                "taper" | "width2" | "tip_width" | "to_width" | "end" | "w2" | "width_end"
+                    if takes_end_width =>
+                {
+                    self.err_label(
+                        format!("`{statement}` has no option `{opt}`"),
+                        kw.span,
+                        "write `end_width: w`",
+                    );
+                }
                 "angle" => {
                     let label = match shape {
                         tir::Shape::Circle => "a circle is the same at every angle",
@@ -934,6 +958,8 @@ impl Checker<'_> {
                 _ => {
                     let label = if takes_angle {
                         format!("only `angle:` and `z:` are given by name: `{opt_form}`")
+                    } else if takes_end_width {
+                        format!("only `end_width:` and `z:` are given by name: `{opt_form}`")
                     } else {
                         format!("only `z:` is given by name: `{opt_form}`")
                     };
@@ -958,22 +984,24 @@ impl Checker<'_> {
         let pos_args = &args[..first_named];
         let named_args = &args[first_named..];
         let mut angle_arg: Option<&ast::Arg> = None;
+        let mut end_width_arg: Option<&ast::Arg> = None;
         let mut z_arg: Option<&ast::Arg> = None;
-        let mut z_before_angle = false;
+        let mut z_first = false;
         for arg in named_args {
             match arg.name.as_ref().expect("named").name.as_str() {
                 "angle" => angle_arg = Some(arg),
+                "end_width" => end_width_arg = Some(arg),
                 "z" => {
-                    if angle_arg.is_none() {
-                        z_before_angle = true;
+                    if angle_arg.is_none() && end_width_arg.is_none() {
+                        z_first = true;
                     }
                     z_arg = Some(arg);
                 }
                 _ => unreachable!("checked above"),
             }
         }
-        if angle_arg.is_none() || z_arg.is_none() {
-            z_before_angle = false;
+        if (angle_arg.is_none() && end_width_arg.is_none()) || z_arg.is_none() {
+            z_first = false;
         }
 
         let mut sheet_args: Vec<Option<(String, tir::ImageId, Span)>> = vec![None; pos_args.len()];
@@ -1028,7 +1056,7 @@ impl Checker<'_> {
             }
             return None;
         }
-        if shape == tir::Shape::Rect
+        if matches!(shape, tir::Shape::Rect | tir::Shape::Ellipse)
             && angle_arg.is_none()
             && pos_args.len() == 6
             && (values[4].as_ref().is_some_and(|v| v.ty == color)
@@ -1036,7 +1064,7 @@ impl Checker<'_> {
                     && values[5].as_ref().is_some_and(|v| v.ty == color)))
         {
             self.err_label(
-                "`Draw.rect` takes its angle by name",
+                format!("`{statement}` takes its angle by name"),
                 span,
                 format!("write `{angle_form}`"),
             );
@@ -1051,6 +1079,8 @@ impl Checker<'_> {
                 let first_name = first_opt.name.as_ref().expect("named").name.as_str();
                 let hint = if first_name == "angle" && z_arg.is_none() {
                     format!("`{angle_form}`")
+                } else if first_name == "end_width" && z_arg.is_none() {
+                    "`Draw.line(x1, y1, x2, y2, width, color, end_width: w)`".to_string()
                 } else {
                     format!("`{opt_form}`")
                 };
@@ -1125,26 +1155,27 @@ impl Checker<'_> {
             }
         }
         let mut angle_expr: Option<tir::Expr> = None;
+        let mut end_width_expr: Option<tir::Expr> = None;
         let mut z_expr: Option<tir::Expr> = None;
         for arg in named_args {
-            match arg.name.as_ref().expect("named").name.as_str() {
-                "angle" => match self.store(&arg.value, &Type::Float) {
-                    Some(value) => angle_expr = Some(value),
-                    None => ok = false,
-                },
-                "z" => match self.store(&arg.value, &Type::Float) {
-                    Some(value) => z_expr = Some(value),
-                    None => ok = false,
-                },
+            let slot = match arg.name.as_ref().expect("named").name.as_str() {
+                "angle" => &mut angle_expr,
+                "end_width" => &mut end_width_expr,
+                "z" => &mut z_expr,
                 _ => unreachable!("checked above"),
+            };
+            match self.store(&arg.value, &Type::Float) {
+                Some(value) => *slot = Some(value),
+                None => ok = false,
             }
         }
         ok.then_some(StmtKind::Draw {
             shape,
             args: converted,
             angle: angle_expr.map(Box::new),
+            end_width: end_width_expr.map(Box::new),
             z: z_expr.map(Box::new),
-            z_before_angle,
+            z_first,
             head,
         })
     }
@@ -1329,9 +1360,26 @@ impl Checker<'_> {
             }
             _ => {}
         }
+        let label = match member {
+            "polygon" | "poly" | "quad" | "path" => Some(
+                "write `Draw.triangle(x1, y1, x2, y2, x3, y3, color)`, or a tapered `Draw.line(…, end_width: w)`",
+            ),
+            "curve" | "bezier" | "spline" | "arc" => {
+                Some("draw a curve as a chain of `Draw.line(…, end_width: w)`")
+            }
+            "capsule" | "taper" | "stroke" => {
+                Some("write `Draw.line(x1, y1, x2, y2, width, color, end_width: w)`")
+            }
+            _ => None,
+        };
+        if let Some(label) = label {
+            self.err_label(format!("`Draw` has no `{member}`"), name.span, label);
+            return;
+        }
         let write = match member {
             "rectangle" | "square" | "box" => tir::Shape::Rect.form(),
-            "ellipse" | "disc" => tir::Shape::Circle.form(),
+            "disc" => tir::Shape::Circle.form(),
+            "oval" | "ellipse_rotated" => tir::Shape::Ellipse.form(),
             "point" | "pixel" => "Draw.rect(x, y, 1, 1, color)".to_string(),
             "print" | "puts" | "string" | "label" | "write" | "fill_text" => {
                 tir::Shape::Text.form()

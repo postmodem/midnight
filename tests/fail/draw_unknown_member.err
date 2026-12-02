@@ -16,11 +16,11 @@ error: `Draw` has no `box`
 8 |   Draw.box(0, 0, 4, 4, Color(1, 1, 1))
   |        ^^^ write `Draw.rect(x, y, width, height, color)`
 
-error: `Draw` has no `ellipse`
+error: `Draw` has no `oval`
  --> tests/fail/draw_unknown_member.12am:9:8
   |
-9 |   Draw.ellipse(0, 0, 4, Color(1, 1, 1))
-  |        ^^^^^^^ write `Draw.circle(x, y, radius, color)`
+9 |   Draw.oval(0, 0, 4, Color(1, 1, 1))
+  |        ^^^^ write `Draw.ellipse(x, y, rx, ry, color)`
 
 error: `Draw` has no `disc`
   --> tests/fail/draw_unknown_member.12am:10:8

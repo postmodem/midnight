@@ -818,9 +818,11 @@ pub enum StmtKind {
     ViewReset,
     /// `Draw.rect(…)`, the other shapes and `Draw.text(…)`: `args` holds the
     /// positional arguments in source order, of the types of
-    /// [`Shape::param_types`] and then a `Color`; `angle` (`Rect`/`Image` only)
-    /// and `z` (any shape, CPU render systems only) follow in written order
-    /// (`z_before_angle` distinguishes `z:, angle:` from `angle:, z:`). In a
+    /// [`Shape::param_types`] and then a `Color`; `angle`
+    /// (`Rect`/`Image`/`Ellipse` only), `end_width` (`Line` only) and `z`
+    /// (any shape, CPU render systems only) follow in written order
+    /// (`z_first` distinguishes `z:, angle:` from `angle:, z:`, and likewise
+    /// for `end_width:`; [`draw_options`] lists them in that order). In a
     /// GPU block it is a shape without `z:`, never text, and stands directly in
     /// the block or in a branch of it, never in a loop, the nested `each` or a
     /// function.
@@ -828,11 +830,28 @@ pub enum StmtKind {
         shape: Shape,
         args: Vec<Expr>,
         angle: Option<Box<Expr>>,
+        end_width: Option<Box<Expr>>,
         z: Option<Box<Expr>>,
-        z_before_angle: bool,
+        z_first: bool,
         /// `Draw.rect` as written, for messages.
         head: Span,
     },
+}
+
+/// The named options of a draw in written order: `angle:` or `end_width:`
+/// (a shape takes one of the two at most), and `z:`.
+pub fn draw_options<'a>(
+    angle: Option<&'a Expr>,
+    end_width: Option<&'a Expr>,
+    z: Option<&'a Expr>,
+    z_first: bool,
+) -> Vec<&'a Expr> {
+    let other = angle.or(end_width);
+    if z_first {
+        z.into_iter().chain(other).collect()
+    } else {
+        other.into_iter().chain(z).collect()
+    }
 }
 
 /// The shapes of `Draw`.
@@ -846,16 +865,18 @@ pub enum Shape {
     Text,
     /// `Draw.image`, which takes an `Image` third.
     Image,
+    Ellipse,
 }
 
 impl Shape {
-    pub const ALL: [Shape; 6] = [
+    pub const ALL: [Shape; 7] = [
         Shape::Rect,
         Shape::Circle,
         Shape::Line,
         Shape::Triangle,
         Shape::Text,
         Shape::Image,
+        Shape::Ellipse,
     ];
 
     /// The member of `Draw`.
@@ -867,6 +888,7 @@ impl Shape {
             Shape::Triangle => "triangle",
             Shape::Text => "text",
             Shape::Image => "image",
+            Shape::Ellipse => "ellipse",
         }
     }
 
@@ -879,7 +901,13 @@ impl Shape {
             Shape::Triangle => &["x1", "y1", "x2", "y2", "x3", "y3"],
             Shape::Text => &["x", "y", "text", "size"],
             Shape::Image => &["x", "y", "image", "scale"],
+            Shape::Ellipse => &["x", "y", "rx", "ry"],
         }
+    }
+
+    /// Whether the shape takes `angle:`.
+    pub fn takes_angle(self) -> bool {
+        matches!(self, Shape::Rect | Shape::Image | Shape::Ellipse)
     }
 
     /// The types of its arguments before the color, in order: `Float`
@@ -905,6 +933,19 @@ impl Shape {
             Shape::Triangle => 4,
             Shape::Text => 5,
             Shape::Image => 7,
+            Shape::Ellipse => 10,
+        }
+    }
+
+    /// The kind word of a draw of the shape with `angle:` (8, 9 or 11) or
+    /// with `end_width:` (12), or its plain kind.
+    pub fn kind_with(self, angle: bool, end_width: bool) -> u32 {
+        match (self, angle, end_width) {
+            (Shape::Image, true, _) => 8,
+            (Shape::Rect, true, _) => 9,
+            (Shape::Ellipse, true, _) => 11,
+            (Shape::Line, _, true) => 12,
+            _ => self.kind(),
         }
     }
 
@@ -1780,27 +1821,21 @@ pub mod visit {
             StmtKind::Draw {
                 args,
                 angle,
+                end_width,
                 z,
-                z_before_angle,
+                z_first,
                 ..
             } => {
                 for arg in args {
                     expr_with_depth(arg, depth, f);
                 }
-                if *z_before_angle {
-                    if let Some(z) = z {
-                        expr_with_depth(z, depth, f);
-                    }
-                    if let Some(angle) = angle {
-                        expr_with_depth(angle, depth, f);
-                    }
-                } else {
-                    if let Some(angle) = angle {
-                        expr_with_depth(angle, depth, f);
-                    }
-                    if let Some(z) = z {
-                        expr_with_depth(z, depth, f);
-                    }
+                for option in super::draw_options(
+                    angle.as_deref(),
+                    end_width.as_deref(),
+                    z.as_deref(),
+                    *z_first,
+                ) {
+                    expr_with_depth(option, depth, f);
                 }
             }
         }

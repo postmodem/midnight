@@ -1,0 +1,92 @@
+# Lines, tapered lines, ellipses, rotated rectangles, rotated images and
+# triangles at 64 angles, at sub-pixel places, from below a pixel across to
+# eight points, and a few far larger than the window, under each filter:
+# on the screen in the first frame and through a rotated Camera2D in the
+# second. Each covers the pixels its own test gives, whatever
+# quadrilateral the device tests it over.
+
+resource State
+  turned: Bool = false
+end
+
+PEG = Image(4, 2, [Color(240, 200, 80), Color(90, 50, 160, 200)], [
+  "0110",
+  "1001"
+])
+
+def shape(kind: Int, cx: Float, cy: Float, s: Float, t: Float, c: Color)
+  ux = Math.cos(t)
+  uy = Math.sin(t)
+  h = s * 0.5
+  case kind
+  when 0
+    Draw.line(cx - ux * h, cy - uy * h, cx + ux * h, cy + uy * h, s * 0.2 + 0.1, c)
+  when 1
+    Draw.line(cx - ux * h, cy - uy * h, cx + ux * h, cy + uy * h, s * 0.4, c, end_width: s * 0.1)
+  when 2
+    Draw.ellipse(cx, cy, h, s * 0.2, c, angle: t)
+  when 3
+    Draw.rect(cx - h, cy - s * 0.15, s, s * 0.3, c, angle: t)
+  when 4
+    Draw.image(cx - h, cy - s * 0.125, PEG, s * 0.25, c, angle: t)
+  else
+    Draw.triangle(cx + ux * h, cy + uy * h, cx + Math.cos(t + 2.3) * h, cy + Math.sin(t + 2.3) * h, cx + Math.cos(t + 3.9) * s * 0.3, cy + Math.sin(t + 3.9) * s * 0.3, c)
+  end
+end
+
+def block(ox: Float)
+  kind = 0
+  while kind < 6
+    gx = ox + 6.0 + (kind % 2).to_f * 76.0
+    gy = 6.0 + (kind / 2).to_f * 76.0
+    i = 0
+    while i < 64
+      t = i.to_f * Math::PI / 32.0
+      s = 0.3 + i.to_f * 0.12
+      cx = gx + (i % 8).to_f * 9.0 + 4.0 + i.to_f * 0.071
+      cy = gy + (i / 8).to_f * 9.0 + 4.0 + i.to_f * 0.043
+      shape(kind, cx, cy, s, t, Color(80 + kind * 30, 220 - i * 2, 60 + i * 2))
+      i += 1
+    end
+    kind += 1
+  end
+  Draw.line(ox - 1000.0, 90.0, ox + 1000.0, 140.0, 1.5, Color(250, 250, 250, 180))
+  Draw.line(ox - 3000.0, 160.0, ox + 3000.0, 100.0, 3.0, Color(250, 120, 120, 180), end_width: 0.5)
+  Draw.ellipse(ox + 80.0, 120.0, 2000.0, 1.2, Color(120, 250, 120, 180), angle: 0.02)
+  Draw.rect(ox - 1500.0, 200.0, 3000.0, 1.4, Color(120, 120, 250, 180), angle: -0.03)
+  Draw.triangle(ox - 5000.0, 60.0, ox + 5000.0, 75.0, ox + 80.0, 78.0, Color(250, 250, 120, 180))
+  Draw.image(ox - 300.0, -100.0, PEG, 150.0, Color(255, 255, 255, 40), angle: 0.2)
+end
+
+render system crisp, when: !State.turned
+  block(0.0)
+end
+
+render system pixel, filter: Filter::Pixel, when: !State.turned
+  block(160.0)
+end
+
+render system smooth, filter: Filter::Smooth, when: !State.turned
+  block(320.0)
+end
+
+render system crisp_turned, camera: Camera2D(x: 240.0, y: 116.0, zoom: 0.8, angle: -0.45), when: State.turned
+  block(0.0)
+end
+
+render system pixel_turned, camera: Camera2D(x: 240.0, y: 116.0, zoom: 0.8, angle: -0.45), filter: Filter::Pixel, when: State.turned
+  block(160.0)
+end
+
+render system smooth_turned, camera: Camera2D(x: 240.0, y: 116.0, zoom: 0.8, angle: -0.45), filter: Filter::Smooth, when: State.turned
+  block(320.0)
+end
+
+system turn
+  State.turned = Time.tick >= 1
+end
+
+Window.background = Color(20, 24, 32)
+Window.open("OrientedQuads", 480, 232)
+World.run
+puts "done"

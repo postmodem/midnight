@@ -982,29 +982,30 @@ impl<'l, 'a> BodyCx<'l, 'a> {
                 ..
             } => self.nested_each(query, params, body),
             StmtKind::Draw {
-                shape, args, angle, ..
+                shape,
+                args,
+                angle,
+                end_width,
+                ..
             } => {
                 assert!(
                     *shape != Shape::Text,
                     "the checker keeps text out of GPU systems"
                 );
+                let option = angle.as_deref().or(end_width.as_deref());
                 let mut exprs: Vec<&'a TExpr> = args.iter().collect();
-                if let Some(a) = angle {
+                if let Some(a) = option {
                     exprs.push(a);
                 }
                 let mut values = self.operands(&exprs);
-                let angle = angle
+                let named = option
                     .is_some()
-                    .then(|| values.pop().expect("a rotated draw has an angle"));
+                    .then(|| values.pop().expect("a draw with an option has its number"));
                 let mut color = values.pop().expect("a draw has a color");
                 if !color.e.is_path() {
                     color = self.temp(color);
                 }
-                let kind = match (shape, angle.is_some()) {
-                    (Shape::Image, true) => 8,
-                    (Shape::Rect, true) => 9,
-                    _ => shape.kind(),
-                };
+                let kind = shape.kind_with(angle.is_some(), end_width.is_some());
                 let mut words = if *shape == Shape::Image {
                     let scale = values.pop().expect("Draw.image has scale");
                     let mut image = values.pop().expect("Draw.image has image");
@@ -1026,8 +1027,8 @@ impl<'l, 'a> BodyCx<'l, 'a> {
                         .map(|value| DrawWord::F32(value.e))
                         .collect()
                 };
-                if let Some(angle) = angle {
-                    words.push(DrawWord::F32(angle.e));
+                if let Some(named) = named {
+                    words.push(DrawWord::F32(named.e));
                 }
                 let block = self
                     .block

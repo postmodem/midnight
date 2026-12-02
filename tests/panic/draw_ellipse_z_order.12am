@@ -1,0 +1,18 @@
+# When `z:` is written before an ellipse's `angle:`, `z:` evaluates first
+# and fails before `angle:` runs.
+
+def div_zero -> Float
+  10 / 0
+end
+
+def bad_index -> Float
+  xs = [1.0]
+  xs[5]
+end
+
+render system show
+  Draw.ellipse(8, 8, 4, 2, Color(255, 255, 255), z: div_zero, angle: bad_index)
+end
+
+Window.open("EllipseOrder", 32, 32)
+World.run

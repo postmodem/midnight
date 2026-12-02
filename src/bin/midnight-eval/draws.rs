@@ -16,13 +16,15 @@ fn numbers_of(kind: &str) -> Option<usize> {
         "circle" => Some(3),
         "line" => Some(5),
         "triangle" => Some(6),
+        "ellipse" => Some(4),
         _ => None,
     }
 }
 
-/// What a line of a `draws` answer draws: a shape read from its numbers,
-/// an image draw read from its numbers and image value, or any other line,
-/// `Draw.text` among them, as it is written.
+/// What a line of a `draws` answer draws: a shape read from its numbers
+/// (a tapered line's `end_width` last among them), an image draw read from
+/// its numbers and image value, or any other line, `Draw.text` among them,
+/// as it is written.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Shape {
     Draw {
@@ -206,7 +208,7 @@ pub fn shape(line: &str) -> Shape {
         (&args[at..], None)
     };
     let (color_str, angle) = if let Some((c_part, a_part)) = before_z.split_once(", angle: ") {
-        if !matches!(kind, "rect" | "image") {
+        if !matches!(kind, "rect" | "image" | "ellipse") {
             return other();
         }
         let Some(a) = bits(a_part) else {
@@ -216,6 +218,18 @@ pub fn shape(line: &str) -> Shape {
     } else {
         (before_z, None)
     };
+    let (color_str, end_width) =
+        if let Some((c_part, w_part)) = color_str.split_once(", end_width: ") {
+            if kind != "line" {
+                return other();
+            }
+            let Some(w) = bits(w_part) else {
+                return other();
+            };
+            (c_part, Some(w))
+        } else {
+            (color_str, None)
+        };
     let Some(c) = color(color_str) else {
         return other();
     };
@@ -252,7 +266,7 @@ pub fn shape(line: &str) -> Shape {
     match numbers {
         Some(numbers) if numbers.len() == want => Shape::Draw {
             kind: kind.to_string(),
-            numbers,
+            numbers: numbers.into_iter().chain(end_width).collect(),
             color: c,
             angle,
             z,

@@ -1,0 +1,22 @@
+# expect: the shapes other toolkits draw that Midnight draws another way each name the statement to write: an ellipse, a triangle or a tapered line; an `Ellipse` type or a `draw_ellipse` function names `Draw.ellipse`
+# at: lines 7 to 19, each unknown member of `Draw`; lines 20 and 21, `Ellipse` and `draw_ellipse`
+
+WHITE = Color(255, 255, 255)
+Window.open("Toolkit", 64, 48)
+render system shapes
+  Draw.oval(10, 10, 5, 3, WHITE)
+  Draw.ellipse_rotated(10, 10, 5, 3, WHITE, 0.5)
+  Draw.polygon([1.0, 2.0], WHITE)
+  Draw.poly([1.0, 2.0], WHITE)
+  Draw.quad(0, 0, 4, 0, 4, 4, 0, 4, WHITE)
+  Draw.path([1.0, 2.0], WHITE)
+  Draw.curve(0, 0, 4, 4, WHITE)
+  Draw.bezier(0, 0, 2, 4, 4, 0, WHITE)
+  Draw.spline([1.0, 2.0], WHITE)
+  Draw.arc(10, 10, 5, 0.0, 1.0, WHITE)
+  Draw.capsule(0, 0, 10, 10, 4, WHITE)
+  Draw.taper(0, 0, 10, 10, 4, 2, WHITE)
+  Draw.stroke(0, 0, 10, 10, 4, WHITE)
+  e = Ellipse(10, 10, 5, 3)
+  draw_ellipse(10, 10, 5, 3)
+end

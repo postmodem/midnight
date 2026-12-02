@@ -342,13 +342,14 @@ pub fn image_text(value: &Value) -> Result<String, String> {
 }
 
 /// The argument names of each shape, in the order of its statement.
-const SHAPES: [(&str, &[&str]); 6] = [
+const SHAPES: [(&str, &[&str]); 7] = [
     ("rect", &["x", "y", "width", "height"]),
     ("circle", &["x", "y", "radius"]),
     ("line", &["x1", "y1", "x2", "y2", "width"]),
     ("triangle", &["x1", "y1", "x2", "y2", "x3", "y3"]),
     ("text", &["x", "y", "text", "size"]),
     ("image", &["x", "y", "image", "scale"]),
+    ("ellipse", &["x", "y", "rx", "ry"]),
 ];
 
 /// A string as the text form writes it inside a struct and in a draw of
@@ -782,9 +783,14 @@ fn answer_text(line: &Value) -> Result<Vec<String>, String> {
                 expected_keys.push("shape");
                 expected_keys.extend_from_slice(names);
                 expected_keys.push("color");
-                let has_angle = matches!(shape, "rect" | "image") && draw.get("angle").is_some();
+                let has_angle =
+                    matches!(shape, "rect" | "image" | "ellipse") && draw.get("angle").is_some();
                 if has_angle {
                     expected_keys.push("angle");
+                }
+                let has_end_width = shape == "line" && draw.get("end_width").is_some();
+                if has_end_width {
+                    expected_keys.push("end_width");
                 }
                 let has_z = draw.get("z").is_some();
                 if has_z {
@@ -848,6 +854,12 @@ fn answer_text(line: &Value) -> Result<Vec<String>, String> {
                     args.push(format!(
                         "angle: {}",
                         number_text(draw.get("angle").ok_or("no `angle`")?)?
+                    ));
+                }
+                if has_end_width {
+                    args.push(format!(
+                        "end_width: {}",
+                        number_text(draw.get("end_width").ok_or("no `end_width`")?)?
                     ));
                 }
                 if has_z {
@@ -1650,6 +1662,38 @@ mod tests {
         )
         .unwrap();
         assert!(runtime_text(&[bad_circle]).is_err());
+    }
+
+    #[test]
+    fn draws_ellipses_and_tapered_lines_in_runtime_text() {
+        let line = parse_line(
+            r#"{"kind":"answer","name":"draws","command":"draws","line":2,"tick":1,"frame_tick":1,"width":320,"height":200,"background":[0,0,0,255],"count":4,"from":0,"draws":[{"shape":"ellipse","x":240.0,"y":238.0,"rx":78.0,"ry":9.0,"color":[20,40,20,110]},{"shape":"ellipse","x":1.0,"y":2.0,"rx":3.0,"ry":4.0,"color":[1,2,3,4],"angle":-0.5,"z":2.0},{"shape":"line","x1":240.0,"y1":236.0,"x2":240.0,"y2":190.0,"width":14.0,"color":[78,56,40,255],"end_width":8.68},{"shape":"line","x1":0.0,"y1":0.0,"x2":1.0,"y2":1.0,"width":2.0,"color":[1,1,1,255],"end_width":0.0,"z":-1.0}]}"#,
+        )
+        .unwrap();
+        let expected = concat!(
+            "midnight: drive: draws: 1 tick, 320x200, 4 draws\n",
+            "midnight: drive:   Window.background = Color(0, 0, 0, 255)\n",
+            "midnight: drive:   Draw.ellipse(240.0, 238.0, 78.0, 9.0, Color(20, 40, 20, 110))\n",
+            "midnight: drive:   Draw.ellipse(1.0, 2.0, 3.0, 4.0, Color(1, 2, 3, 4), angle: -0.5, z: 2.0)\n",
+            "midnight: drive:   Draw.line(240.0, 236.0, 240.0, 190.0, 14.0, Color(78, 56, 40, 255), end_width: 8.68)\n",
+            "midnight: drive:   Draw.line(0.0, 0.0, 1.0, 1.0, 2.0, Color(1, 1, 1, 255), end_width: 0.0, z: -1.0)\n",
+        );
+        assert_eq!(runtime_text(&[line]).unwrap(), expected);
+
+        for bad in [
+            r#"{"shape":"circle","x":1.0,"y":2.0,"radius":3.0,"color":[255,255,255,255],"end_width":0.5}"#,
+            r#"{"shape":"line","x1":0.0,"y1":0.0,"x2":1.0,"y2":1.0,"width":2.0,"color":[1,1,1,255],"z":1.0,"end_width":0.5}"#,
+            r#"{"shape":"line","x1":0.0,"y1":0.0,"x2":1.0,"y2":1.0,"width":2.0,"color":[1,1,1,255],"angle":0.5}"#,
+            r#"{"shape":"ellipse","x":1.0,"y":2.0,"rx":3.0,"color":[1,2,3,4]}"#,
+        ] {
+            let answer = format!(
+                r#"{{"kind":"answer","name":"draws","command":"draws","line":2,"tick":1,"frame_tick":1,"width":320,"height":200,"background":[0,0,0,255],"count":1,"from":0,"draws":[{bad}]}}"#
+            );
+            assert!(
+                runtime_text(&[parse_line(&answer).unwrap()]).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

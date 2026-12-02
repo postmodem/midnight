@@ -1,0 +1,6 @@
+draws: 1 tick, 96x112, 3 draws
+  Window.background = Color(170, 200, 235, 255)
+  View.state(layer: 0, filter: Filter::Smooth)
+  Draw.triangle(11.660339, 15.518277, 17.07966, 3.7017226, 79.144, 36.2913, Color(90, 60, 40, 255))
+  Draw.triangle(11.660339, 15.518277, 79.144, 36.2913, 76.85121, 41.29061, Color(90, 60, 40, 255))
+  Draw.line(14.37, 61.61, 77.997604, 90.790955, 13.0, Color(90, 60, 40, 255), end_width: 5.5)

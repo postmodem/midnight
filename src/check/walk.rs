@@ -79,27 +79,20 @@ pub(super) fn stmt(s: &mut Stmt, f: Visit<'_>) {
         StmtKind::Draw {
             args,
             angle,
+            end_width,
             z,
-            z_before_angle,
+            z_first,
             ..
         } => {
             for arg in args {
                 expr(arg, f);
             }
-            if *z_before_angle {
-                if let Some(z) = z {
-                    expr(z, f);
-                }
-                if let Some(angle) = angle {
-                    expr(angle, f);
-                }
+            let other = angle.as_deref_mut().or(end_width.as_deref_mut());
+            let z = z.as_deref_mut();
+            if *z_first {
+                z.into_iter().chain(other).for_each(|e| expr(e, f));
             } else {
-                if let Some(angle) = angle {
-                    expr(angle, f);
-                }
-                if let Some(z) = z {
-                    expr(z, f);
-                }
+                other.into_iter().chain(z).for_each(|e| expr(e, f));
             }
         }
     }

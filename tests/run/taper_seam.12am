@@ -1,0 +1,39 @@
+# An opaque tapered branch under Filter::Smooth, at a fractional position
+# and turned, drawn twice: above as two triangles that share a diagonal,
+# below as one tapered line. The triangles let the sky show through along
+# their diagonal; the tapered line is the fill color everywhere inside it.
+
+SKY = Color(170, 200, 235)
+BARK = Color(90, 60, 40)
+ANGLE = 0.43
+LENGTH = 70.0
+R1 = 6.5
+R2 = 2.75
+
+def branch_at(x: Float, y: Float)
+  ux = Math.cos(ANGLE)
+  uy = Math.sin(ANGLE)
+  x2 = x + ux * LENGTH
+  y2 = y + uy * LENGTH
+  # The trapezoid between the two ends, R1 and R2 to each side.
+  ax = x - uy * R1
+  ay = y + ux * R1
+  bx = x + uy * R1
+  by = y - ux * R1
+  cx = x2 + uy * R2
+  cy = y2 - ux * R2
+  dx = x2 - uy * R2
+  dy = y2 + ux * R2
+  Draw.triangle(ax, ay, bx, by, cx, cy, BARK)
+  Draw.triangle(ax, ay, cx, cy, dx, dy, BARK)
+end
+
+render system branches, filter: Filter::Smooth
+  branch_at(14.37, 9.61)
+  Draw.line(14.37, 61.61, 14.37 + Math.cos(ANGLE) * LENGTH, 61.61 + Math.sin(ANGLE) * LENGTH, R1 * 2.0, BARK, end_width: R2 * 2.0)
+end
+
+Window.background = SKY
+Window.open("TaperSeam", 96, 112)
+World.run
+puts "done"

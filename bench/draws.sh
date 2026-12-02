@@ -13,7 +13,8 @@
 # fills the window, drawn by its GPU system and by an ordinary one. Then
 # bench/draw_rotate.12am runs with 10,000, 100,000 and 1,000,000 upright and
 # rotated 16 by 16 rectangles and images, drawn by its GPU system and by an
-# ordinary one. Each
+# ordinary one. Then bench/draw_lines.12am runs with 10,000 lines of 400
+# pixels at 45 degrees, 12 pixels wide, drawn by an ordinary system. Each
 # runs RUNS times (default 3) with its window shown and headless, and the
 # fastest run of each counts. A headless window makes no frame and runs
 # no render system, so "frame" is shown minus headless: the time a frame
@@ -145,5 +146,15 @@ for spec in \
     frame=$(awk -v a="$shown" -v b="$headless" 'BEGIN { printf "%.3f", a - b }')
     printf '%-18s %-11s %9s ms %9s ms %9s ms\n' "$label" "$side" "$shown" "$headless" "$frame"
   done
+done
+printf '\n%-18s %-11s %12s %12s %12s\n' "lines at 45" "drawn by" shown headless frame
+for lines in 10000; do
+  name="draw_lines_$lines"
+  sed "s/^LINES = .*/LINES = $lines/" "$here/bench/draw_lines.12am" > "$work/$name.12am"
+  "${midnight[@]}" build "$work/$name.12am" -o "$work/$name"
+  shown=$(best "$work/$name" "")
+  headless=$(best "$work/$name" headless)
+  frame=$(awk -v a="$shown" -v b="$headless" 'BEGIN { printf "%.3f", a - b }')
+  printf '%-18s %-11s %9s ms %9s ms %9s ms\n' "$lines" cpu "$shown" "$headless" "$frame"
 done
 echo "device: $device"

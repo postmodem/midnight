@@ -1820,6 +1820,14 @@ impl<'a> Parser<'a> {
                             span: token.span,
                         })
                     }
+                    (T::Kw(Kw::End), T::Colon) => {
+                        self.advance();
+                        self.advance();
+                        Some(Ident {
+                            name: "end".to_string(),
+                            span: token.span,
+                        })
+                    }
                     _ => None,
                 };
                 let value = self.expr()?;

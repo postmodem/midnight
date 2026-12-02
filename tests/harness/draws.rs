@@ -104,6 +104,35 @@ fn the_same_draws_written_otherwise() {
         d::shape("Draw.oval(1.0, 2.0, 3.0, Color(0, 0, 0, 255))"),
         Shape::Other(_)
     ));
+    let bits_of = |numbers: &[f32]| numbers.iter().map(|x| x.to_bits()).collect::<Vec<u32>>();
+    assert_eq!(
+        d::shape("Draw.ellipse(1.0, 2.0, 3.0, 4.0, Color(0, 0, 0, 255), angle: 0.5, z: 1.0)"),
+        Shape::Draw {
+            kind: "ellipse".to_string(),
+            numbers: bits_of(&[1.0, 2.0, 3.0, 4.0]),
+            color: [0, 0, 0, 255],
+            angle: Some(0.5f32.to_bits()),
+            z: Some(1.0f32.to_bits()),
+        }
+    );
+    assert_eq!(
+        d::shape("Draw.line(1.0, 2.0, 3.0, 4.0, 5.0, Color(0, 0, 0, 255), end_width: 6.0)"),
+        Shape::Draw {
+            kind: "line".to_string(),
+            numbers: bits_of(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),
+            color: [0, 0, 0, 255],
+            angle: None,
+            z: None,
+        }
+    );
+    assert!(matches!(
+        d::shape("Draw.circle(1.0, 2.0, 3.0, Color(0, 0, 0, 255), end_width: 6.0)"),
+        Shape::Other(_)
+    ));
+    assert!(matches!(
+        d::shape("Draw.line(1.0, 2.0, 3.0, 4.0, 5.0, Color(0, 0, 0, 255), angle: 0.5)"),
+        Shape::Other(_)
+    ));
     assert!(matches!(
         d::shape("Draw.text(1.0, 2.0, \"A, Color(1, 2, 3, 4)\", 24.0, Color(0, 0, 0, 255))"),
         Shape::Other(_)

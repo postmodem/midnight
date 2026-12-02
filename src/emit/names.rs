@@ -261,5 +261,6 @@ pub fn draw_kind(shape: crate::tir::Shape) -> &'static str {
         crate::tir::Shape::Triangle => "MN_DRAW_TRIANGLE",
         crate::tir::Shape::Text => "MN_DRAW_TEXT",
         crate::tir::Shape::Image => "MN_DRAW_IMAGE",
+        crate::tir::Shape::Ellipse => "MN_DRAW_ELLIPSE",
     }
 }

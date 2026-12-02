@@ -1,0 +1,7 @@
+tick
+capture first.png: 1 tick, 96x72, crc e1c6c9c9
+scale 1.5
+tick
+capture larger.png: 2 ticks, 144x108, crc 85da7185
+close
+tick

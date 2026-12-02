@@ -581,6 +581,7 @@ fn draw_hint(name: &str) -> Option<String> {
         "Circle" => tir::Shape::Circle,
         "Line" => tir::Shape::Line,
         "Triangle" => tir::Shape::Triangle,
+        "Ellipse" => tir::Shape::Ellipse,
         _ => {
             let bare = name
                 .strip_prefix("draw_")
@@ -598,6 +599,7 @@ fn draw_hint(name: &str) -> Option<String> {
         tir::Shape::Triangle => "a triangle",
         tir::Shape::Text => "text",
         tir::Shape::Image => "an image",
+        tir::Shape::Ellipse => "an ellipse",
     };
     Some(format!("{what} is drawn with `{}`", shape.form()))
 }

@@ -15,6 +15,10 @@ pub enum Shape {
     Triangle,
     Text,
     Image,
+    Ellipse,
+    /// `Draw.line(…, end_width: w)`: its numbers are `x1`, `y1`, `x2`,
+    /// `y2`, `width` and `end_width`.
+    TaperedLine,
 }
 
 impl Shape {
@@ -26,6 +30,7 @@ impl Shape {
             "triangle" => (Shape::Triangle, 6),
             "text" => (Shape::Text, 3),
             "image" => (Shape::Image, 3),
+            "ellipse" => (Shape::Ellipse, 4),
             _ => return None,
         })
     }
@@ -445,7 +450,7 @@ fn parse_draw(line: &str) -> Result<Draw, String> {
     let draw = (|| {
         let rest = line.strip_prefix("  Draw.")?;
         let (name, rest) = rest.split_once('(')?;
-        let (shape, count) = Shape::named(name)?;
+        let (mut shape, count) = Shape::named(name)?;
         let mut n = [0.0f32; 6];
         let mut rest = rest;
         let mut text = String::new();
@@ -468,7 +473,7 @@ fn parse_draw(line: &str) -> Result<Draw, String> {
         let mut rest = rest.strip_suffix(')')?;
         let mut angle = None;
         if let Some(after) = rest.strip_prefix(", angle: ") {
-            if shape != Shape::Rect && shape != Shape::Image {
+            if !matches!(shape, Shape::Rect | Shape::Image | Shape::Ellipse) {
                 return None;
             }
             let (digits, after_angle) = match after.split_once(", ") {
@@ -477,6 +482,17 @@ fn parse_draw(line: &str) -> Result<Draw, String> {
             };
             angle = Some(parse_f32_token(digits)?);
             rest = after_angle;
+        } else if let Some(after) = rest.strip_prefix(", end_width: ") {
+            if shape != Shape::Line {
+                return None;
+            }
+            let (digits, after_width) = match after.split_once(", ") {
+                Some((d, _)) => (d, &after[d.len()..]),
+                None => (after, ""),
+            };
+            n[5] = parse_f32_token(digits)?;
+            shape = Shape::TaperedLine;
+            rest = after_width;
         }
         let mut z = None;
         if let Some(after) = rest.strip_prefix(", z: ") {
@@ -1038,8 +1054,49 @@ pub fn covers(draw: &Draw, px: f32, py: f32) -> bool {
             let c = (px, py);
             edge(p1, p2, c) && edge(p2, p3, c) && edge(p3, p1, c)
         }
+        Shape::Ellipse => {
+            let [x, y, rx, ry, ..] = n;
+            if !(rx > 0.0 && ry > 0.0) {
+                return false;
+            }
+            let (dx, dy) = (px - x, py - y);
+            let (ex, ey) = match rotation(draw.angle) {
+                Rotation::Invalid => return false,
+                Rotation::Upright => (dx, dy),
+                Rotation::Turned(s, c) => ((dx * c) + (dy * s), (dy * c) - (dx * s)),
+            };
+            let a = ex * ry;
+            let b = ey * rx;
+            let k = rx * ry;
+            (a * a) + (b * b) < k * k
+        }
+        Shape::TaperedLine => {
+            let [x1, y1, x2, y2, width, end_width] = n;
+            if !tapered_line_valid(width, end_width) {
+                return false;
+            }
+            let r1 = width * 0.5;
+            let r2 = end_width * 0.5;
+            let (dx, dy) = (x2 - x1, y2 - y1);
+            let (qx, qy) = (px - x1, py - y1);
+            let (ex, ey) = (px - x2, py - y2);
+            let w = r2 - r1;
+            let a = ((dx * dx) + (dy * dy)) - (w * w);
+            let b = ((qx * dx) + (qy * dy)) + (r1 * w);
+            let q2 = (qx * qx) + (qy * qy);
+            let c = q2 - (r1 * r1);
+            q2 < r1 * r1
+                || (ex * ex) + (ey * ey) < r2 * r2
+                || (a > 0.0 && b > 0.0 && b < a && a * c < b * b)
+        }
         Shape::Image => false,
     }
+}
+
+/// Whether a tapered line of these widths draws anything: neither below
+/// zero, nor both zero (a NaN is neither).
+fn tapered_line_valid(width: f32, end_width: f32) -> bool {
+    width >= 0.0 && end_width >= 0.0 && (width > 0.0 || end_width > 0.0)
 }
 
 /// A frame's pixels: four bytes each, rows from the top, and for each
@@ -1127,6 +1184,22 @@ fn bounds(draw: &Draw) -> ((f32, f32), (f32, f32)) {
         },
         Shape::Circle => ((n[0] - n[2], n[0] + n[2]), (n[1] - n[2], n[1] + n[2])),
         Shape::Line => (span(&[n[0], n[2]], n[4]), span(&[n[1], n[3]], n[4])),
+        Shape::TaperedLine => {
+            let (r1, r2) = (n[4] * 0.5, n[5] * 0.5);
+            (
+                ((n[0] - r1).min(n[2] - r2), (n[0] + r1).max(n[2] + r2)),
+                ((n[1] - r1).min(n[3] - r2), (n[1] + r1).max(n[3] + r2)),
+            )
+        }
+        Shape::Ellipse => {
+            let (s, c) = match rotation(draw.angle) {
+                Rotation::Turned(s, c) => (s, c),
+                _ => (0.0, 1.0),
+            };
+            let ex = c.abs() * n[2] + s.abs() * n[3];
+            let ey = s.abs() * n[2] + c.abs() * n[3];
+            ((n[0] - ex, n[0] + ex), (n[1] - ey, n[1] + ey))
+        }
         Shape::Triangle => (
             span(&[n[0], n[2], n[4]], 0.0),
             span(&[n[1], n[3], n[5]], 0.0),
@@ -1581,6 +1654,13 @@ fn shape_valid(draw: &Draw) -> bool {
                 && n[4] > 0.0
         }
         Shape::Triangle => !n.iter().any(|v| v.is_nan()),
+        Shape::Ellipse => {
+            !n[..4].iter().any(|v| v.is_nan())
+                && n[2] > 0.0
+                && n[3] > 0.0
+                && !matches!(rotation(draw.angle), Rotation::Invalid)
+        }
+        Shape::TaperedLine => !n.iter().any(|v| v.is_nan()) && tapered_line_valid(n[4], n[5]),
         Shape::Text | Shape::Image => true,
     }
 }
@@ -1667,6 +1747,68 @@ fn smooth_shape_cov(draw: &Draw, u: &Uniform2D, p: (f32, f32), c: (f32, f32)) ->
             } else {
                 tri_box_cov(q0, q1, q2)
             }
+        }
+        Shape::Ellipse => {
+            let (v_cs, is_rot) = match rotation(draw.angle) {
+                Rotation::Upright => ((1.0f32, 0.0f32), false),
+                Rotation::Turned(s, cos) => ((cos, s), true),
+                Rotation::Invalid => return 0.0,
+            };
+            let net_cs = (
+                v_cs.0 * u.cs.0 + v_cs.1 * u.cs.1,
+                v_cs.1 * u.cs.0 - v_cs.0 * u.cs.1,
+            );
+            let off = (c.0 - n[0], c.1 - n[1]);
+            let (dx, dy) = if is_rot {
+                (
+                    off.0 * v_cs.0 + off.1 * v_cs.1,
+                    off.1 * v_cs.0 - off.0 * v_cs.1,
+                )
+            } else {
+                off
+            };
+            let sx = len2(net_cs.0 * u.fwd_px.0, net_cs.1 * u.fwd_px.1);
+            let sy = len2(-net_cs.1 * u.fwd_px.0, net_cs.0 * u.fwd_px.1);
+            let (lx, ly) = (dx * sx, dy * sy);
+            let (ax, ay) = (n[2] * sx, n[3] * sy);
+            let (eu, ev) = (lx / ax, ly / ay);
+            let f = eu * eu + ev * ev - 1.0;
+            let (gu, gv) = (eu / ax, ev / ay);
+            let grad = 2.0 * (gu * gu + gv * gv).sqrt();
+            let g = (f / grad.max(1.1754944e-38)).max((lx.abs() - ax).max(ly.abs() - ay));
+            (0.5 - g).clamp(0.0, 1.0) * (2.0 * ax.min(ay)).min(1.0)
+        }
+        Shape::TaperedLine => {
+            let a = u.fwd_pt(n[0], n[1]);
+            let b = u.fwd_pt(n[2], n[3]);
+            let r1 = (n[4] * 0.5) * s_px;
+            let r2 = (n[5] * 0.5) * s_px;
+            let span = (b.0 - a.0, b.1 - a.1);
+            let h = len2(span.0, span.1);
+            let (g, r) = if h <= (r1 - r2).abs() {
+                (
+                    (len2(p.0 - a.0, p.1 - a.1) - r1).min(len2(p.0 - b.0, p.1 - b.1) - r2),
+                    r1.max(r2),
+                )
+            } else {
+                let tu = (span.0 / h, span.1 / h);
+                let tn = (-tu.1, tu.0);
+                let pa = (p.0 - a.0, p.1 - a.1);
+                let lx = (pa.0 * tn.0 + pa.1 * tn.1).abs();
+                let ly = pa.0 * tu.0 + pa.1 * tu.1;
+                let m = (r1 - r2) / h;
+                let k = (1.0 - m * m).sqrt();
+                let e = ly * k - lx * m;
+                let g = if e < 0.0 {
+                    len2(lx, ly) - r1
+                } else if e > k * h {
+                    len2(lx, ly - h) - r2
+                } else {
+                    (lx * k + ly * m) - r1
+                };
+                (g, r1 + (ly / h).clamp(0.0, 1.0) * (r2 - r1))
+            };
+            ((-g).min(0.5) + (g + 2.0 * r).min(0.5)).clamp(0.0, 1.0)
         }
         Shape::Text | Shape::Image => 0.0,
     }
@@ -2315,6 +2457,16 @@ mod tests {
             draw(Shape::Rect, &[0.0, 0.0, -5.0, 10.0]),
             draw(Shape::Rect, &[0.0, 0.0, 10.0, 0.0]),
             draw(Shape::Triangle, &[0.0, 0.0, 10.0, 10.0, 20.0, 20.0]),
+            draw(Shape::Ellipse, &[10.0, 10.0, 0.0, 5.0]),
+            draw(Shape::Ellipse, &[10.0, 10.0, 5.0, -1.0]),
+            draw(Shape::Ellipse, &[10.0, 10.0, 5.0, 3.0]).with_angle(f32::NAN),
+            draw(Shape::Ellipse, &[10.0, 10.0, 5.0, 3.0]).with_angle(f32::INFINITY),
+            draw(Shape::Ellipse, &[10.0, 10.0, 5.0, 3.0]).with_angle(f32::NEG_INFINITY),
+            draw(Shape::TaperedLine, &[0.0, 0.0, 20.0, 20.0, 0.0, 0.0]),
+            draw(Shape::TaperedLine, &[0.0, 0.0, 20.0, 20.0, -1.0, 4.0]),
+            draw(Shape::TaperedLine, &[0.0, 0.0, 20.0, 20.0, 4.0, -1.0]),
+            draw(Shape::TaperedLine, &[0.0, 0.0, 20.0, 20.0, 4.0, f32::NAN]),
+            draw(Shape::TaperedLine, &[f32::NAN, 0.0, 20.0, 20.0, 4.0, 2.0]),
         ];
         for shape in &nothing {
             assert!(at_one(shape).is_empty(), "{shape:?}");
@@ -2378,7 +2530,32 @@ mod tests {
                 Shape::Triangle,
                 &[x, y, x + 2.5, y + 0.5, x + 0.75, y + 3.0],
             ));
+            shapes.push(
+                draw(
+                    Shape::Ellipse,
+                    &[f * 8.1 + 0.4, f * 4.6 + 0.2, 3.0 + f * 0.4, 0.4 + f * 0.05],
+                )
+                .with_angle((f - 20.0) * 0.157),
+            );
+            shapes.push(draw(
+                Shape::TaperedLine,
+                &[
+                    f * 8.0 + 0.3,
+                    200.0 - f * 5.0,
+                    320.0 - f * 7.5,
+                    f * 3.1,
+                    f * 0.3,
+                    6.0 - f * 0.15,
+                ],
+            ));
         }
+        shapes.extend([
+            draw(Shape::Ellipse, &[160.0, 100.0, 1e6, 3.0]).with_angle(0.01),
+            draw(Shape::Ellipse, &[-0.5, 200.5, 1.0, 2.0]),
+            draw(Shape::TaperedLine, &[-1000.0, 64.0, 1000.0, 90.0, 2.0, 7.0]),
+            draw(Shape::TaperedLine, &[50.0, 50.0, 52.0, 51.0, 30.0, 4.0]),
+            draw(Shape::TaperedLine, &[5.0, 5.0, 5.0, 5.0, 3.0, 9.0]),
+        ]);
         for pixels in SCALES.into_iter().chain([(160, 100), (333, 211)]) {
             for shape in &shapes {
                 let frame = Frame {
@@ -4371,6 +4548,249 @@ midnight: drive:   Draw.line(0.0, 0.0, 10.0, 10.0, 1.0, Color(0, 0, 255, 255), z
         };
         let rect_pic = render(&rect_frame, 4, 4);
         assert!(rect_pic.layers.iter().all(|&l| l == 0));
+    }
+
+    #[test]
+    fn ellipses_and_tapered_lines_by_hand() {
+        // An ellipse whose two radii are equal covers what the circle does
+        // where no center is near the rim, and an angle of zero or a
+        // subnormal turns it not at all.
+        for (x, y, r) in [(20.0, 30.0, 6.0), (64.5, 40.25, 11.0), (8.0, 8.0, 0.5)] {
+            let ellipse = draw(Shape::Ellipse, &[x, y, r, r]);
+            assert_eq!(at_one(&ellipse), at_one(&draw(Shape::Circle, &[x, y, r])));
+            for angle in [0.0, -0.0, f32::from_bits(1), f32::from_bits(0x8000_0001)] {
+                assert_eq!(at_one(&ellipse.clone().with_angle(angle)), at_one(&ellipse));
+            }
+        }
+        let wide = draw(Shape::Ellipse, &[50.0, 50.0, 10.0, 3.0]);
+        assert!(covers(&wide, 59.5, 50.5) && !covers(&wide, 60.5, 50.5));
+        assert!(covers(&wide, 50.5, 52.5) && !covers(&wide, 50.5, 53.5));
+        // A quarter turn stands it up, to within a rounding step of the rim.
+        let turned = at_one(&wide.clone().with_angle(std::f32::consts::FRAC_PI_2));
+        let standing = at_one(&draw(Shape::Ellipse, &[50.0, 50.0, 3.0, 10.0]));
+        assert_eq!(turned, standing);
+
+        // Equal widths: the line with round ends.
+        let line = draw(Shape::Line, &[10.0, 20.0, 60.0, 20.0, 6.0]);
+        let even = draw(Shape::TaperedLine, &[10.0, 20.0, 60.0, 20.0, 6.0, 6.0]);
+        assert_eq!(at_one(&even), at_one(&line));
+        // One disc inside the other, and both ends at one point: the larger
+        // disc.
+        let held = draw(Shape::TaperedLine, &[50.0, 50.0, 51.0, 50.0, 20.0, 2.0]);
+        assert_eq!(
+            at_one(&held),
+            at_one(&draw(Shape::Circle, &[50.0, 50.0, 10.0]))
+        );
+        let point = draw(Shape::TaperedLine, &[30.0, 30.0, 30.0, 30.0, 4.0, 9.0]);
+        assert_eq!(
+            at_one(&point),
+            at_one(&draw(Shape::Circle, &[30.0, 30.0, 4.5]))
+        );
+        // An end of width zero is a point.
+        let sharp = draw(Shape::TaperedLine, &[10.0, 10.0, 40.0, 10.0, 8.0, 0.0]);
+        assert!(covers(&sharp, 12.5, 13.5) && !covers(&sharp, 12.5, 14.5));
+        assert!(covers(&sharp, 34.5, 10.5) && !covers(&sharp, 37.5, 10.5));
+        assert!(!covers(&sharp, 40.5, 10.5));
+        // The width goes evenly from one end to the other: half way, the
+        // half width is the mean of the two, 3.
+        let taper = draw(Shape::TaperedLine, &[0.0, 64.0, 100.0, 64.0, 10.0, 2.0]);
+        assert!(covers(&taper, 50.5, 66.5) && !covers(&taper, 50.5, 67.5));
+        assert!(covers(&taper, 50.5, 61.5) && !covers(&taper, 50.5, 60.5));
+    }
+
+    #[test]
+    fn smoothed_ellipses_and_tapered_lines_stay_within_a_pixel() {
+        // Under Filter::Smooth a pixel deep inside is covered whole, and
+        // one whose center is more than a pixel outside not at all.
+        let shapes = [
+            draw(Shape::Ellipse, &[40.3, 30.7, 14.0, 5.0]).with_angle(0.7),
+            draw(Shape::Ellipse, &[90.0, 30.0, 0.4, 6.0]).with_angle(-1.2),
+            draw(Shape::Ellipse, &[20.0, 80.0, 9.0, 9.0]),
+            draw(Shape::TaperedLine, &[60.2, 60.9, 120.6, 90.3, 11.0, 2.5]),
+            draw(Shape::TaperedLine, &[10.0, 100.0, 50.0, 70.0, 0.3, 0.6]),
+            draw(Shape::TaperedLine, &[100.0, 20.0, 102.0, 21.0, 16.0, 3.0]),
+            draw(Shape::TaperedLine, &[70.0, 110.0, 70.0, 110.0, 2.0, 7.0]),
+        ];
+        let inside = |shape: &Draw, x: f32, y: f32| -> bool {
+            (0..16).any(|k| {
+                let t = k as f32 * std::f32::consts::PI / 8.0;
+                [0.0f32, 0.5, 1.0]
+                    .iter()
+                    .any(|r| covers(shape, x + r * t.cos(), y + r * t.sin()))
+            })
+        };
+        for shape in shapes {
+            let mut smooth = shape.clone();
+            smooth.state.filter = FilterMode::Smooth;
+            let frame = Frame {
+                width: 128,
+                height: 128,
+                background: [0, 0, 0, 255],
+                view: ViewConfig::default(),
+                draws: vec![smooth],
+            };
+            let picture = render(&frame, 128, 128);
+            let mut whole = 0;
+            for j in 0..128u32 {
+                for i in 0..128u32 {
+                    let at = (j * 128 + i) as usize * 4;
+                    let (x, y) = (i as f32 + 0.5, j as f32 + 0.5);
+                    if picture.rgba[at] != 0 {
+                        assert!(inside(&shape, x, y), "{shape:?} at {i}, {j}");
+                    }
+                    let deep = (0..16).all(|k| {
+                        let t = k as f32 * std::f32::consts::PI / 8.0;
+                        covers(&shape, x + 1.5 * t.cos(), y + 1.5 * t.sin())
+                    });
+                    if deep {
+                        assert_eq!(
+                            (
+                                &picture.rgba[at..at + 3],
+                                picture.layers[(j * 128 + i) as usize]
+                            ),
+                            (&[255u8, 255, 255][..], 0),
+                            "{shape:?} at {i}, {j}"
+                        );
+                        whole += 1;
+                    }
+                }
+            }
+            let thin = match shape.shape {
+                Shape::Ellipse => shape.n[2].min(shape.n[3]) < 1.5,
+                _ => shape.n[4].max(shape.n[5]) < 3.0,
+            };
+            assert!(thin || whole > 0, "{shape:?} has no pixel deep inside");
+        }
+    }
+
+    /// `tests/run/taper_seam.12am` draws one opaque branch twice under
+    /// `Filter::Smooth`: as two triangles sharing a diagonal, which let the
+    /// sky show through along it at least a pixel inside the branch, and as
+    /// one tapered line, whose every pixel at least a pixel inside it is
+    /// the fill color.
+    #[test]
+    fn a_tapered_line_has_no_seam() {
+        let answer =
+            std::fs::read_to_string("tests/run/taper_seam.draws").expect("read taper_seam.draws");
+        let frame = parse(&answer).expect("a `draws` answer");
+        let [first, second, line] = &frame.draws[..] else {
+            panic!("three draws")
+        };
+        assert_eq!(
+            (first.shape, second.shape),
+            (Shape::Triangle, Shape::Triangle)
+        );
+        assert_eq!(line.shape, Shape::TaperedLine);
+        let picture = render(&frame, frame.width, frame.height);
+        let fill = &line.color[..3];
+        let at = |i: u32, j: u32| ((j * frame.width + i) * 4) as usize;
+        let point = |x: f32, y: f32| (f64::from(x), f64::from(y));
+        // The trapezoid a, b, c, d, the first triangle a, b, c and the
+        // second a, c, d; how far inside it a point is, in pixels.
+        let corners = [
+            point(first.n[0], first.n[1]),
+            point(first.n[2], first.n[3]),
+            point(first.n[4], first.n[5]),
+            point(second.n[4], second.n[5]),
+        ];
+        let cross = |o: (f64, f64), p: (f64, f64), q: (f64, f64)| {
+            (p.0 - o.0) * (q.1 - o.1) - (p.1 - o.1) * (q.0 - o.0)
+        };
+        let turn = cross(corners[0], corners[1], corners[2]).signum();
+        let depth = |q: (f64, f64)| -> f64 {
+            (0..4)
+                .map(|k| {
+                    let (u, v) = (corners[k], corners[(k + 1) % 4]);
+                    turn * cross(u, v, q) / ((v.0 - u.0).hypot(v.1 - u.1))
+                })
+                .fold(f64::INFINITY, f64::min)
+        };
+        let (a, c) = (corners[0], corners[2]);
+        let mut seam = 0;
+        for j in 0..frame.height {
+            for i in 0..frame.width {
+                let q = (f64::from(i) + 0.5, f64::from(j) + 0.5);
+                let on_diagonal = cross(a, c, q).abs() / (c.0 - a.0).hypot(c.1 - a.1) <= 0.5;
+                if depth(q) >= 1.0 && on_diagonal && picture.rgba[at(i, j)..at(i, j) + 3] != *fill {
+                    seam += 1;
+                }
+            }
+        }
+        assert!(seam > 0, "the triangles leave no seam");
+
+        // How far outside the tapered line a point is, in pixels.
+        let (p1, p2) = (point(line.n[0], line.n[1]), point(line.n[2], line.n[3]));
+        let (r1, r2) = (f64::from(line.n[4]) * 0.5, f64::from(line.n[5]) * 0.5);
+        let h = (p2.0 - p1.0).hypot(p2.1 - p1.1);
+        let u = ((p2.0 - p1.0) / h, (p2.1 - p1.1) / h);
+        let m = (r1 - r2) / h;
+        let k = (1.0 - m * m).sqrt();
+        let outside = |q: (f64, f64)| -> f64 {
+            let d = (q.0 - p1.0, q.1 - p1.1);
+            let lx = (-d.0 * u.1 + d.1 * u.0).abs();
+            let ly = d.0 * u.0 + d.1 * u.1;
+            let e = ly * k - lx * m;
+            if e < 0.0 {
+                lx.hypot(ly) - r1
+            } else if e > k * h {
+                lx.hypot(ly - h) - r2
+            } else {
+                lx * k + ly * m - r1
+            }
+        };
+        let mut deep = 0;
+        for j in 0..frame.height {
+            for i in 0..frame.width {
+                let q = (f64::from(i) + 0.5, f64::from(j) + 0.5);
+                if outside(q) <= -1.0 {
+                    assert_eq!(&picture.rgba[at(i, j)..at(i, j) + 3], fill, "at {i}, {j}");
+                    deep += 1;
+                }
+            }
+        }
+        assert!(deep > 100, "{deep} pixels inside the tapered line");
+    }
+
+    #[test]
+    fn ellipses_and_tapered_lines_are_read() {
+        let frame = parse(
+            "draws: 1 tick, 64x48, 4 draws\n  \
+             Window.background = Color(0, 0, 0, 255)\n  \
+             Draw.ellipse(10.0, 12.5, 4.0, 2.0, Color(1, 2, 3, 255))\n  \
+             Draw.ellipse(10.0, 12.5, 4.0, 2.0, Color(1, 2, 3, 255), angle: -0.0, z: 2.0)\n  \
+             Draw.line(1.0, 2.0, 3.0, 4.0, 5.0, Color(1, 2, 3, 255), end_width: 0.5)\n  \
+             Draw.line(1.0, 2.0, 3.0, 4.0, 5.0, Color(1, 2, 3, 255), end_width: NaN, z: -1.0)\n",
+        )
+        .unwrap();
+        let shapes: Vec<Shape> = frame.draws.iter().map(|d| d.shape).collect();
+        assert_eq!(
+            shapes,
+            [
+                Shape::Ellipse,
+                Shape::Ellipse,
+                Shape::TaperedLine,
+                Shape::TaperedLine
+            ]
+        );
+        assert_eq!(frame.draws[0].n, [10.0, 12.5, 4.0, 2.0, 0.0, 0.0]);
+        assert_eq!(frame.draws[0].angle, None);
+        assert_eq!(frame.draws[1].angle.unwrap().to_bits(), (-0.0f32).to_bits());
+        assert_eq!(frame.draws[1].z, Some(2.0));
+        assert_eq!(frame.draws[2].n, [1.0, 2.0, 3.0, 4.0, 5.0, 0.5]);
+        assert!(frame.draws[3].n[5].is_nan());
+        assert_eq!(frame.draws[3].z, Some(-1.0));
+        for wrong in [
+            "  Draw.ellipse(1.0, 2.0, 3.0, Color(0, 0, 0, 255))",
+            "  Draw.circle(1.0, 2.0, 3.0, Color(0, 0, 0, 255), end_width: 1.0)",
+            "  Draw.ellipse(1.0, 2.0, 3.0, 4.0, Color(0, 0, 0, 255), end_width: 1.0)",
+            "  Draw.line(1.0, 2.0, 3.0, 4.0, 5.0, Color(0, 0, 0, 255), angle: 1.0)",
+            "  Draw.line(1.0, 2.0, 3.0, 4.0, 5.0, Color(0, 0, 0, 255), end_width: 1.0, end_width: 2.0)",
+        ] {
+            let answer = format!(
+                "draws: 1 tick, 2x2, 1 draw\n  Window.background = Color(0, 0, 0, 255)\n{wrong}\n"
+            );
+            assert!(parse(&answer).is_err(), "{wrong}");
+        }
     }
 
     impl Draw {

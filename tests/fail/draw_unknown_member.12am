@@ -6,7 +6,7 @@ system show
   Draw.rectangle(0, 0, 4, 4, Color(1, 1, 1))
   Draw.square(0, 0, 4, 4, Color(1, 1, 1))
   Draw.box(0, 0, 4, 4, Color(1, 1, 1))
-  Draw.ellipse(0, 0, 4, Color(1, 1, 1))
+  Draw.oval(0, 0, 4, Color(1, 1, 1))
   Draw.disc(0, 0, 4, Color(1, 1, 1))
   Draw.point(0, 0, Color(1, 1, 1))
   Draw.pixel(0, 0, Color(1, 1, 1))

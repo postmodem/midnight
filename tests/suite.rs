@@ -1633,8 +1633,8 @@ fn compare_draws(expected: &str, actual: &str, tolerance: Option<f64>) -> Result
         ));
     }
     // A line that draws: `  Draw.NAME(` and the shape's numbers, then
-    // `Color(...)`, optionally `, angle: N` on `rect`/`image`, and optionally
-    // `, z: N` on any shape.
+    // `Color(...)`, optionally `, angle: N` on `rect`/`image`/`ellipse` or
+    // `, end_width: N` on `line`, and optionally `, z: N` on any shape.
     fn parts(line: &str) -> Option<(&str, Vec<&str>, &str, bool, bool)> {
         let rest = line.strip_prefix("  Draw.")?.strip_suffix(')')?;
         let (name, rest) = rest.split_once('(')?;
@@ -1645,18 +1645,23 @@ fn compare_draws(expected: &str, actual: &str, tolerance: Option<f64>) -> Result
             Some((head, z)) => (head, Some(z)),
             None => (after_color, None),
         };
-        let (color, rotated) = if matches!(name, "rect" | "image")
-            && let Some((color, angle)) = before_z.split_once(", angle: ")
-        {
-            numbers.push(angle);
-            (color, true)
-        } else {
-            (before_z, false)
+        let option = match name {
+            "rect" | "image" | "ellipse" => Some(", angle: "),
+            "line" => Some(", end_width: "),
+            _ => None,
+        };
+        let split = option.and_then(|option| Some((before_z.split_once(option)?, option)));
+        let (color, named) = match split {
+            Some(((color, value), _)) => {
+                numbers.push(value);
+                (color, true)
+            }
+            None => (before_z, false),
         };
         if let Some(z) = z_opt {
             numbers.push(z);
         }
-        Some((name, numbers, color, rotated, z_opt.is_some()))
+        Some((name, numbers, color, named, z_opt.is_some()))
     }
     let mut largest: f64 = 0.0;
     for (index, (expected, actual)) in expected.lines().zip(actual.lines()).enumerate() {
@@ -3177,6 +3182,77 @@ World.run
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// GPU mode: `tests/run/oriented_quads.12am`, built with
+/// `-DMN_RECORDS_CAP=4` so that `records_send` sends its records four at a
+/// time, agrees with the reference renderer at a scale of 1 and of 1.5, in
+/// both build modes: no kind's quadrilateral loses a pixel, chunk by chunk.
+#[test]
+fn window_records_cap_keeps_oriented_quads() {
+    let Some(device) = Device::from_env() else {
+        return;
+    };
+    let base_flags = std::env::var("MIDNIGHT_GPU_FLAGS")
+        .expect("GPU mode needs MIDNIGHT_GPU_FLAGS, which the dev shell and the flake set");
+    let capped_flags = format!("{base_flags} -DMN_RECORDS_CAP=4");
+    let dir = scratch("records-cap-quads");
+    let source = PathBuf::from("tests/run/oriented_quads.12am");
+    let assets = load_program_assets(&source, &dir.join("assets")).expect("the program's images");
+    let commands =
+        std::fs::read_to_string(source.with_extension("drive")).expect("read the commands");
+    for mode in MODES {
+        let exe = std::path::absolute(exe_path(&dir, &source, mode)).expect("absolute path");
+        let mut cmd = midnight();
+        cmd.arg("build").arg(&source).arg("-o").arg(&exe);
+        if mode == Mode::Debug {
+            cmd.arg("--debug");
+        }
+        cmd.env("MIDNIGHT_GPU_FLAGS", &capped_flags);
+        let out = cmd.output().expect("build oriented_quads");
+        assert!(
+            out.status.success(),
+            "build ({mode:?}) failed:\n{}",
+            text(&out.stderr)
+        );
+        for scale in [None, Some("1.5")] {
+            let files = dir.join(format!("run-{mode:?}-{}", scale.unwrap_or("1")));
+            std::fs::create_dir_all(&files).expect("create capture dir");
+            let drive = files.join("commands.drive");
+            let given = match scale {
+                Some(scale) => format!("scale {scale}\n{commands}"),
+                None => commands.clone(),
+            };
+            let run_given = |given: &str| -> TimedRun {
+                std::fs::write(&drive, given).expect("write the commands");
+                let mut command = Command::new(&exe);
+                command
+                    .env("MIDNIGHT_WINDOW", "headless")
+                    .env("MIDNIGHT_DRIVE", &drive);
+                no_display(&mut command);
+                on_device(&mut command, device);
+                command.current_dir(&files);
+                let mut run = run_within(&mut command, RUN_LIMIT);
+                device_said(&mut run, device).expect("device info");
+                assert_eq!(
+                    (run.status, run.stderr.as_str()),
+                    (Some(0), ""),
+                    "oriented_quads ({mode:?}, scale {scale:?}) failed:\n--- answers\n{}",
+                    run.drive
+                );
+                run
+            };
+            let mut run = run_given(&given);
+            if let Some(paged) = with_pages(&given, &run.drive) {
+                run = run_given(&paged);
+            }
+            let count = check_drawn(&run.drive, &files, &assets).unwrap_or_else(|e| {
+                panic!("oriented_quads ({mode:?}, scale {scale:?}) mismatch: {e}");
+            });
+            assert_eq!(count, 2);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The CRC-32 of PNG and of zlib's gzip.
 fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = !0u32;
@@ -3413,7 +3489,8 @@ fn frame_crc(width: u32, height: u32, rgb: [u8; 3]) -> u32 {
 
 /// The CRCs in the `.frames` files of the frame programs are those of the
 /// colors the programs paint: in `frame_bytes`, every value of a byte in
-/// each of red, green and blue.
+/// each of red, green and blue, and in `taper_frames`, the reference
+/// renderer's pictures of its `draws` answers.
 #[test]
 fn frames_are_the_colors_painted() {
     let answers = std::fs::read_to_string("tests/run/frame_bytes.frames").expect("read answers");
@@ -3439,6 +3516,27 @@ fn frames_are_the_colors_painted() {
     ]
     .map(|(file, width, height, rgb)| (file, width, height, frame_crc(width, height, rgb)));
     assert_eq!(captures, painted);
+
+    // Opaque tapered lines and ellipses under `Filter::Crisp`: each capture
+    // is the reference renderer's picture of the `draws` answer before it.
+    let draws = std::fs::read_to_string("tests/run/taper_frames.draws").expect("read draws");
+    let mut frames: Vec<String> = Vec::new();
+    for line in draws.lines() {
+        if line.starts_with("draws: ") {
+            frames.push(String::new());
+        }
+        let frame = frames.last_mut().expect("a `draws` answer first");
+        frame.push_str(line);
+        frame.push('\n');
+    }
+    let answers = std::fs::read_to_string("tests/run/taper_frames.frames").expect("read answers");
+    let captures: Vec<(&str, u32, u32, u32)> = answers.lines().filter_map(capture_answer).collect();
+    assert_eq!(captures.len(), frames.len());
+    for ((file, width, height, crc), frame) in captures.iter().zip(&frames) {
+        let frame = render::parse(frame).expect("a `draws` answer");
+        let painted = crc32(&render::render(&frame, *width, *height).rgba);
+        assert_eq!(*crc, painted, "{file}");
+    }
 }
 
 /// `runtime/font.txt` has the form and the glyphs the spec gives it, and

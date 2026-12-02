@@ -1279,6 +1279,12 @@ void mn_json_image(MnBuilder *b, MnImage img);
  *
  * A draw of a rotated rectangle, of kind MN_DRAW_RECT_ROTATED, holds x, y,
  * width and height in n[0] to n[3], angle in n[4], and zero in n[5].
+ *
+ * A draw of an ellipse, of kind MN_DRAW_ELLIPSE, holds x, y, rx and ry in
+ * n[0] to n[3] and zero in n[4] and n[5]; one with `angle:`, of kind
+ * MN_DRAW_ELLIPSE_ROTATED, holds its angle in n[4]. A tapered line, of kind
+ * MN_DRAW_LINE_TAPERED, holds x1, y1, x2, y2, width and end_width in n[0]
+ * to n[5].
  */
 
 enum {
@@ -1292,6 +1298,9 @@ enum {
     MN_DRAW_IMAGE = 7,         /* x, y, scale, then image.head and image.frame as u32 bits */
     MN_DRAW_IMAGE_ROTATED = 8, /* x, y, scale, image.head and image.frame as u32 bits, angle */
     MN_DRAW_RECT_ROTATED = 9,  /* x, y, width, height, angle */
+    MN_DRAW_ELLIPSE = 10,         /* x, y, rx, ry */
+    MN_DRAW_ELLIPSE_ROTATED = 11, /* x, y, rx, ry, angle */
+    MN_DRAW_LINE_TAPERED = 12,    /* x1, y1, x2, y2, width, end_width */
 };
 
 typedef struct MnDraw {

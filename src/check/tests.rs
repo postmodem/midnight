@@ -450,8 +450,9 @@ impl Dump<'_> {
                 shape,
                 args,
                 angle,
+                end_width,
                 z,
-                z_before_angle,
+                z_first,
                 ..
             } => {
                 let (color, rest) = args.split_last().expect("a draw has a color");
@@ -461,22 +462,17 @@ impl Dump<'_> {
                     self.list(rest),
                     self.expr(color)
                 );
-                let mut opts: Vec<String> = Vec::new();
-                if *z_before_angle {
-                    if let Some(z) = z {
-                        opts.push(format!("z: {}", self.expr(z)));
-                    }
-                    if let Some(angle) = angle {
-                        opts.push(format!("angle: {}", self.expr(angle)));
-                    }
+                let other = match (angle, end_width) {
+                    (Some(angle), _) => Some(format!("angle: {}", self.expr(angle))),
+                    (None, Some(end_width)) => Some(format!("end_width: {}", self.expr(end_width))),
+                    (None, None) => None,
+                };
+                let z = z.as_ref().map(|z| format!("z: {}", self.expr(z)));
+                let opts: Vec<String> = if *z_first {
+                    z.into_iter().chain(other).collect()
                 } else {
-                    if let Some(angle) = angle {
-                        opts.push(format!("angle: {}", self.expr(angle)));
-                    }
-                    if let Some(z) = z {
-                        opts.push(format!("z: {}", self.expr(z)));
-                    }
-                }
+                    other.into_iter().chain(z).collect()
+                };
                 for opt in opts {
                     out.push(' ');
                     out.push_str(&opt);

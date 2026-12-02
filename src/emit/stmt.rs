@@ -125,15 +125,17 @@ impl<'a> FnCx<'a, '_> {
                 shape,
                 args,
                 angle,
+                end_width,
                 z,
-                z_before_angle,
+                z_first,
                 ..
             } => self.draw(
                 *shape,
                 args,
-                angle.as_deref(),
+                angle.as_deref().or(end_width.as_deref()),
+                end_width.is_some(),
                 z.as_deref(),
-                *z_before_angle,
+                *z_first,
             ),
         }
         if analysis::leaves(stmt) {
@@ -1013,16 +1015,18 @@ impl<'a> FnCx<'a, '_> {
 
     /// A draw: its arguments in written order, then its record, filled at once;
     /// a draw of text or an image hands its arguments to the runtime.
+    /// `angle` is the draw's `angle:` or, when `tapered`, its `end_width:`.
     fn draw(
         &mut self,
         shape: Shape,
         args: &'a [Expr],
         angle: Option<&'a Expr>,
+        tapered: bool,
         z: Option<&'a Expr>,
-        z_before_angle: bool,
+        z_first: bool,
     ) {
         let mut exprs: Vec<&'a Expr> = args.iter().collect();
-        if z_before_angle {
+        if z_first {
             if let Some(z) = z {
                 exprs.push(z);
             }
@@ -1038,7 +1042,7 @@ impl<'a> FnCx<'a, '_> {
             }
         }
         let mut values = self.operands(&exprs, Want::Peek);
-        let (angle_val, z_val) = if z_before_angle {
+        let (angle_val, z_val) = if z_first {
             let a = angle.map(|_| values.pop().expect("a rotated draw has an angle"));
             let z = z.map(|_| values.pop().expect("a draw with z has a z key"));
             (a, z)
@@ -1136,8 +1140,13 @@ impl<'a> FnCx<'a, '_> {
         } else {
             self.line(&format!("MnDraw *const {record} = mn_draw();"));
         }
-        self.line(&format!("{record}->kind = {};", draw_kind(shape)));
-        for (index, num) in values.iter().enumerate() {
+        let kind = match (shape, &angle_val) {
+            (Shape::Ellipse, Some(_)) => "MN_DRAW_ELLIPSE_ROTATED",
+            (Shape::Line, Some(_)) if tapered => "MN_DRAW_LINE_TAPERED",
+            _ => draw_kind(shape),
+        };
+        self.line(&format!("{record}->kind = {kind};"));
+        for (index, num) in values.iter().chain(&angle_val).enumerate() {
             self.line(&format!("{record}->n[{index}] = (float)({});", num.c));
         }
         self.line(&format!(

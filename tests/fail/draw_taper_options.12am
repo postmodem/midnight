@@ -1,0 +1,24 @@
+# expect: `end_width:` is an option of `Draw.line` alone, given once and by name, and the names other toolkits give a line's second width name it
+# at: lines 8 to 23, each option or call
+
+WHITE = Color(255, 255, 255)
+Window.open("Taper", 64, 48)
+
+render system bad_taper
+  Draw.circle(10, 10, 5, WHITE, end_width: 2)
+  Draw.rect(0, 0, 4, 4, WHITE, end_width: 2)
+  Draw.ellipse(10, 10, 5, 3, WHITE, end_width: 2)
+  Draw.triangle(0, 0, 10, 0, 5, 10, WHITE, end_width: 2)
+  Draw.text(0, 0, "hi", 12, WHITE, end_width: 2)
+  Draw.line(0, 0, 10, 10, 4, WHITE, taper: 2)
+  Draw.line(0, 0, 10, 10, 4, WHITE, width2: 2)
+  Draw.line(0, 0, 10, 10, 4, WHITE, tip_width: 2)
+  Draw.line(0, 0, 10, 10, 4, WHITE, to_width: 2)
+  Draw.line(0, 0, 10, 10, 4, WHITE, end: 2)
+  Draw.line(0, 0, 10, 10, 4, WHITE, w2: 2)
+  Draw.line(0, 0, 10, 10, 4, WHITE, width_end: 2)
+  Draw.line(0, 0, 10, 10, 4, WHITE, end_width: 2, end_width: 3)
+  Draw.line(0, 0, 10, 10, 4, WHITE, foo: 2)
+  Draw.line(0, 0, 10, 10, WHITE, end_width: 2)
+  Draw.line(0, 0, 10, 10, 4, WHITE, end_width: "wide")
+end

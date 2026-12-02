@@ -943,6 +943,7 @@ impl Scanner<'_> {
                 shape,
                 args,
                 angle,
+                end_width,
                 z,
                 head,
                 ..
@@ -954,6 +955,9 @@ impl Scanner<'_> {
                 }
                 if let Some(angle) = angle {
                     self.expr(angle);
+                }
+                if let Some(end_width) = end_width {
+                    self.expr(end_width);
                 }
                 if let Some(z) = z {
                     self.expr(z);

@@ -1,0 +1,64 @@
+error: `Draw.ellipse` takes 5 arguments, but 4 were given
+ --> tests/fail/draw_ellipse_form.12am:8:3
+  |
+8 |   Draw.ellipse(10, 10, 5, WHITE)
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Draw.ellipse(x, y, rx, ry, color)`
+
+error: `Draw.ellipse` takes its angle by name
+ --> tests/fail/draw_ellipse_form.12am:9:3
+  |
+9 |   Draw.ellipse(10, 10, 5, 3, WHITE, 0.5)
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ write `Draw.ellipse(x, y, rx, ry, color, angle: a)`
+
+error: `Draw.ellipse` takes its angle by name
+  --> tests/fail/draw_ellipse_form.12am:10:3
+   |
+10 |   Draw.ellipse(10, 10, 5, 3, 0.5, WHITE)
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ write `Draw.ellipse(x, y, rx, ry, color, angle: a)`
+
+error: `Draw.ellipse` has no option `rotation`
+  --> tests/fail/draw_ellipse_form.12am:11:37
+   |
+11 |   Draw.ellipse(10, 10, 5, 3, WHITE, rotation: 0.5)
+   |                                     ^^^^^^^^ use `angle:` (in radians, clockwise)
+
+error: `Draw.ellipse` has no option `degrees`
+  --> tests/fail/draw_ellipse_form.12am:12:37
+   |
+12 |   Draw.ellipse(10, 10, 5, 3, WHITE, degrees: 30)
+   |                                     ^^^^^^^ use `angle:` in radians: `deg * Math::PI / 180.0`
+
+error: `Draw.ellipse` rotates around its center
+  --> tests/fail/draw_ellipse_form.12am:13:37
+   |
+13 |   Draw.ellipse(10, 10, 5, 3, WHITE, pivot: 1)
+   |                                     ^^^^^ offset `x` and `y` with `Math.cos` and `Math.sin` to rotate around another point
+
+error: `angle` was already given
+  --> tests/fail/draw_ellipse_form.12am:14:49
+   |
+14 |   Draw.ellipse(10, 10, 5, 3, WHITE, angle: 0.5, angle: 1.0)
+   |                                                 ^^^^^
+note: first given here
+  --> tests/fail/draw_ellipse_form.12am:14:37
+   |
+14 |   Draw.ellipse(10, 10, 5, 3, WHITE, angle: 0.5, angle: 1.0)
+   |                                     -----
+
+error: `Draw.ellipse` has no option `foo`
+  --> tests/fail/draw_ellipse_form.12am:15:37
+   |
+15 |   Draw.ellipse(10, 10, 5, 3, WHITE, foo: 1)
+   |                                     ^^^ only `angle:` and `z:` are given by name: `Draw.ellipse(x, y, rx, ry, color, angle: a, z: key)`
+
+error: `Draw.ellipse` takes 5 arguments before `angle:`, but 4 were given
+  --> tests/fail/draw_ellipse_form.12am:16:3
+   |
+16 |   Draw.ellipse(10, 10, 5, WHITE, angle: 0.5)
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Draw.ellipse(x, y, rx, ry, color, angle: a)`
+
+error: `Draw.ellipse` is a statement and has no value
+  --> tests/fail/draw_ellipse_form.12am:17:7
+   |
+17 |   x = Draw.ellipse(10, 10, 5, 3, WHITE)
+   |       ^^^^^^^^^^^^ a draw adds a shape to the frame; write it on a line of its own

@@ -1,0 +1,149 @@
+# Tapered lines and ellipses under each filter, on the screen in the first
+# frame and through a rotated Camera2D in the second: end widths larger,
+# smaller, equal and zero, one disc inside the other, ends at the same
+# point, tapered lines and ellipses at 64 angles at sub-pixel offsets,
+# ellipses with no angle and angles of 0, -0.0, a subnormal, NaN and
+# Infinity, rx equal to ry, thin ones, and ones that draw nothing; then
+# petals and twigs drawn by an ordinary, a GPU and a strict GPU render
+# system from the same components.
+
+resource State
+  turned: Bool = false
+end
+
+component Petal
+  x: Float32
+  y: Float32
+  rx: Float32
+  ry: Float32
+  a: Float32
+end
+
+component Twig
+  x1: Float32
+  y1: Float32
+  x2: Float32
+  y2: Float32
+  w: Float32
+  ew: Float32
+end
+
+def nan -> Float
+  0.0 / 0.0
+end
+
+def inf -> Float
+  1.0 / 0.0
+end
+
+def neg_zero -> Float
+  -0.0
+end
+
+def specimens(ox: Float, oy: Float)
+  wood = Color(120, 80, 50)
+  Draw.line(ox + 6.0, oy + 6.0, ox + 34.0, oy + 12.0, 3.0, wood, end_width: 9.0)
+  Draw.line(ox + 40.0, oy + 6.0, ox + 68.0, oy + 15.0, 9.0, Color(90, 140, 60), end_width: 2.0)
+  Draw.line(ox + 74.0, oy + 7.0, ox + 102.0, oy + 13.0, 5.0, Color(60, 110, 200), end_width: 5.0)
+  Draw.line(ox + 108.0, oy + 6.0, ox + 132.0, oy + 16.0, 6.0, Color(200, 70, 90), end_width: 0.0)
+  Draw.line(ox + 136.0, oy + 16.0, ox + 156.0, oy + 4.0, 0.0, Color(230, 190, 60), end_width: 6.0)
+  Draw.line(ox + 10.0, oy + 28.0, ox + 13.0, oy + 29.0, 14.0, Color(150, 100, 200, 180), end_width: 4.0)
+  Draw.line(ox + 30.25, oy + 26.5, ox + 30.25, oy + 26.5, 4.0, Color(240, 240, 240), end_width: 9.0)
+  Draw.line(ox + 40.3, oy + 24.7, ox + 70.6, oy + 31.2, 0.4, Color(250, 250, 250), end_width: 0.9)
+  Draw.line(ox + 76.0, oy + 22.0, ox + 104.0, oy + 34.0, 7.0, Color(80, 200, 180, 140), end_width: 2.5, z: 1.0)
+  Draw.line(ox + 76.0, oy + 34.0, ox + 104.0, oy + 22.0, 2.0, Color(200, 200, 80, 140), z: -1.0, end_width: 6.0)
+  Draw.line(ox + 110.0, oy + 22.0, ox + 140.0, oy + 34.0, 0.0, Color(255, 0, 0), end_width: 0.0)
+  Draw.line(ox + 110.0, oy + 22.0, ox + 140.0, oy + 34.0, -1.0, Color(255, 0, 0), end_width: 4.0)
+  Draw.line(ox + 110.0, oy + 22.0, ox + 140.0, oy + 34.0, 4.0, Color(255, 0, 0), end_width: -1.0)
+  Draw.line(ox + 110.0, oy + 22.0, ox + 140.0, oy + 34.0, 4.0, Color(255, 0, 0), end_width: nan)
+  Draw.line(ox + 110.0, nan, ox + 140.0, oy + 34.0, 4.0, Color(255, 0, 0), end_width: 3.0)
+
+  leaf = Color(70, 160, 80)
+  Draw.ellipse(ox + 8.0, oy + 46.0, 6.0, 3.0, leaf)
+  Draw.ellipse(ox + 22.0, oy + 46.0, 6.0, 3.0, leaf, angle: 0.0)
+  Draw.ellipse(ox + 36.0, oy + 46.0, 6.0, 3.0, leaf, angle: neg_zero)
+  Draw.ellipse(ox + 50.0, oy + 46.0, 6.0, 3.0, leaf, angle: 1.0e-42)
+  Draw.ellipse(ox + 64.0, oy + 46.0, 6.0, 3.0, Color(255, 0, 0), angle: nan)
+  Draw.ellipse(ox + 64.0, oy + 46.0, 6.0, 3.0, Color(255, 0, 0), angle: inf)
+  Draw.ellipse(ox + 64.0, oy + 46.0, 6.0, 3.0, Color(255, 0, 0), angle: -inf)
+  Draw.ellipse(ox + 78.0, oy + 46.0, 5.0, 5.0, Color(220, 200, 90))
+  Draw.ellipse(ox + 92.0, oy + 46.0, 6.0, 0.3, Color(250, 250, 250), angle: 0.4)
+  Draw.ellipse(ox + 106.0, oy + 46.0, 0.35, 6.0, Color(250, 250, 250))
+  Draw.ellipse(ox + 120.0, oy + 46.0, 0.0, 4.0, Color(255, 0, 0))
+  Draw.ellipse(ox + 120.0, oy + 46.0, 4.0, -1.0, Color(255, 0, 0), angle: 0.3)
+  Draw.ellipse(ox + 136.0, oy + 46.0, 9.0, 4.0, Color(90, 120, 230, 150), angle: -0.7, z: -2.0)
+  Draw.ellipse(ox + 140.0, oy + 44.0, 5.0, 2.0, Color(230, 120, 90, 150), z: -0.5)
+  Draw.ellipse(ox + 150.0, oy + 46.0, 6.0, 3.0, Color(230, 230, 230), angle: 1.0e20)
+
+  i = 0
+  while i < 64
+    t = i.to_f * Math::PI / 32.0
+    col = i % 8
+    row = i / 8
+    ex = ox + 7.0 + col.to_f * 8.0 + i.to_f * 0.037
+    ey = oy + 60.0 + row.to_f * 7.0 + i.to_f * 0.051
+    Draw.ellipse(ex, ey, 3.6, 1.5, Color(60 + i * 3, 180 - i * 2, 90), angle: t)
+    cx = ox + 118.0 + i.to_f * 0.013
+    cy = oy + 88.0 - i.to_f * 0.021
+    Draw.line(cx + Math.cos(t) * 7.0, cy + Math.sin(t) * 7.0, cx + Math.cos(t) * 30.0, cy + Math.sin(t) * 30.0, 2.6, Color(150 + i, 100, 60), end_width: 0.8)
+    i += 1
+  end
+end
+
+render system crisp, layer: 0, when: !State.turned
+  specimens(0.0, 0.0)
+end
+
+render system pixel, layer: 0, filter: Filter::Pixel, when: !State.turned
+  specimens(160.0, 0.0)
+end
+
+render system smooth, layer: 0, filter: Filter::Smooth, when: !State.turned
+  specimens(320.0, 0.0)
+end
+
+render system crisp_turned, layer: 0, camera: Camera2D(x: 240.0, y: 60.0, zoom: 1.15, angle: 0.3), when: State.turned
+  specimens(0.0, 0.0)
+end
+
+render system pixel_turned, layer: 0, camera: Camera2D(x: 240.0, y: 60.0, zoom: 1.15, angle: 0.3), filter: Filter::Pixel, when: State.turned
+  specimens(160.0, 0.0)
+end
+
+render system smooth_turned, layer: 0, camera: Camera2D(x: 240.0, y: 60.0, zoom: 1.15, angle: 0.3), filter: Filter::Smooth, when: State.turned
+  specimens(320.0, 0.0)
+end
+
+render system petals, layer: 1
+  every Petal do |p|
+    Draw.ellipse(p.x, p.y, p.rx, p.ry, Color(240, 150, 190), angle: p.a)
+  end
+end
+
+gpu render system petals_gpu, layer: 1
+  every Petal do |p|
+    Draw.ellipse(p.x + 120.0, p.y, p.rx, p.ry, Color(150, 200, 240), angle: p.a)
+    Draw.ellipse(p.x + 120.0, p.y + 14.0, p.rx, p.ry, Color(150, 200, 240, 160)) if p.a > 0.0
+  end
+end
+
+strict gpu render system twigs_gpu, layer: 1, filter: Filter::Smooth
+  every Twig do |t|
+    Draw.line(t.x1, t.y1, t.x2, t.y2, t.w, Color(110, 75, 45), end_width: t.ew)
+  end
+end
+
+system turn
+  State.turned = Time.tick >= 1
+end
+
+i = 0
+while i < 6
+  spawn Petal(x: 12.0 + i.to_f * 17.3, y: 136.0, rx: 7.0, ry: 2.5 + i.to_f * 0.4, a: i.to_f * 0.61 - 1.2)
+  spawn Twig(x1: 250.0 + i.to_f * 35.0, y1: 152.0, x2: 270.0 + i.to_f * 35.0, y2: 128.0 + i.to_f * 0.37, w: 6.0 - i.to_f, ew: i.to_f * 0.9)
+  i += 1
+end
+Window.background = Color(24, 28, 36)
+Window.open("TaperEllipse", 480, 160)
+World.run
+puts "done"

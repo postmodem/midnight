@@ -424,7 +424,8 @@ fn draw_image_emits_mn_draw_image() {
             ],
             angle: None,
             z: None,
-            z_before_angle: false,
+            end_width: None,
+            z_first: false,
             head: S,
         }),
     ]));

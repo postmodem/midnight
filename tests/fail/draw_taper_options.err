@@ -1,0 +1,100 @@
+error: `Draw.circle` has no option `end_width`
+ --> tests/fail/draw_taper_options.12am:8:33
+  |
+8 |   Draw.circle(10, 10, 5, WHITE, end_width: 2)
+  |                                 ^^^^^^^^^ taper a line: `Draw.line(x1, y1, x2, y2, width, color, end_width: w)`
+
+error: `Draw.rect` has no option `end_width`
+ --> tests/fail/draw_taper_options.12am:9:32
+  |
+9 |   Draw.rect(0, 0, 4, 4, WHITE, end_width: 2)
+  |                                ^^^^^^^^^ taper a line: `Draw.line(x1, y1, x2, y2, width, color, end_width: w)`
+
+error: `Draw.ellipse` has no option `end_width`
+  --> tests/fail/draw_taper_options.12am:10:37
+   |
+10 |   Draw.ellipse(10, 10, 5, 3, WHITE, end_width: 2)
+   |                                     ^^^^^^^^^ taper a line: `Draw.line(x1, y1, x2, y2, width, color, end_width: w)`
+
+error: `Draw.triangle` has no option `end_width`
+  --> tests/fail/draw_taper_options.12am:11:44
+   |
+11 |   Draw.triangle(0, 0, 10, 0, 5, 10, WHITE, end_width: 2)
+   |                                            ^^^^^^^^^ taper a line: `Draw.line(x1, y1, x2, y2, width, color, end_width: w)`
+
+error: `Draw.text` has no option `end_width`
+  --> tests/fail/draw_taper_options.12am:12:36
+   |
+12 |   Draw.text(0, 0, "hi", 12, WHITE, end_width: 2)
+   |                                    ^^^^^^^^^ taper a line: `Draw.line(x1, y1, x2, y2, width, color, end_width: w)`
+
+error: `Draw.line` has no option `taper`
+  --> tests/fail/draw_taper_options.12am:13:37
+   |
+13 |   Draw.line(0, 0, 10, 10, 4, WHITE, taper: 2)
+   |                                     ^^^^^ write `end_width: w`
+
+error: `Draw.line` has no option `width2`
+  --> tests/fail/draw_taper_options.12am:14:37
+   |
+14 |   Draw.line(0, 0, 10, 10, 4, WHITE, width2: 2)
+   |                                     ^^^^^^ write `end_width: w`
+
+error: `Draw.line` has no option `tip_width`
+  --> tests/fail/draw_taper_options.12am:15:37
+   |
+15 |   Draw.line(0, 0, 10, 10, 4, WHITE, tip_width: 2)
+   |                                     ^^^^^^^^^ write `end_width: w`
+
+error: `Draw.line` has no option `to_width`
+  --> tests/fail/draw_taper_options.12am:16:37
+   |
+16 |   Draw.line(0, 0, 10, 10, 4, WHITE, to_width: 2)
+   |                                     ^^^^^^^^ write `end_width: w`
+
+error: `Draw.line` has no option `end`
+  --> tests/fail/draw_taper_options.12am:17:37
+   |
+17 |   Draw.line(0, 0, 10, 10, 4, WHITE, end: 2)
+   |                                     ^^^ write `end_width: w`
+
+error: `Draw.line` has no option `w2`
+  --> tests/fail/draw_taper_options.12am:18:37
+   |
+18 |   Draw.line(0, 0, 10, 10, 4, WHITE, w2: 2)
+   |                                     ^^ write `end_width: w`
+
+error: `Draw.line` has no option `width_end`
+  --> tests/fail/draw_taper_options.12am:19:37
+   |
+19 |   Draw.line(0, 0, 10, 10, 4, WHITE, width_end: 2)
+   |                                     ^^^^^^^^^ write `end_width: w`
+
+error: `end_width` was already given
+  --> tests/fail/draw_taper_options.12am:20:51
+   |
+20 |   Draw.line(0, 0, 10, 10, 4, WHITE, end_width: 2, end_width: 3)
+   |                                                   ^^^^^^^^^
+note: first given here
+  --> tests/fail/draw_taper_options.12am:20:37
+   |
+20 |   Draw.line(0, 0, 10, 10, 4, WHITE, end_width: 2, end_width: 3)
+   |                                     ---------
+
+error: `Draw.line` has no option `foo`
+  --> tests/fail/draw_taper_options.12am:21:37
+   |
+21 |   Draw.line(0, 0, 10, 10, 4, WHITE, foo: 2)
+   |                                     ^^^ only `end_width:` and `z:` are given by name: `Draw.line(x1, y1, x2, y2, width, color, end_width: w, z: key)`
+
+error: `Draw.line` takes 6 arguments before `end_width:`, but 5 were given
+  --> tests/fail/draw_taper_options.12am:22:3
+   |
+22 |   Draw.line(0, 0, 10, 10, WHITE, end_width: 2)
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Draw.line(x1, y1, x2, y2, width, color, end_width: w)`
+
+error: expected `Float`, found `String`
+  --> tests/fail/draw_taper_options.12am:23:48
+   |
+23 |   Draw.line(0, 0, 10, 10, 4, WHITE, end_width: "wide")
+   |                                                ^^^^^^

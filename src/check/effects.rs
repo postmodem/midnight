@@ -317,13 +317,22 @@ impl<'p> Scan<'_, 'p> {
             StmtKind::ViewReset => {
                 self.effect(EffectKind::Does(Deed::ViewReset), span);
             }
-            StmtKind::Draw { args, angle, z, .. } => {
+            StmtKind::Draw {
+                args,
+                angle,
+                end_width,
+                z,
+                ..
+            } => {
                 self.effect(EffectKind::Draw, span);
                 for arg in args {
                     self.expr(arg, depth);
                 }
                 if let Some(angle) = angle {
                     self.expr(angle, depth);
+                }
+                if let Some(end_width) = end_width {
+                    self.expr(end_width, depth);
                 }
                 if let Some(z) = z {
                     self.expr(z, depth);
@@ -789,10 +798,19 @@ impl Weigher<'_> {
                 total.plus(8)
             }
             StmtKind::ViewReset => Poly::constant(8),
-            StmtKind::Draw { args, angle, z, .. } => {
+            StmtKind::Draw {
+                args,
+                angle,
+                end_width,
+                z,
+                ..
+            } => {
                 let mut total = self.exprs(args, locals);
                 if let Some(angle) = angle {
                     total.add(self.expr(angle, locals));
+                }
+                if let Some(end_width) = end_width {
+                    total.add(self.expr(end_width, locals));
                 }
                 if let Some(z) = z {
                     total.add(self.expr(z, locals));
