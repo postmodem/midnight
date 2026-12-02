@@ -1,11 +1,12 @@
 # SHAPES shapes of about 16 by 16 points, the four kinds in turn, drawn by
-# a GPU system in a window of 1920 by 1080 at a scale of 1, for TICKS
-# ticks with no pause between them. Prints the time per tick.
+# a GPU render system in a window of 1920 by 1080 at a scale of 1, for
+# TICKS ticks with no pause between them. Prints the time per tick.
 #
 # bench/draws.sh runs it with SHAPES set to several numbers, shown in the
 # compositor of the window tests and headless. A headless window makes no
-# picture, so the difference of the two is what a frame of these shapes
-# costs the device: the next frame waits for the one before.
+# frame and runs no render system, so the difference of the two is what a
+# frame of these shapes adds to a tick: making its list and drawing it,
+# since the next frame waits for the one before.
 
 SHAPES = 100_000
 TICKS = 200

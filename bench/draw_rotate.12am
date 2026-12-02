@@ -1,6 +1,6 @@
 # DRAWS opaque 16 by 16 images or rectangles, rotated or upright, drawn by a
-# GPU system in a window of 1920 by 1080 at a scale of 1, for TICKS ticks with
-# no pause between them. Prints the time per tick.
+# GPU render system in a window of 1920 by 1080 at a scale of 1, for TICKS
+# ticks with no pause between them. Prints the time per tick.
 #
 # bench/draws.sh runs it with DRAWS, IMAGES and ROTATED set to several values,
 # shown in the compositor of the window tests and headless.

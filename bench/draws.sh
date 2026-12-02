@@ -4,8 +4,8 @@
 #   nix develop -c bash tests/window/compositor.sh bash bench/draws.sh
 #
 # bench/draw_frame.12am runs with 0, 10,000, 100,000 and 1,000,000 shapes,
-# drawn by its GPU system and, as a second program, by the same system
-# made ordinary, whose list is sent to the device every tick. Then
+# drawn by its GPU render system and, as a second program, by the same
+# system made ordinary, whose list is sent to the device every frame. Then
 # bench/draw_text.12am runs with 0, 10,000 and 100,000 characters of
 # text, in lines of 40 at 24 points, drawn by an ordinary system. Then
 # bench/draw_image.12am runs with 0, 10,000, 100,000 and 1,000,000 opaque
@@ -15,9 +15,10 @@
 # rotated 16 by 16 rectangles and images, drawn by its GPU system and by an
 # ordinary one. Each
 # runs RUNS times (default 3) with its window shown and headless, and the
-# fastest run of each counts. A headless window makes no picture, so
-# "frame" is shown minus headless: the time a frame of those shapes adds
-# to a tick. The device is the one the Vulkan loader finds, which a
+# fastest run of each counts. A headless window makes no frame and runs
+# no render system, so "frame" is shown minus headless: the time a frame
+# of those draws adds to a tick, the render systems making its list and
+# the device drawing it. The device is the one the Vulkan loader finds, which a
 # VK_DRIVER_FILES the caller sets chooses; for Mesa's llvmpipe, set
 # MIDNIGHT_GPU=software and RENDERER=pixman too, so that the programs may
 # use it and the compositor draws on the CPU. MIDNIGHT
@@ -59,7 +60,7 @@ for shapes in 0 10000 100000 1000000; do
     if [ "$side" = gpu ]; then
       sed "s/^SHAPES = .*/SHAPES = $shapes/" "$here/bench/draw_frame.12am" > "$work/$name.12am"
     else
-      sed -e "s/^SHAPES = .*/SHAPES = $shapes/" -e 's/^gpu system show/system show/' \
+      sed -e "s/^SHAPES = .*/SHAPES = $shapes/" -e 's/^gpu render system show/render system show/' \
         "$here/bench/draw_frame.12am" > "$work/$name.12am"
     fi
     "${midnight[@]}" build "$work/$name.12am" -o "$work/$name"
@@ -99,7 +100,7 @@ for spec in 0:false 10000:false 100000:false 1000000:false 10000:true; do
         "$here/bench/draw_image.12am" > "$work/$name.12am"
     else
       sed -e "s/^IMAGES = .*/IMAGES = $images/" -e "s/^BACKDROP = .*/BACKDROP = $backdrop/" \
-        -e 's/^gpu system show/system show/' \
+        -e 's/^gpu render system show/render system show/' \
         "$here/bench/draw_image.12am" > "$work/$name.12am"
     fi
     "${midnight[@]}" build "$work/$name.12am" -o "$work/$name"
@@ -135,7 +136,7 @@ for spec in \
         "$here/bench/draw_rotate.12am" > "$work/$name.12am"
     else
       sed -e "s/^DRAWS = .*/DRAWS = $count/" -e "s/^IMAGES = .*/IMAGES = $imgs/" \
-        -e "s/^ROTATED = .*/ROTATED = $rot/" -e 's/^gpu system show/system show/' \
+        -e "s/^ROTATED = .*/ROTATED = $rot/" -e 's/^gpu render system show/render system show/' \
         "$here/bench/draw_rotate.12am" > "$work/$name.12am"
     fi
     "${midnight[@]}" build "$work/$name.12am" -o "$work/$name"

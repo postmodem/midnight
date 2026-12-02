@@ -1,4 +1,4 @@
-# IMAGES opaque images of 16 by 16 pixels, drawn by a GPU system in a
+# IMAGES opaque images of 16 by 16 pixels, drawn by a GPU render system in a
 # window of 1920 by 1080 at a scale of 1, optionally over an image that
 # fills the window, for TICKS ticks with no pause between them. Prints
 # the time per tick.
