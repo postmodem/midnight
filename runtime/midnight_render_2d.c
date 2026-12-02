@@ -351,9 +351,10 @@ static void mn_u32_sincosf(uint32_t xb, float *out_s, float *out_c) {
 
 /* ---- The frame ----------------------------------------------------------- */
 
-/* Renders the records of a frame. Each record is an instance of six
- * vertices: the smallest upright rectangle of physical pixels that holds its
- * projected shape, one pixel larger on every side and clamped to the viewport.
+/* Renders the records of a frame. Each record is an instance of four
+ * vertices in a strip: the smallest upright rectangle of physical pixels
+ * that holds its projected shape, one pixel larger on every side and
+ * clamped to the viewport.
  * `fs` implements Filter::Crisp with strict unfused arithmetic (`mn_z`
  * barrier). `fs_smooth` implements Filter::Pixel and Filter::Smooth with
  * pixel-space analytic coverage and premultiplied 2x2 storage-buffer
@@ -827,7 +828,7 @@ static const char *SHAPE_WGSL =
     "      }\n"
     "    }\n"
     "  }\n"
-    "  let k = vec2<bool>(vi == 1u || vi == 4u || vi == 5u, vi == 2u || vi == 3u || vi == 5u);\n"
+    "  let k = vec2<bool>(vi == 1u || vi == 3u, vi == 2u || vi == 3u);\n"
     "  let px = select(plo, phi, k);\n"
     "  var o: V;\n"
     "  o.pos = vec4<f32>(px.x * 2.0 / u.pixels.x - 1.0, 1.0 - px.y * 2.0 / u.pixels.y, 0.0, 1.0);\n"
@@ -1543,7 +1544,7 @@ static WGPURenderPipeline shape_pipeline_build(const char *frag_entry,
     descriptor.vertex.entryPoint = view("vs");
     descriptor.vertex.bufferCount = 1;
     descriptor.vertex.buffers = &records;
-    descriptor.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+    descriptor.primitive.topology = WGPUPrimitiveTopology_TriangleStrip;
     descriptor.primitive.cullMode = WGPUCullMode_None;
     descriptor.multisample.count = 1;
     descriptor.multisample.mask = ~0u;
@@ -1954,7 +1955,7 @@ static void records_send(WGPUCommandEncoder *encoder, WGPURenderPassEncoder *pas
         wgpuQueueWriteBuffer(mn_gpu_queue(), win.records, offset, records + done,
                              (size_t)bytes);
         wgpuRenderPassEncoderSetVertexBuffer(*pass, 0, win.records, offset, bytes);
-        wgpuRenderPassEncoderDraw(*pass, 6, (uint32_t)n, 0, 0);
+        wgpuRenderPassEncoderDraw(*pass, 4, (uint32_t)n, 0, 0);
         *used += n;
         done += n;
     }
@@ -2225,7 +2226,7 @@ WGPUCommandEncoder mn_render_2d_record(WGPUCommandEncoder encoder,
             if (bytes == 0) continue;
             wgpuRenderPassEncoderSetVertexBuffer(pass, 0, mn_gpu_records(&span->on_device),
                                                  0, bytes);
-            wgpuRenderPassEncoderDraw(pass, 6, (uint32_t)span->count, 0, 0);
+            wgpuRenderPassEncoderDraw(pass, 4, (uint32_t)span->count, 0, 0);
             continue;
         }
 #ifdef MN_TEXT
