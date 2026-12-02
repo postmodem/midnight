@@ -11,9 +11,10 @@ nix flake check
 and sets `MIDNIGHT_GPU_FLAGS` and `MIDNIGHT_WINDOW_FLAGS`. `cargo test` runs
 the unit tests and every program under `tests/` and `examples/`, each in
 both build modes, with GPU systems on the CPU. `nix flake check` builds the
-package (which runs the same tests in the sandbox) and checks clippy,
-rustfmt and nixfmt, and the evals' harness. The suite tests the compiler
-cargo built, or the one `MIDNIGHT_BIN` names.
+package and the test executables once, runs the same tests on the package
+in the sandbox, and checks clippy, rustfmt and nixfmt, and the evals'
+harness. The suite tests the compiler cargo built, or the one
+`MIDNIGHT_BIN` names.
 
 Specs come first: [`principles.md`](principles.md) says what Midnight holds
 to, [`language.md`](language.md) defines the language, and each change

@@ -19,12 +19,34 @@
 
       version = (lib.importTOML ./Cargo.toml).package.version;
 
-      # Everything the compiler, the evals' harness and their tests read.
-      crateFiles = lib.fileset.unions [
+      # What the compiler and the evals' harness are built from.
+      packageFiles = lib.fileset.unions [
         ./Cargo.toml
         ./Cargo.lock
         ./src
         ./runtime
+      ];
+
+      packageSrc = lib.fileset.toSource {
+        root = ./.;
+        fileset = packageFiles;
+      };
+
+      # What the test executables are built from: the package, the tests'
+      # Rust code, and the files the unit tests include.
+      testBuildSrc = lib.fileset.toSource {
+        root = ./.;
+        fileset = lib.fileset.unions [
+          packageFiles
+          (lib.fileset.fileFilter (file: file.hasExt "rs") ./tests)
+          ./docs/language.md
+          ./examples/hello.12am
+        ];
+      };
+
+      # Everything the tests read as they run, from the working folder.
+      testFiles = lib.fileset.unions [
+        packageFiles
         ./docs/language.md
         ./docs/trig.md
         (lib.fileset.maybeMissing ./skills)
@@ -35,17 +57,26 @@
 
       src = lib.fileset.toSource {
         root = ./.;
-        fileset = crateFiles;
+        fileset = testFiles;
       };
 
-      # The crate with what the harness's tests read: their recorded inputs
-      # and the committed results.
+      # The tests' working folder with what the harness's tests also read:
+      # their recorded inputs and the committed results.
       evalsSrc = lib.fileset.toSource {
         root = ./.;
         fileset = lib.fileset.unions [
-          crateFiles
+          testFiles
           ./evals/test
           (lib.fileset.maybeMissing ./evals/results)
+        ];
+      };
+
+      # The programs the bench apps build.
+      benchSrc = lib.fileset.toSource {
+        root = ./.;
+        fileset = lib.fileset.unions [
+          ./bench
+          ./examples
         ];
       };
 
@@ -85,28 +116,14 @@
         pkgs:
         pkgs.rustPlatform.buildRustPackage {
           pname = "midnight";
-          inherit version src;
+          inherit version;
+          src = packageSrc;
           cargoLock.lockFile = ./Cargo.lock;
 
           nativeBuildInputs = [ pkgs.makeWrapper ];
-          nativeCheckInputs = [ pkgs.clang ];
           # The package builds without its tests; checks.package runs the
           # unit tests and the suite, and checks.evals the harness's.
           doCheck = false;
-          cargoTestFlags = [
-            "--bins"
-            "--test"
-            "suite"
-          ];
-          # The nixpkgs compiler wrapper adds hardening flags of its own;
-          # generated programs are built with the flags midnight passes and
-          # no others.
-          preCheck = ''
-            export MIDNIGHT_CC=${lib.getExe' pkgs.clang "clang"}
-            export MIDNIGHT_GPU_FLAGS="${gpuFlagsFor pkgs}"
-            export MIDNIGHT_WINDOW_FLAGS="${windowFlagsFor pkgs}"
-            export NIX_HARDENING_ENABLE=
-          '';
 
           postInstall = ''
             wrapProgram $out/bin/midnight \
@@ -128,30 +145,53 @@
       softwareIcdFor =
         pkgs: "${pkgs.mesa}/share/vulkan/icd.d/lvp_icd.${pkgs.stdenv.hostPlatform.parsed.cpu.name}.json";
 
-      # tests/suite.rs as a program. It tests the compiler MIDNIGHT_BIN
-      # names on the programs under the working directory.
-      suiteFor =
+      # The crate's test executables, built once in release: the unit tests
+      # of the two binaries (midnight-unit-tests, midnight-eval-unit-tests),
+      # tests/suite.rs (midnight-suite), which tests the compiler
+      # MIDNIGHT_BIN names on the programs under the working directory,
+      # and tests/harness.rs (midnight-harness).
+      testsFor =
         pkgs:
-        (midnightFor pkgs).overrideAttrs {
-          pname = "midnight-suite";
+        (midnightFor pkgs).overrideAttrs (old: {
+          pname = "midnight-tests";
+          src = testBuildSrc;
+          nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.jq ];
           buildPhase = ''
-            cargo test --offline --release --no-run --test suite
+            cargo test --offline --release --no-run --message-format=json-render-diagnostics \
+              > artifacts.json
           '';
-          doCheck = false;
           installPhase = ''
-            install -D "$(find target/release/deps -name 'suite-*' -type f -executable)" \
-              $out/bin/midnight-suite
+            exe() {
+              jq -r --arg kind "$1" --arg name "$2" '
+                select(.reason == "compiler-artifact" and .profile.test
+                  and .target.name == $name and any(.target.kind[]; . == $kind))
+                | .executable' artifacts.json
+            }
+            install -D "$(exe bin midnight)" $out/bin/midnight-unit-tests
+            install -D "$(exe bin midnight-eval)" $out/bin/midnight-eval-unit-tests
+            install -D "$(exe test suite)" $out/bin/midnight-suite
+            install -D "$(exe test harness)" $out/bin/midnight-harness
           '';
           postInstall = "";
           meta.mainProgram = "midnight-suite";
-        };
+        });
+
+      # What the unit tests and the suite are run with. The nixpkgs
+      # compiler wrapper adds hardening flags of its own; generated
+      # programs are built with the flags midnight passes and no others.
+      testEnvFor = pkgs: {
+        MIDNIGHT_CC = lib.getExe' pkgs.clang "clang";
+        MIDNIGHT_GPU_FLAGS = gpuFlagsFor pkgs;
+        MIDNIGHT_WINDOW_FLAGS = windowFlagsFor pkgs;
+        NIX_HARDENING_ENABLE = "";
+      };
 
       # Runs tests of the suite by name, and fails unless every name matches
       # a test.
       suiteTestsFor =
         pkgs: names:
         let
-          suite = lib.getExe (suiteFor pkgs);
+          suite = lib.getExe (testsFor pkgs);
           list = lib.concatStringsSep " " names;
           count = toString (builtins.length names);
         in
@@ -192,18 +232,16 @@
           "tsan_programs"
         ];
 
-      # The suite's GPU mode on the machine's hardware device.
+      # The suite's GPU mode on the machine's hardware device. The Vulkan
+      # loader skips Mesa's llvmpipe driver, which this mode never uses.
       gpuTestFor =
         pkgs:
         pkgs.writeShellApplication {
           name = "midnight-gpu-test";
-          runtimeEnv = {
+          runtimeEnv = testEnvFor pkgs // {
             MIDNIGHT_BIN = lib.getExe (midnightFor pkgs);
-            MIDNIGHT_CC = lib.getExe' pkgs.clang "clang";
-            MIDNIGHT_GPU_FLAGS = gpuFlagsFor pkgs;
-            MIDNIGHT_WINDOW_FLAGS = windowFlagsFor pkgs;
-            NIX_HARDENING_ENABLE = "";
             MIDNIGHT_TEST_GPU = "hardware";
+            VK_LOADER_DRIVERS_DISABLE = "*lvp*";
           };
           text = ''
             cd ${src}
@@ -268,7 +306,7 @@
           runtimeInputs = windowToolsFor pkgs;
           runtimeEnv = {
             MIDNIGHT_BIN = lib.getExe (midnightFor pkgs);
-            MIDNIGHT_SUITE = lib.getExe (suiteFor pkgs);
+            MIDNIGHT_SUITE = lib.getExe (testsFor pkgs);
             MIDNIGHT_CC = lib.getExe' pkgs.clang "clang";
             MIDNIGHT_GPU_FLAGS = gpuFlagsFor pkgs;
             MIDNIGHT_WINDOW_FLAGS = windowFlagsFor pkgs;
@@ -328,7 +366,7 @@
             pkgs.coreutils
           ];
           runtimeEnv = {
-            BENCH_SRC = "${src}";
+            BENCH_SRC = "${benchSrc}";
             MIDNIGHT_CC = lib.getExe' pkgs.clang "clang";
             MIDNIGHT_GPU_FLAGS = gpuFlagsFor pkgs;
             MIDNIGHT_WINDOW_FLAGS = windowFlagsFor pkgs;
@@ -349,7 +387,7 @@
             pkgs.coreutils
           ];
           runtimeEnv = {
-            BENCH_SRC = "${src}";
+            BENCH_SRC = "${benchSrc}";
             MIDNIGHT_CC = lib.getExe' pkgs.clang "clang";
             MIDNIGHT_GPU_FLAGS = gpuFlagsFor pkgs;
             MIDNIGHT_WINDOW_FLAGS = windowFlagsFor pkgs;
@@ -368,7 +406,7 @@
             pkgs.coreutils
           ];
           runtimeEnv = {
-            BENCH_SRC = "${src}";
+            BENCH_SRC = "${benchSrc}";
             MIDNIGHT_CC = lib.getExe' pkgs.clang "clang";
             MIDNIGHT_GPU_FLAGS = gpuFlagsFor pkgs;
             MIDNIGHT_WINDOW_FLAGS = windowFlagsFor pkgs;
@@ -458,12 +496,35 @@
         pkgs:
         let
           midnight = midnightFor pkgs;
+          tests = testsFor pkgs;
         in
         {
-          package = midnight.overrideAttrs { doCheck = true; };
+          # The unit tests and the suite, on the package's compiler without
+          # its wrapper, so that a test that removes a variable sees it
+          # removed.
+          package =
+            pkgs.runCommand "midnight-package-tests"
+              (
+                testEnvFor pkgs
+                // {
+                  nativeBuildInputs = [ pkgs.clang ];
+                  MIDNIGHT_BIN = "${midnight}/bin/.midnight-wrapped";
+                }
+              )
+              ''
+                export RUST_TEST_THREADS=$NIX_BUILD_CORES
+                cp -r ${src} source
+                chmod -R u+w source
+                cd source
+                ${lib.getExe' tests "midnight-unit-tests"}
+                ${lib.getExe' tests "midnight-eval-unit-tests"}
+                ${lib.getExe' tests "midnight-suite"}
+                touch $out
+              '';
 
           clippy = midnight.overrideAttrs (old: {
             pname = "midnight-clippy";
+            src = testBuildSrc;
             nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.clippy ];
             buildPhase = ''
               cargo clippy --offline --all-targets -- -D warnings
@@ -476,6 +537,15 @@
           });
 
           rustfmt =
+            let
+              rustFiles = lib.fileset.toSource {
+                root = ./.;
+                fileset = lib.fileset.unions [
+                  ./Cargo.toml
+                  (lib.fileset.fileFilter (file: file.hasExt "rs") ./.)
+                ];
+              };
+            in
             pkgs.runCommand "check-rustfmt"
               {
                 nativeBuildInputs = [
@@ -484,7 +554,7 @@
                 ];
               }
               ''
-                cd ${src}
+                cd ${rustFiles}
                 cargo fmt --check
                 touch $out
               '';
@@ -505,37 +575,38 @@
                 touch $out
               '';
 
-          # The harness's tests, tests/harness.rs, with the package as the
-          # compiler where they need one.
-          evals = midnight.overrideAttrs {
-            pname = "midnight-eval-tests";
-            src = evalsSrc;
-            MIDNIGHT_BIN = lib.getExe midnight;
-            EVAL_COREUTILS = "${pkgs.coreutils}/bin";
-            buildPhase = ''
-              export HOME=$TMPDIR
-              cargo test --offline --release --test harness
-            '';
-            doCheck = false;
-            installPhase = ''
-              touch $out
-            '';
-            postInstall = "";
-          };
+          # The harness's tests, tests/harness.rs, on the package's
+          # midnight-eval, with the package as the compiler where they need
+          # one.
+          evals =
+            pkgs.runCommand "midnight-eval-tests"
+              {
+                MIDNIGHT_BIN = lib.getExe midnight;
+                MIDNIGHT_EVAL_BIN = lib.getExe' midnight "midnight-eval";
+                EVAL_COREUTILS = "${pkgs.coreutils}/bin";
+              }
+              ''
+                export HOME=$TMPDIR
+                cp -r ${evalsSrc} source
+                chmod -R u+w source
+                cd source
+                export CARGO_MANIFEST_DIR=$PWD
+                ${lib.getExe' tests "midnight-harness"}
+                touch $out
+              '';
         }
         // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           # The suite's GPU mode on llvmpipe, release and debug builds.
           gpu =
             pkgs.runCommand "midnight-gpu-tests"
-              {
-                MIDNIGHT_BIN = lib.getExe midnight;
-                MIDNIGHT_CC = lib.getExe' pkgs.clang "clang";
-                MIDNIGHT_GPU_FLAGS = gpuFlagsFor pkgs;
-                MIDNIGHT_WINDOW_FLAGS = windowFlagsFor pkgs;
-                MIDNIGHT_TEST_GPU = "software";
-                MIDNIGHT_TEST_SOFTWARE_ICD = softwareIcdFor pkgs;
-                NIX_HARDENING_ENABLE = "";
-              }
+              (
+                testEnvFor pkgs
+                // {
+                  MIDNIGHT_BIN = lib.getExe midnight;
+                  MIDNIGHT_TEST_GPU = "software";
+                  MIDNIGHT_TEST_SOFTWARE_ICD = softwareIcdFor pkgs;
+                }
+              )
               ''
                 export HOME=$TMPDIR XDG_RUNTIME_DIR=$TMPDIR
                 cd ${src}
@@ -547,20 +618,19 @@
           # pixman, programs on llvmpipe.
           window =
             pkgs.runCommand "midnight-window-tests"
-              {
-                nativeBuildInputs = windowToolsFor pkgs;
-                MIDNIGHT_BIN = lib.getExe midnight;
-                MIDNIGHT_SUITE = lib.getExe (suiteFor pkgs);
-                MIDNIGHT_CC = lib.getExe' pkgs.clang "clang";
-                MIDNIGHT_GPU_FLAGS = gpuFlagsFor pkgs;
-                MIDNIGHT_WINDOW_FLAGS = windowFlagsFor pkgs;
-                MIDNIGHT_TEST_GPU = "software";
-                MIDNIGHT_TEST_SOFTWARE_ICD = softwareIcdFor pkgs;
-                MIDNIGHT_TEST_INPUT_CLIENT = lib.getExe (inputClientFor pkgs);
-                NIX_HARDENING_ENABLE = "";
-                RENDERER = "pixman";
-                VK_DRIVER_FILES = softwareIcdFor pkgs;
-              }
+              (
+                testEnvFor pkgs
+                // {
+                  nativeBuildInputs = windowToolsFor pkgs;
+                  MIDNIGHT_BIN = lib.getExe midnight;
+                  MIDNIGHT_SUITE = lib.getExe tests;
+                  MIDNIGHT_TEST_GPU = "software";
+                  MIDNIGHT_TEST_SOFTWARE_ICD = softwareIcdFor pkgs;
+                  MIDNIGHT_TEST_INPUT_CLIENT = lib.getExe (inputClientFor pkgs);
+                  RENDERER = "pixman";
+                  VK_DRIVER_FILES = softwareIcdFor pkgs;
+                }
+              )
               ''
                 export HOME=$TMPDIR
                 mkdir -p $out

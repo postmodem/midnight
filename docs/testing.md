@@ -164,7 +164,8 @@ With `MIDNIGHT_TEST_GPU=software` (llvmpipe) or
 `window_headless_capture_without_sdl` also run, on release and debug builds.
 Without it they do nothing. `checks.gpu` is the software mode in the build
 sandbox; `apps.gpu-test` is the hardware mode, on the device the Vulkan
-loader finds, which a `VK_DRIVER_FILES` the caller sets chooses.
+loader finds, which a `VK_DRIVER_FILES` the caller sets chooses, with
+`VK_LOADER_DRIVERS_DISABLE='*lvp*'` so that the loader skips `llvmpipe`.
 
 - `gpu_programs` runs every program of `tests/run`, `tests/panic` and
   `examples` that declares a GPU system on the device, as it is, again
@@ -372,7 +373,8 @@ only `tests/window/input.c` types or clicks, as below.
   programs. The harness's tests are `tests/harness.rs` and
   `tests/harness/`, their recorded inputs `evals/test/`; `cargo test`
   runs them, and `checks.evals` runs them in the build sandbox with the
-  packaged compiler. The package's own check leaves them out.
+  packaged compiler and `midnight-eval`. The package's own check leaves
+  them out.
 
 ## Coverage and updating expectations
 

@@ -58,9 +58,18 @@ pub mod help {
     use crate::proc;
     use crate::text::join;
 
-    /// The repository.
+    /// The repository: `CARGO_MANIFEST_DIR` when it is set, as `cargo
+    /// test` sets it, or else the one the tests were built in.
     pub fn repo() -> String {
-        env!("CARGO_MANIFEST_DIR").to_string()
+        std::env::var("CARGO_MANIFEST_DIR")
+            .unwrap_or_else(|_| env!("CARGO_MANIFEST_DIR").to_string())
+    }
+
+    /// The harness's executable: the one `MIDNIGHT_EVAL_BIN` names, or
+    /// else the one built with the tests.
+    pub fn eval_bin() -> String {
+        std::env::var("MIDNIGHT_EVAL_BIN")
+            .unwrap_or_else(|_| env!("CARGO_BIN_EXE_midnight-eval").to_string())
     }
 
     pub fn fixtures() -> String {

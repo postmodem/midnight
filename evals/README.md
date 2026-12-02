@@ -272,6 +272,8 @@ them with everything else. They need no network or account: they read
 recorded transcripts and call logs in `evals/test/fixtures/` (ids
 zeroed), check that every results file in `evals/results/` reads,
 reports and writes back as the same values, and run the wrapper, as
-built, in front of a stub compiler. With `MIDNIGHT_BIN` naming a
-packaged compiler, one more test grades a small task with it. `nix flake
-check` runs them as `checks.evals`, with the package as the compiler.
+built or as `MIDNIGHT_EVAL_BIN` names it, in front of a stub compiler.
+With `MIDNIGHT_BIN` naming a packaged compiler, one more test grades a
+small task with it. They read the repository `CARGO_MANIFEST_DIR` names,
+which `cargo test` sets. `nix flake check` runs them as `checks.evals`,
+with the package's `midnight-eval` and the package as the compiler.

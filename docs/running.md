@@ -76,6 +76,15 @@ asks for one that can draw to it; a headless window opens the device at
 its first capture. `software` lets a window draw with an adapter that
 computes on the CPU, and `info` names the device when it is opened.
 
+Most of the time a program takes to open its device goes to the Vulkan
+loader and the drivers: the loader loads every driver installed on the
+machine before the program picks one. The loader's own variables limit
+which drivers it loads: `VK_LOADER_DRIVERS_SELECT` keeps the drivers whose
+manifest file names match one of its patterns (such as `*name*`), and
+`VK_DRIVER_FILES` names the manifest files to use. On a machine with
+several drivers this shortens start-up. They are settings for the person
+running the program; a program never sets them.
+
 An error from the device after start-up prints `midnight: GPU error: …` and
 ends the program with status 70. It is reported when the work is handed to
 the device, which can be later in the tick than the block that caused it.

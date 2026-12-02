@@ -4,7 +4,7 @@
 use std::process::{Command, Stdio};
 
 use crate::guard;
-use crate::help::{Temp, script};
+use crate::help::{Temp, eval_bin, script};
 use crate::json::Value;
 use crate::logs;
 use crate::proc;
@@ -44,16 +44,9 @@ impl Setup {
         root.write("solution.12am", "puts 1\n");
         other.write("outside.12am", "puts 2\n");
         other.write("commands.drive", "tick\n");
-        let midnight = runner::write_wrapper(
-            &wrapper.0,
-            &root.0,
-            &logs.0,
-            &stub,
-            env!("CARGO_BIN_EXE_midnight-eval"),
-            3,
-            1 << 20,
-        )
-        .expect("a wrapper");
+        let midnight =
+            runner::write_wrapper(&wrapper.0, &root.0, &logs.0, &stub, &eval_bin(), 3, 1 << 20)
+                .expect("a wrapper");
         Setup {
             root,
             logs,
