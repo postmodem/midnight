@@ -10,16 +10,35 @@
 /* The CRC-32 of PNG and zlib's gzip, continued from `crc` over `len`
  * bytes; 0 to begin. */
 uint32_t mn_crc32(uint32_t crc, const unsigned char *bytes, size_t len) {
-    static uint32_t table[256];
-    if (table[1] == 0) {
+    /* table[0] steps one byte; table[t] steps a byte followed by t zero
+     * bytes, so eight bytes are taken at once. */
+    static uint32_t table[8][256];
+    if (table[7][1] == 0) {
         for (uint32_t n = 0; n < 256; n++) {
             uint32_t c = n;
             for (int k = 0; k < 8; k++) c = c & 1 ? 0xedb88320u ^ (c >> 1) : c >> 1;
-            table[n] = c;
+            table[0][n] = c;
+        }
+        for (int t = 1; t < 8; t++) {
+            for (uint32_t n = 0; n < 256; n++) {
+                uint32_t c = table[t - 1][n];
+                table[t][n] = table[0][c & 0xff] ^ (c >> 8);
+            }
         }
     }
     crc = ~crc;
-    for (size_t i = 0; i < len; i++) crc = table[(crc ^ bytes[i]) & 0xff] ^ (crc >> 8);
+    size_t i = 0;
+    for (; i + 8 <= len; i += 8) {
+        uint32_t lo = crc ^ ((uint32_t)bytes[i] | (uint32_t)bytes[i + 1] << 8 |
+                             (uint32_t)bytes[i + 2] << 16 | (uint32_t)bytes[i + 3] << 24);
+        uint32_t hi = (uint32_t)bytes[i + 4] | (uint32_t)bytes[i + 5] << 8 |
+                      (uint32_t)bytes[i + 6] << 16 | (uint32_t)bytes[i + 7] << 24;
+        crc = table[7][lo & 0xff] ^ table[6][(lo >> 8) & 0xff] ^
+              table[5][(lo >> 16) & 0xff] ^ table[4][lo >> 24] ^
+              table[3][hi & 0xff] ^ table[2][(hi >> 8) & 0xff] ^
+              table[1][(hi >> 16) & 0xff] ^ table[0][hi >> 24];
+    }
+    for (; i < len; i++) crc = table[0][(crc ^ bytes[i]) & 0xff] ^ (crc >> 8);
     return ~crc;
 }
 
@@ -170,9 +189,16 @@ void mn_png_make(MnPngOut *out, uint32_t width, uint32_t height,
     if (out->count > 0) png_bits(out, 0, 8 - out->count);
     uint32_t a = 1;
     uint32_t b = 0;
-    for (size_t i = 0; i < end; i++) {
-        a = (a + raw[i]) % 65521;
-        b = (b + a) % 65521;
+    /* 5552 bytes is the most that can be summed before `b` could pass
+     * 2^32 - 1, so the remainders are taken once per 5552 bytes. */
+    for (size_t i = 0; i < end;) {
+        size_t stop = end - i > 5552 ? i + 5552 : end;
+        for (; i < stop; i++) {
+            a += raw[i];
+            b += a;
+        }
+        a %= 65521;
+        b %= 65521;
     }
     png_u32(out, (b << 16) | a);
     free(raw);
