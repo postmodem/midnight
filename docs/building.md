@@ -8,10 +8,12 @@ reads.
 ## The C compiler
 
 The compiler is written in Rust with no dependencies beyond the standard
-library. It emits one C11 file, which is compiled together with a small
+library. It emits one C11 file, which is built together with a small
 runtime (`runtime/`) by the C compiler named in `MIDNIGHT_CC`, or `cc`. The
-packaged compiler defaults to the clang from the pinned nixpkgs.
-`MIDNIGHT_CFLAGS` adds flags to that invocation.
+packaged compiler defaults to the clang from the pinned nixpkgs. Each file
+is compiled into an object of its own, all at once, with the same flags,
+and the objects are linked into the executable. `MIDNIGHT_CFLAGS` adds
+flags to every compile and to the link.
 
 ## Build modes
 
@@ -69,14 +71,19 @@ A program with no GPU system and no window depends on libc and libm alone.
   without `MIDNIGHT_GPU_FLAGS`, it says so and builds a program that runs only
   headless and captures nothing.
 - A program that draws images (`Draw.image`) also writes
-  `midnight_images.bin` beside `runtime/midnight_render_2d.c`—every declared
+  `midnight_images.bin` beside `runtime/midnight_images.c`—every declared
   image and sheet's texels, four bytes each (red, green, blue, alpha)—and
-  compiles with `-DMN_IMAGES` (whenever `-DMN_RENDER` is active).
-  `midnight_render_2d.c` embeds those bytes into the executable with `#embed`
-  (a C23 feature, under a pragma that leaves the rest of the build flags as
-  C11), so the executable holds four bytes per texel; a debug executable adds
-  AddressSanitizer padding as well. A program with no `Draw.image` is built
-  without `-DMN_IMAGES`.
+  is built with `-DMN_IMAGES` and `midnight_images.c` (whenever
+  `-DMN_RENDER` is active). `midnight_images.c` embeds those bytes into the
+  executable with `#embed` (a C23 feature, under a pragma that leaves the
+  rest of the build flags as C11), so the executable holds four bytes per
+  texel; a debug executable adds AddressSanitizer padding as well. A
+  program with no `Draw.image` is built without either.
+
+Of `MIDNIGHT_GPU_FLAGS` and `MIDNIGHT_WINDOW_FLAGS`, a compile takes the
+flags that name include folders and macros (`-I`, `-isystem`, `-iquote`,
+`-idirafter`, `-D`, `-U`, `-F`); the link takes them all, after the
+objects and `-lm`.
 
 The packaged compiler and the dev shell set both variables. Their runpaths
 are how a program finds its libraries, so `midnight` removes
@@ -86,3 +93,35 @@ program `midnight run` starts.
 For each `every` of a `gpu system` the compiler emits a WGSL compute shader,
 embedded in the executable as text, and a C function with the same meaning.
 `midnight emit-wgsl` prints the shaders and `midnight emit-c` the C.
+
+## The build cache
+
+The runtime is the same text for every program built with the same flags,
+so `midnight` keeps its compiled objects in a cache folder and, when they
+are there, compiles only the program's own files. `midnight run` keeps the
+executable too: running a program again with nothing changed starts the
+executable it built before, from the same path.
+
+- The folder is `MIDNIGHT_CACHE`, or `midnight` in the user's cache folder
+  (`$XDG_CACHE_HOME`, or `~/.cache`; `~/Library/Caches` on macOS).
+  `MIDNIGHT_CACHE=off`, or a folder that can't be made, as in a Nix build
+  sandbox, builds without it: every file is compiled in the build's
+  temporary directory.
+- An entry is named by a hash of everything that can change its bytes: the
+  runtime's text and the compiler's version; every flag; the C compiler
+  (its resolved path, which in the Nix store names it exactly, or else
+  that path with its size, its time and what `--version` prints); and the
+  variables the C compiler and the linker read (`CPATH`, `C_INCLUDE_PATH`,
+  `LIBRARY_PATH`, `LD_RUN_PATH`, `SDKROOT`, `SOURCE_DATE_EPOCH` and the
+  like, and those named `NIX_`, which the nixpkgs compiler wrappers read).
+  With `MIDNIGHT_CFLAGS` set, the working directory too, since its flags
+  may name relative paths. Headers outside the runtime (libc's,
+  `wgpu-native`'s, SDL 3's) are not hashed: after changing them in place
+  without changing the compiler or a flag, remove the folder.
+- A release executable is the same bytes with the cache, without it, and
+  from an empty cache.
+- Every entry is written under a temporary name and renamed into place,
+  so builds that run at once share the folder; a build that needs an
+  object another is compiling waits for it. Once a day, a build removes
+  the entries no build has used for five days. Removing the folder is
+  always safe.

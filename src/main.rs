@@ -2,6 +2,7 @@
 
 mod assets;
 mod ast;
+mod cache;
 mod check;
 mod diag;
 mod driver;
@@ -17,6 +18,7 @@ mod plan;
 #[allow(dead_code)]
 mod png;
 mod session;
+mod sha256;
 mod source;
 mod tidy;
 mod tir;

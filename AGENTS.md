@@ -74,7 +74,8 @@ second binary of the crate. `README.md` has the overview.
 - `runtime/midnight_render.h` is what the runtime, `midnight_render.c`,
   `midnight_render_2d.c` and `midnight_window.c` need of the offscreen
   renderer and its 2D pass (`MnSpan`, `MnFrame`, `mn_render_record`,
-  `mn_render_target_view`, `mn_render_read`, `mn_render_finish`).
+  `mn_render_target_view`, `mn_render_read`, `mn_render_finish`), and
+  declares the texels `midnight_images.c` defines.
   `midnight_render.c` and `midnight_render_2d.c` use neither SDL 3 nor
   `WGPUSurface`. Generated code never includes it.
 - `runtime/midnight_window.h` is what the runtime and `midnight_window.c`
@@ -155,9 +156,7 @@ command that needs it.
 - `midnight_window_state.c` is compiled with `-DMN_WINDOW` only into
   programs with a window (using `clock_nanosleep` on Linux or `nanosleep`
   on macOS for pacing when shown). `midnight_render.c`, `midnight_render_2d.c`
-  (C11 with libc, libm and `wgpu-native`; when built with `-DMN_IMAGES`,
-  `midnight_render_2d.c` uses the C23 `#embed` extension under a pragma to
-  embed `midnight_images.bin`), and `midnight_png.c` are compiled, with
+  (C11 with libc, libm and `wgpu-native`), and `midnight_png.c` are compiled, with
   `-DMN_RENDER` and `midnight_gpu.c`, into programs with a window whenever
   `MIDNIGHT_GPU_FLAGS` is set, enabling headless `capture` without SDL 3.
   `midnight_window.c` (C11 with libc, libm, SDL 3 and `wgpu-native`) is
@@ -173,9 +172,11 @@ command that needs it.
   shaders are those it had before text existed.
 - In a program that draws images (`Draw.image`), the driver writes
   `midnight_images.bin`, every declaration's RGBA texels in declaration
-  order, beside `midnight_render_2d.c`, and builds with `-DMN_IMAGES`
-  whenever `-DMN_RENDER` is enabled; only `midnight_render_2d.c` embeds the
-  file via `#embed`, and generated code never does. A program with no
+  order, beside `midnight_images.c`, and builds with `-DMN_IMAGES` and
+  `midnight_images.c` whenever `-DMN_RENDER` is enabled; only
+  `midnight_images.c` embeds the file, with the C23 `#embed` extension
+  under a pragma, and includes nothing of the runtime, and generated code
+  never does. A program with no
   `Draw.image` is built without either, and its generated shaders (and C,
   when it declares no image) are unchanged.
 - All of them must stay free of anything that makes a program's output
@@ -213,6 +214,14 @@ command that needs it.
   The suite runs programs directly: a shell whose `LD_LIBRARY_PATH` was set
   by something else (some launchers set it to their own ALSA) breaks every
   program linked with SDL 3, so unset it before `cargo test`.
+- `midnight` compiles each file of a build into its own object and links
+  them. The runtime's objects, and the executables `midnight run` builds,
+  are kept in the build cache (`src/cache.rs`, "The build cache" in
+  `docs/building.md`), named by a hash of everything that can change their
+  bytes: the runtime's text, every flag, the C compiler and the variables
+  it reads. Anything new that changes how a file compiles goes into that
+  hash. A release executable is the same bytes with the cache, without it
+  (`MIDNIGHT_CACHE=off`) and from a cold cache.
 - The evals run only when a spec asks a question an eval can answer; no
   spec runs them by default. An idea for an eval starts as a spike, a
   few sessions on a rough task read by hand, and becomes tasks, trials

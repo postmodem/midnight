@@ -30,6 +30,12 @@ from the language reference to individual tests.
 - `examples/NAME.12am` with `NAME.out`: as `tests/run`.
 - Every program above runs with `MIDNIGHT_GPU=off`: GPU systems run their CPU
   implementation, so the suite needs no device and is exact.
+- The suite builds with the build cache of `docs/building.md`, in the
+  user's cache folder. `build_cache_keeps_the_bytes` builds with a cache of
+  its own and requires a release executable to be the same bytes from an
+  empty cache, a full one and `MIDNIGHT_CACHE=off`, a second build to
+  compile none of the runtime, and two `midnight run`s to keep one
+  executable.
 - Exact 64-bit trigonometry: `trig64_is_exact_across_modes` compiles
   `tests/runtime/trig64.c` with `runtime/midnight_trig.c` across release,
   debug (ASan/UBSan), software `NO_FMA` (`-march=x86-64` on x86-64,

@@ -11134,3 +11134,59 @@ fn tidy_json_contract_and_errors() {
     assert_eq!(err_lines[0].str("file"), Ok(ro_dirty.to_str().unwrap()));
     assert!(!err_lines[0].str("message").unwrap().is_empty());
 }
+
+/// The build cache: a release executable is the same bytes from an empty
+/// cache, from a full one and with no cache; a second build compiles none
+/// of the runtime again; and `run` starts the executable it kept.
+#[test]
+fn build_cache_keeps_the_bytes() {
+    let dir = scratch("build-cache");
+    let cache = dir.join("cache");
+    let build = |source: &str, out: &str, cache: &Path| {
+        let output = midnight()
+            .args(["build", source, "-o"])
+            .arg(dir.join(out))
+            .env("MIDNIGHT_CACHE", cache)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", text(&output.stderr));
+        std::fs::read(dir.join(out)).unwrap()
+    };
+    let objects = || -> Vec<(PathBuf, std::time::SystemTime)> {
+        let mut found: Vec<_> = std::fs::read_dir(cache.join("obj"))
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "o"))
+            .map(|path| {
+                let time = std::fs::metadata(&path).unwrap().modified().unwrap();
+                (path, time)
+            })
+            .collect();
+        found.sort();
+        found
+    };
+    for source in ["examples/hello.12am", "tests/run/math_functions.12am"] {
+        let cold = build(source, "cold", &cache);
+        let kept = objects();
+        let warm = build(source, "warm", &cache);
+        let off = build(source, "off", Path::new("off"));
+        assert!(cold == warm && cold == off, "{source}: executables differ");
+        assert_eq!(objects(), kept, "{source}: compiled the runtime again");
+    }
+
+    let run = || {
+        let output = midnight()
+            .args(["run", "examples/hello.12am"])
+            .env("MIDNIGHT_CACHE", &cache)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", text(&output.stderr));
+        text(&output.stdout)
+    };
+    assert_eq!(run(), "Hello, world!\n");
+    assert_eq!(run(), "Hello, world!\n");
+    let kept = std::fs::read_dir(cache.join("run")).unwrap().count();
+    assert_eq!(kept, 1, "one executable for two runs");
+    let _ = std::fs::remove_dir_all(&dir);
+}

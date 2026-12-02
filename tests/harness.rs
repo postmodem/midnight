@@ -26,7 +26,7 @@ mod proc;
 mod report;
 #[path = "../src/bin/midnight-eval/runner.rs"]
 mod runner;
-#[path = "../src/bin/midnight-eval/sha256.rs"]
+#[path = "../src/sha256.rs"]
 mod sha256;
 #[path = "../src/bin/midnight-eval/task.rs"]
 mod task;

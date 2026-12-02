@@ -107,4 +107,13 @@ struct WGPUCommandEncoderImpl *mn_render_2d_record(
 /* Releases the 2D pipeline and its GPU buffers. */
 void mn_render_2d_finish(void);
 
+#ifdef MN_IMAGES
+/* ---- In midnight_images.c ------------------------------------------------ */
+
+/* Every declared image's texels, four bytes each, in declaration order, and
+ * their size in bytes: at least four. */
+extern const uint8_t mn_image_bytes[];
+extern const size_t mn_image_bytes_size;
+#endif
+
 #endif

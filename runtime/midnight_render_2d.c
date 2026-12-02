@@ -31,19 +31,6 @@
 #define FONT_COUNT(n) FONT_STRING(n)
 #endif
 
-#ifdef MN_IMAGES
-#if defined(__clang__)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wc23-extensions"
-#endif
-static const uint8_t mn_image_bytes[] = {
-#embed "midnight_images.bin"
-};
-#if defined(__clang__)
-#pragma clang diagnostic pop
-#endif
-#endif
-
 typedef struct MnUniform2D {
     float inv_px[2];
     float fwd_px[2];
@@ -1602,7 +1589,7 @@ static void shapes_make(void) {
     wgpuQueueWriteBuffer(mn_gpu_queue(), win.font, 0, mn_font_bits, sizeof mn_font_bits);
 #endif
 #ifdef MN_IMAGES
-    uint64_t texels_size = sizeof mn_image_bytes;
+    uint64_t texels_size = mn_image_bytes_size;
     uint64_t table_entries = (uint64_t)mn_image_count + 1;
     uint64_t table_size = table_entries * 8 * sizeof(uint32_t);
     uint64_t limit = mn_gpu_largest_binding();

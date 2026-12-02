@@ -24,6 +24,7 @@ mod logs;
 mod proc;
 mod report;
 mod runner;
+#[path = "../../sha256.rs"]
 mod sha256;
 mod task;
 mod text;
