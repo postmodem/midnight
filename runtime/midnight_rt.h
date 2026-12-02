@@ -1279,8 +1279,22 @@ typedef struct MnDraw {
  * it has evaluated the draw's arguments. While no window is open it is a
  * record that belongs to the calling thread and that nothing reads. Code in
  * a piece may call it (see "Several threads"); the draw is then kept with
- * the piece. `mn_draw_z` attaches an explicit `z:` sort key. */
-MnDraw *mn_draw(void);
+ * the piece. `mn_draw_z` attaches an explicit `z:` sort key.
+ *
+ * mn_draw_next up to mn_draw_end are records the runtime has reserved at
+ * the end of the frame's list for the calling thread, equal when there are
+ * none; only the runtime sets them, and never while the thread runs a
+ * piece. mn_draw_more makes the draw when none is left. */
+extern _Thread_local MnDraw *mn_draw_next;
+extern _Thread_local MnDraw *mn_draw_end;
+MnDraw *mn_draw_more(void);
+static inline MnDraw *mn_draw(void) {
+    MnDraw *record = mn_draw_next;
+    if (record == mn_draw_end) return mn_draw_more();
+    mn_draw_next = record + 1;
+    memset(record, 0, sizeof *record);
+    return record;
+}
 MnDraw *mn_draw_z(float z);
 
 /* Makes a draw of text, copying the bytes of `text`. While no window is

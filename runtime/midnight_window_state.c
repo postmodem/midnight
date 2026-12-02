@@ -311,6 +311,29 @@ static _Thread_local MnDraw draw_dropped;
 static MnDraw draw_dropped;
 #endif
 
+/* Records at the end of `drawing.list` reserved for mn_draw (see
+ * midnight_rt.h), and how many mn_draw_more reserves at once. */
+_Thread_local MnDraw *mn_draw_next;
+_Thread_local MnDraw *mn_draw_end;
+#define DRAW_RESERVE 4096u
+
+/* Gives back to the list the records reserved for mn_draw and not used,
+ * and the span they made if it holds none. Everything else that changes
+ * `drawing.list` calls it first. */
+static void draw_settle(void) {
+    if (mn_draw_end == NULL) return;
+    size_t unused = (size_t)(mn_draw_end - mn_draw_next);
+    mn_draw_next = mn_draw_end = NULL;
+    DrawList *list = &drawing.list;
+    DrawSpan *last = &list->spans[list->span_count - 1];
+    list->records.len -= unused;
+    list->next_seq -= unused;
+    last->count -= unused;
+    if (last->count == 0) list->span_count--;
+}
+
+void mn_window_draws_settle(void) { draw_settle(); }
+
 static uint32_t list_intern_view(DrawList *list, MnViewState state) {
     for (size_t i = 0; i < list->view_count; i++) {
         if (view_state_eq(&list->views[i], &state)) return (uint32_t)i;
@@ -340,6 +363,7 @@ static void list_ensure_default_view(DrawList *list) {
 void mn_window_render_state(int64_t layer, bool has_camera, MnCamera2D camera,
                             uint8_t filter) {
     if (!win.open) return;
+    draw_settle();
     list_ensure_default_view(&drawing.list);
     if (filter == MN_FILTER_DEFAULT) {
         filter = mn_window_program->view->filter;
@@ -400,6 +424,7 @@ static DrawSpan *list_span(DrawList *list) {
 static MnDraw *list_extend_keys(DrawList *list, size_t more,
                                 const MnPieceKey *piece_keys,
                                 bool single_has_z, float single_z) {
+    draw_settle();
     list_ensure_default_view(list);
     uint32_t view = drawing.active_view < list->view_count ? drawing.active_view : 0;
     int64_t layer = list->views[view].layer;
@@ -479,6 +504,7 @@ void mn_window_draws_extend_keys(const MnDraw *records, const MnPieceKey *keys,
  * span for each table of its outer query that has rows, in the query's
  * order. */
 void mn_window_gpu_spans(const MnGpuBlock *block, void *state, uint32_t slot) {
+    draw_settle();
     list_ensure_default_view(&drawing.list);
     uint32_t view =
         drawing.active_view < drawing.list.view_count ? drawing.active_view : 0;
@@ -712,6 +738,7 @@ static void window_finalize_list(DrawList *list) {
 }
 
 static void list_clear(DrawList *list) {
+    if (list == &drawing.list) mn_draw_next = mn_draw_end = NULL;
     list->records.len = 0;
     list->keys_len = 0;
     list->span_count = 0;
@@ -723,6 +750,7 @@ static void list_clear(DrawList *list) {
 }
 
 static void list_free(DrawList *list) {
+    if (list == &drawing.list) mn_draw_next = mn_draw_end = NULL;
     free(list->records.data);
     free(list->keys);
     free(list->spans);
@@ -731,7 +759,7 @@ static void list_free(DrawList *list) {
     memset(list, 0, sizeof *list);
 }
 
-static MnDraw *draw_alloc(bool has_z, float z) {
+static MnDraw *draw_alloc_one(bool has_z, float z) {
     MnDraw *record;
     if (!win.open) {
         record = &draw_dropped;
@@ -749,9 +777,27 @@ static MnDraw *draw_alloc(bool has_z, float z) {
     return record;
 }
 
-MnDraw *mn_draw(void) { return draw_alloc(false, 0.0f); }
+/* Makes a draw as mn_draw does, reserving records for the next ones when
+ * the window is open, the frame has no `z:` and the thread runs no piece. */
+MnDraw *mn_draw_more(void) {
+    draw_settle();
+    bool reserve = win.open && !drawing.list.has_z;
+#ifdef MN_THREADS
+    if (mn_loop_thread) reserve = false;
+#endif
+    if (!reserve) return draw_alloc_one(false, 0.0f);
+    MnDraw *record = list_extend_keys(&drawing.list, DRAW_RESERVE, NULL, false, 0.0f);
+    mn_draw_next = record + 1;
+    mn_draw_end = record + DRAW_RESERVE;
+    memset(record, 0, sizeof *record);
+    return record;
+}
 
-MnDraw *mn_draw_z(float z) { return draw_alloc(true, z); }
+static MnDraw *draw_alloc(bool has_z, float z) {
+    return has_z ? draw_alloc_one(true, z) : mn_draw();
+}
+
+MnDraw *mn_draw_z(float z) { return draw_alloc_one(true, z); }
 
 static void draw_text_impl(float x, float y, MnString text, float size,
                            MnColor color, bool has_z, float z) {
@@ -1889,6 +1935,7 @@ void mn_window_command(const char *text, char **words, int count) {
 static void window_frame(void) {
     const MnWindow *window = mn_window_program->window;
     const MnView *view = mn_window_program->view;
+    draw_settle();
     window_finalize_list(&drawing.list);
     win.frame_width = (uint32_t)window->pixel_width;
     win.frame_height = (uint32_t)window->pixel_height;
@@ -2347,6 +2394,7 @@ void mn_window_render(double alpha) {
     mn_world.in_tick = true;
     const MnProgram *program = mn_world.program;
     for (uint32_t i = 0; i < program->render_system_count; i++) {
+        draw_settle();
         drawing.active_view = 0;
         program->render_systems[i]();
     }

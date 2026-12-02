@@ -136,6 +136,9 @@ void mn_window_finish_rt(void);
 bool mn_window_is_open(void);
 bool mn_window_is_headless(void);
 uint32_t mn_window_draw_slot(void);
+/* Gives back to the frame's list the records reserved for mn_draw and not
+ * used; called before a loop is split, so that no piece draws into them. */
+void mn_window_draws_settle(void);
 MnDraw *mn_window_draws_extend(size_t count);
 void mn_window_draws_extend_keys(const MnDraw *records, const MnPieceKey *keys,
                                  size_t count);

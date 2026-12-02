@@ -487,6 +487,9 @@ static void loop_split(MnLoop *loop, const void *env, int64_t *sums,
                        uint64_t rows, const MnSplit *split) {
     MnWorld *w = &mn_world;
     MnQuery *query = loop->query;
+#ifdef MN_WINDOW
+    mn_window_draws_settle();
+#endif
     w->defer_depth++;
     loop_use(loop);
 
