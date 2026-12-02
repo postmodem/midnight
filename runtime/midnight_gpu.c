@@ -148,8 +148,10 @@ static struct {
     WGPUCommandEncoder encoder;
     WGPUComputePassEncoder pass;
     uint64_t encoder_serial;
-    /* Whether anything has been submitted since the last wait. */
+    /* Whether anything has been submitted since the last wait, and whether
+     * any of it was work other than a frame's. */
     bool pending;
+    bool pending_work;
     /* Set while the device is released, which reports it lost. */
     bool finishing;
     /* Working space: a snapshot put together in CPU memory, and the
@@ -365,8 +367,9 @@ static void buffer_copy(Buffer *from, uint64_t from_offset, Buffer *to,
     buffer_use(to);
 }
 
-/* Submits the open encoder, if there is one, without waiting. */
-static void encoder_submit(void) {
+/* Submits the open encoder, if there is one, without waiting; it holds
+ * work other than a frame's unless `frame`. */
+static void encoder_submit_as(bool frame) {
     if (!gpu.encoder) return;
     pass_end();
     WGPUCommandBuffer commands = wgpuCommandEncoderFinish(gpu.encoder, NULL);
@@ -376,12 +379,15 @@ static void encoder_submit(void) {
     wgpuCommandEncoderRelease(gpu.encoder);
     gpu.encoder = NULL;
     gpu.pending = true;
+    if (!frame) gpu.pending_work = true;
 }
+
+static void encoder_submit(void) { encoder_submit_as(false); }
 
 void mn_gpu_device_submit(void) { encoder_submit(); }
 
 void mn_gpu_device_submit_commands(WGPUCommandBuffer commands, bool counted) {
-    encoder_submit();
+    encoder_submit_as(true);
     wgpuQueueSubmit(gpu.queue, 1, &commands);
     if (counted) mn_gpu_submissions++;
     wgpuCommandBufferRelease(commands);
@@ -455,6 +461,12 @@ void mn_gpu_device_wait(void) {
     device_poll_until(&done);
     if (done < 0) gpu_fail("the device did not finish its work");
     gpu.pending = false;
+    gpu.pending_work = false;
+}
+
+void mn_gpu_device_wait_work(void) {
+    encoder_submit();
+    if (gpu.pending_work) mn_gpu_device_wait();
 }
 
 static void on_map(WGPUMapAsyncStatus status, WGPUStringView message,
@@ -478,6 +490,7 @@ static const void *buffer_read(const Buffer *buffer, uint64_t bytes) {
     mn_gpu_waits++;
     device_poll_until(&done);
     gpu.pending = false;
+    gpu.pending_work = false;
     if (done < 0) gpu_fail("can't read a buffer back");
     const void *mapped =
         wgpuBufferGetConstMappedRange(buffer->handle, 0, (size_t)bytes);

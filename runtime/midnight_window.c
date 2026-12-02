@@ -213,6 +213,8 @@ bool mn_window_present(const MnFrame *frame) {
     default:
         break;
     }
+    /* The frame before is finished before this one is handed over. */
+    mn_gpu_device_wait();
     submit(encoder);
     if (target_view) {
         wgpuSurfacePresent(win.surface);

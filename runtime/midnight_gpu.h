@@ -151,9 +151,10 @@ void mn_gpu_device_submit(void);
 
 struct WGPUCommandBufferImpl;
 
-/* Submits the work recorded so far, then `commands`, without waiting, and
- * releases `commands`. Counts a submission when `counted`. The next
- * mn_gpu_device_wait waits for them. */
+/* Submits the work recorded so far, then `commands`, a frame's, without
+ * waiting, and releases `commands`. Counts a submission when `counted`.
+ * Both are a frame's work: the next mn_gpu_device_wait waits for them,
+ * and mn_gpu_device_wait_work only with other work. */
 void mn_gpu_device_submit_commands(struct WGPUCommandBufferImpl *commands,
                                    bool counted);
 
@@ -166,6 +167,10 @@ uint64_t mn_gpu_largest_binding(void);
 /* Submits the work recorded so far, and returns when the device has
  * finished everything submitted to it. */
 void mn_gpu_device_wait(void);
+
+/* Submits the work recorded so far and, if anything other than a frame
+ * was submitted since the last wait, waits as mn_gpu_device_wait does. */
+void mn_gpu_device_wait_work(void);
 
 /* Releases every column copy, the device and the instance. Call after
  * mn_gpu_device_forget has been called for every block, and after the

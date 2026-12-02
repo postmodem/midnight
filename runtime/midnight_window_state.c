@@ -2340,9 +2340,6 @@ void mn_window_exit_in_tick(void) {
 /* Runs every render system at `Time.alpha = alpha` and snapshots the new frame. */
 void mn_window_render(double alpha) {
     if (!win.open) return;
-#ifdef MN_GPU
-    mn_gpu_device_wait();
-#endif
     mn_time.alpha = alpha;
     list_clear(&drawing.list);
     list_ensure_default_view(&drawing.list);

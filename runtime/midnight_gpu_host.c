@@ -464,12 +464,13 @@ void mn_gpu_start(void) {
 #endif
 }
 
-/* Waits for the device. With `stats`, the tick's line is printed when the
- * next tick starts or the program ends, so that it also counts what the
- * top-level code after the tick transfers. */
+/* Waits for the device to finish the work the tick gave it; a frame in
+ * flight is waited for by the next frame. With `stats`, the tick's line is
+ * printed when the next tick starts or the program ends, so that it also
+ * counts what the top-level code after the tick transfers. */
 void mn_gpu_tick_end(void) {
 #ifdef MN_GPU
-    mn_gpu_device_wait();
+    mn_gpu_device_wait_work();
 #endif
     if (mn_gpu_options.stats) stats_pending = true;
 }
