@@ -140,6 +140,8 @@ impl Checker<'_> {
                             | "turn_180"
                             | "width"
                             | "height"
+                            | "scale"
+                            | "with_alpha"
                     )
                     || (matches!(
                         name.name.as_str(),
@@ -1745,8 +1747,13 @@ impl Checker<'_> {
         if let Type::Record(record) = left.ty {
             let type_name = self.records[record.0].name.clone();
             let Some(func) = self.method(record, symbol) else {
+                let color = self.color_id() == Some(record);
                 let label = if op == Op::Pow {
                     "`**` works on numbers only".to_string()
+                } else if color && op == Op::Mul {
+                    "write `c.scale(f)`".to_string()
+                } else if color && matches!(op, Op::Add | Op::Sub) {
+                    "write `Color.lerp(a, b, t)`, or build a `Color` from bytes".to_string()
                 } else {
                     format!("define it in `{type_name}` with `def {symbol}(other: …)`")
                 };

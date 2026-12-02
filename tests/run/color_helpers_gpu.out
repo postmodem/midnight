@@ -1,0 +1,36 @@
+0.5: Color(r: 1, g: 2, b: 3, a: 7) Color(r: 1, g: 2, b: 3, a: 4) Color(r: 0, g: 0, b: 0, a: 128)
+  plain: Color(r: 1, g: 2, b: 3, a: 7) Color(r: 1, g: 2, b: 3, a: 4) Color(r: 0, g: 0, b: 0, a: 128)
+0.25: Color(r: 1, g: 2, b: 3, a: 7) Color(r: 4, g: 8, b: 71, a: 69) Color(r: 10, g: 13, b: 255, a: 255)
+  plain: Color(r: 1, g: 2, b: 3, a: 7) Color(r: 4, g: 8, b: 71, a: 69) Color(r: 10, g: 13, b: 255, a: 255)
+1.5: Color(r: 2, g: 5, b: 8, a: 7) Color(r: 0, g: 149, b: 255, a: 10) Color(r: 0, g: 100, b: 200, a: 0)
+  plain: Color(r: 2, g: 5, b: 8, a: 7) Color(r: 0, g: 149, b: 255, a: 10) Color(r: 0, g: 100, b: 200, a: 0)
+0.5: Color(r: 128, g: 127, b: 64, a: 1) Color(r: 128, g: 127, b: 64, a: 1) Color(r: 0, g: 0, b: 0, a: 0)
+  plain: Color(r: 128, g: 127, b: 64, a: 1) Color(r: 128, g: 127, b: 64, a: 1) Color(r: 0, g: 0, b: 0, a: 0)
+0.699999988079071: Color(r: 140, g: 70, b: 2, a: 50) Color(r: 65, g: 205, b: 23, a: 155) Color(r: 7, g: 250, b: 31, a: 77)
+  plain within one: true true
+0.30000001192092896: Color(r: 11, g: 27, b: 52, a: 255) Color(r: 102, g: 64, b: 160, a: 179) Color(r: 255, g: 0, b: 128, a: 255)
+  plain within one: true true
+1.100000023841858: Color(r: 255, g: 141, b: 70, a: 32) Color(r: 0, g: 0, b: 0, a: 1) Color(r: 1, g: 2, b: 3, a: 255)
+  plain within one: true true
+2.200000047683716: Color(r: 218, g: 255, b: 255, a: 251) Color(r: 0, g: 0, b: 0, a: 0) Color(r: 13, g: 17, b: 19, a: 255)
+  plain within one: true true
+-0.4000000059604645: Color(r: 0, g: 0, b: 0, a: 77) Color(r: 0, g: 0, b: 1, a: 44) Color(r: 250, g: 220, b: 190, a: 0)
+  plain within one: true true
+0.12300000339746475: Color(r: 16, g: 16, b: 16, a: 131) Color(r: 129, g: 130, b: 131, a: 132) Color(r: 140, g: 141, b: 142, a: 12)
+  plain within one: true true
+NaN: Color(r: 0, g: 0, b: 0, a: 4) Color(r: 0, g: 0, b: 0, a: 0)
+Infinity: Color(r: 255, g: 0, b: 255, a: 4) Color(r: 255, g: 0, b: 0, a: 0)
+-Infinity: Color(r: 0, g: 0, b: 0, a: 4) Color(r: 0, g: 0, b: 0, a: 0)
+1.0000000150474662e+30: Color(r: 255, g: 0, b: 255, a: 4) Color(r: 255, g: 255, b: 3, a: 0)
+-1.0000000150474662e+30: Color(r: 0, g: 0, b: 0, a: 4) Color(r: 0, g: 0, b: 3, a: 255)
+0.5 0: 1 1.0 1 1.0
+1.5 0: 2 2.0 2 2.0
+2.5 0: 3 3.0 3 3.0
+-0.5 0: -1 -1.0 -1 -1.0
+-2.5 0: -3 -3.0 -3 -3.0
+0.25 1: 0 0.30000001192092896 0 0.30000001192092896
+1.25 1: 1 1.2999999523162842 1 1.2999999523162842
+-1.25 1: -1 -1.2999999523162842 -1 -1.2999999523162842
+0.125 2: 0 0.12999999523162842 0 0.12999999523162842
+25.0 -1: 25 30.0 25 30.0
+-25.0 -1: -25 -30.0 -25 -30.0

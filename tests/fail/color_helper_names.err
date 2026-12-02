@@ -1,0 +1,95 @@
+error: unknown method `mix` for the type `Color`
+ --> tests/fail/color_helper_names.12am:8:12
+  |
+8 | puts Color.mix(c, d, f)
+  |            ^^^ write `Color.lerp(a, b, t)`
+
+error: unknown method `blend` for the type `Color`
+ --> tests/fail/color_helper_names.12am:9:12
+  |
+9 | puts Color.blend(c, d, f)
+  |            ^^^^^ write `Color.lerp(a, b, t)`
+
+error: unknown method `interpolate` for the type `Color`
+  --> tests/fail/color_helper_names.12am:10:12
+   |
+10 | puts Color.interpolate(c, d, f)
+   |            ^^^^^^^^^^^ write `Color.lerp(a, b, t)`
+
+error: unknown method `lighten` for `Color`
+  --> tests/fail/color_helper_names.12am:11:8
+   |
+11 | puts c.lighten(f)
+   |        ^^^^^^^ write `Color.lerp(c, Color(255, 255, 255, c.a), f)`
+
+error: unknown method `lighter` for `Color`
+  --> tests/fail/color_helper_names.12am:12:8
+   |
+12 | puts c.lighter
+   |        ^^^^^^^ write `Color.lerp(c, Color(255, 255, 255, c.a), f)`
+
+error: unknown method `brighten` for `Color`
+  --> tests/fail/color_helper_names.12am:13:8
+   |
+13 | puts c.brighten(f)
+   |        ^^^^^^^^ write `Color.lerp(c, Color(255, 255, 255, c.a), f)`
+
+error: unknown method `darken` for `Color`
+  --> tests/fail/color_helper_names.12am:14:8
+   |
+14 | puts c.darken(f)
+   |        ^^^^^^ write `c.scale(1.0 - f)`
+
+error: unknown method `darker` for `Color`
+  --> tests/fail/color_helper_names.12am:15:8
+   |
+15 | puts c.darker
+   |        ^^^^^^ write `c.scale(1.0 - f)`
+
+error: unknown method `dim` for `Color`
+  --> tests/fail/color_helper_names.12am:16:8
+   |
+16 | puts c.dim(f)
+   |        ^^^ write `c.scale(1.0 - f)`
+
+error: unknown method `brightness` for `Color`
+  --> tests/fail/color_helper_names.12am:17:8
+   |
+17 | puts c.brightness(f)
+   |        ^^^^^^^^^^ write `c.scale(f)`
+
+error: unknown method `multiply` for `Color`
+  --> tests/fail/color_helper_names.12am:18:8
+   |
+18 | puts c.multiply(f)
+   |        ^^^^^^^^ write `c.scale(f)`
+
+error: unknown method `scaled` for `Color`
+  --> tests/fail/color_helper_names.12am:19:8
+   |
+19 | puts c.scaled(f)
+   |        ^^^^^^ write `c.scale(f)`
+
+error: unknown method `fade` for `Color`
+  --> tests/fail/color_helper_names.12am:20:8
+   |
+20 | puts c.fade(f)
+   |        ^^^^ write `c.with_alpha(a)`, with `a` from 0 to 255
+
+error: unknown method `with_opacity` for `Color`
+  --> tests/fail/color_helper_names.12am:21:8
+   |
+21 | puts c.with_opacity(f)
+   |        ^^^^^^^^^^^^ write `c.with_alpha(a)`, with `a` from 0 to 255
+
+error: unknown method `opacity` for `Color`
+  --> tests/fail/color_helper_names.12am:22:8
+   |
+22 | puts c.opacity
+   |        ^^^^^^^ write `c.with_alpha(a)`, with `a` from 0 to 255
+
+error: unknown method `alpha` for `Color`
+  --> tests/fail/color_helper_names.12am:23:8
+   |
+23 | puts c.alpha(128)
+   |        ^^^^^ write `c.with_alpha(a)`, with `a` from 0 to 255

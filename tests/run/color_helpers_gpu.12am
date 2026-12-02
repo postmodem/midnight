@@ -1,0 +1,117 @@
+# tolerance: 0.000001
+# The color helpers and `x.round` in a GPU system and in a strict GPU
+# system. The strict block gives the bytes of the CPU run on every device,
+# with NaN and infinite factors too. The plain block gives the same bytes
+# where every product and step is exact (factors and `t` of 0.5, 0.25 and
+# 1.5), and bytes within one of the strict block's elsewhere. Neither
+# block can fail, so neither waits for the device: NAME.stats.
+
+component Row
+  c: Color
+  d: Color
+  k: Float32
+  alpha: Int32
+  scaled: Color
+  mixed: Color
+  faded: Color
+  strict_scaled: Color
+  strict_mixed: Color
+  strict_faded: Color
+end
+
+component Edge
+  c: Color
+  d: Color
+  k: Float32
+  scaled: Color
+  mixed: Color
+end
+
+component Half
+  x: Float32
+  digits: Int32
+  whole: Int32
+  near: Float32
+  strict_whole: Int32
+  strict_near: Float32
+end
+
+gpu system plain
+  every Row do |r|
+    r.scaled = r.c.scale(r.k)
+    r.mixed = Color.lerp(r.c, r.d, r.k)
+    r.faded = r.d.with_alpha(r.alpha)
+  end
+  every Half do |h|
+    h.whole = h.x.round
+    h.near = h.x.round(h.digits)
+  end
+end
+
+strict gpu system exact
+  every Row do |r|
+    r.strict_scaled = r.c.scale(r.k)
+    r.strict_mixed = Color.lerp(r.c, r.d, r.k)
+    r.strict_faded = r.d.with_alpha(r.alpha)
+  end
+  every Edge do |e|
+    e.scaled = e.c.scale(e.k)
+    e.mixed = Color.lerp(e.c, e.d, e.k)
+  end
+  every Half do |h|
+    h.strict_whole = h.x.round
+    h.strict_near = h.x.round(h.digits)
+  end
+end
+
+def near(a: Color, b: Color) -> Bool
+  (a.r - b.r).abs <= 1 && (a.g - b.g).abs <= 1 && (a.b - b.b).abs <= 1 && (a.a - b.a).abs <= 1
+end
+
+def row(c: Color, d: Color, k: Float, alpha: Int)
+  spawn Row(c, d, k, alpha, Color(), Color(), Color(), Color(), Color(), Color())
+end
+
+row(Color(1, 3, 5, 7), Color(0, 0, 0, 0), 0.5, 128)
+row(Color(2, 6, 10, 7), Color(10, 13, 255, 255), 0.25, 300)
+row(Color(1, 3, 5, 7), Color(0, 100, 200, 9), 1.5, -3)
+row(Color(255, 254, 128, 1), Color(0, 0, 0, 0), 0.5, 0)
+row(Color(200, 100, 3, 50), Color(7, 250, 31, 200), 0.7, 77)
+row(Color(37, 91, 173, 255), Color(255, 0, 128, 0), 0.3, 255)
+row(Color(255, 128, 64, 32), Color(1, 2, 3, 4), 1.1, 256)
+row(Color(99, 149, 201, 251), Color(13, 17, 19, 23), 2.2, 1000)
+row(Color(11, 33, 55, 77), Color(250, 220, 190, 160), -0.4, -1)
+row(Color(128, 129, 130, 131), Color(140, 141, 142, 143), 0.123, 12)
+
+nan = 0.0 / 0.0
+inf = 1.0 / 0.0
+[nan, inf, -inf, 1.0e30, -1.0e30].each do |k|
+  spawn Edge(Color(1, 0, 3, 4), Color(20, 10, 3, 0), k, Color(), Color())
+end
+
+[0.5, 1.5, 2.5, -0.5, -2.5].each do |x|
+  spawn Half(x, 0, 0, 0.0, 0, 0.0)
+end
+spawn Half(0.25, 1, 0, 0.0, 0, 0.0)
+spawn Half(1.25, 1, 0, 0.0, 0, 0.0)
+spawn Half(-1.25, 1, 0, 0.0, 0, 0.0)
+spawn Half(0.125, 2, 0, 0.0, 0, 0.0)
+spawn Half(25.0, -1, 0, 0.0, 0, 0.0)
+spawn Half(-25.0, -1, 0, 0.0, 0, 0.0)
+
+World.tick
+
+every Row do |r|
+  puts "#{r.k}: #{r.strict_scaled} #{r.strict_mixed} #{r.strict_faded}"
+  if r.k == 0.5 || r.k == 0.25 || r.k == 1.5
+    puts "  plain: #{r.scaled} #{r.mixed} #{r.faded}"
+  else
+    puts "  plain within one: #{near(r.scaled, r.strict_scaled) && near(r.mixed, r.strict_mixed)} #{r.faded == r.strict_faded}"
+  end
+end
+every Edge do |e|
+  puts "#{e.k}: #{e.scaled} #{e.mixed}"
+end
+every Half do |h|
+  puts "#{h.x} #{h.digits}: #{h.whole} #{h.near} #{h.strict_whole} #{h.strict_near}"
+end

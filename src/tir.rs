@@ -1645,6 +1645,17 @@ pub enum Builtin {
     Camera2DViewX,
     /// (Camera2D, Float wx, Float wy) -> Float; CPU-only exact 64-bit conversion.
     Camera2DViewY,
+
+    /// (Color c, Float f) -> Color: `r`, `g` and `b` each times `f`,
+    /// rounded halves away from zero and limited to 0..255 (0 for a NaN);
+    /// `a` kept.
+    ColorScale,
+    /// (Color a, Color b, Float t) -> Color: each byte `Lerp` of the two
+    /// colors' bytes by `t`, rounded and limited as `ColorScale`.
+    ColorLerp,
+    /// (Color c, Int a) -> Color: `c` with its `a` set to `a` limited to
+    /// 0..255.
+    ColorWithAlpha,
 }
 
 /// Shared immutable traversal over a typed program, parents first.

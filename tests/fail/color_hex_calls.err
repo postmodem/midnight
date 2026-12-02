@@ -8,7 +8,7 @@ error: unknown method `rgb` for the type `Color`
  --> tests/fail/color_hex_calls.12am:9:12
   |
 9 | puts Color.rgb(1, 2, 3)
-  |            ^^^ the type has `Color.hex(…)` and `Color(r, g, b)`
+  |            ^^^ the type has `Color.hex(…)`, `Color.lerp(a, b, t)` and `Color(r, g, b)`
 
 error: `Color.hex` takes 1 argument, but none were given
   --> tests/fail/color_hex_calls.12am:10:6

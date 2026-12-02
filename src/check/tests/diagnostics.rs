@@ -2405,13 +2405,47 @@ fn typed_var_cannot_shadow_self_field_and_builtins_are_not_types() {
 }
 
 #[test]
+fn color_helper_diagnostics() {
+    assert_error(
+        "puts Color.mix(Color(1, 2, 3), Color(4, 5, 6), 0.5)\n",
+        "unknown method `mix` for the type `Color`",
+        "mix",
+        "write `Color.lerp(a, b, t)`",
+    );
+    assert_error(
+        "c = Color(1, 2, 3)\nputs c.darken(0.5)\n",
+        "unknown method `darken` for `Color`",
+        "darken",
+        "write `c.scale(1.0 - f)`",
+    );
+    assert_error(
+        "c = Color(1, 2, 3)\nputs c * 0.5\n",
+        "`Color` has no `*` operator",
+        "c * 0.5",
+        "write `c.scale(f)`",
+    );
+    assert_error(
+        "c = Color(1, 2, 3)\nputs c.with_alpha(0.5)\n",
+        "expected `Int`, found `Float`",
+        "0.5",
+        "write `c.with_alpha(128)`: alpha is a byte from 0 to 255",
+    );
+    assert_error(
+        "C = Color(1, 2, 3).scale(rand)\n",
+        "not a constant expression",
+        "rand",
+        "`rand` is a function call; a constant's value can use literals, constants, enum variants, operators, constructors, list literals and `Math` functions",
+    );
+}
+
+#[test]
 fn color_hex_diagnostics() {
     // Unknown method on Color namespace.
     assert_error(
         "puts Color.rgb(1, 2, 3)\n",
         "unknown method `rgb` for the type `Color`",
         "rgb",
-        "the type has `Color.hex(…)` and `Color(r, g, b)`",
+        "the type has `Color.hex(…)`, `Color.lerp(a, b, t)` and `Color(r, g, b)`",
     );
     // Arity errors.
     assert_error(

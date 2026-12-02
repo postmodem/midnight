@@ -1800,6 +1800,56 @@ impl<'l, 'a> BodyCx<'l, 'a> {
                     fixed,
                 })
             }
+            Builtin::ColorScale | Builtin::ColorLerp | Builtin::ColorWithAlpha => {
+                let Type::Record(color) = expr.ty else {
+                    unreachable!("a color helper gives a `Color`");
+                };
+                let values: Vec<Val> = values
+                    .into_iter()
+                    .map(|value| match value.ty {
+                        Ty::Record(_) => self.settle(value),
+                        _ => self.once(value),
+                    })
+                    .collect();
+                let byte = |this: &Self, value: &Val, index: usize| Val {
+                    e: this.member(value.e.clone(), &[(color.0, index)]),
+                    ty: Ty::I32,
+                    fixed: value.fixed,
+                };
+                let mut inits = Vec::with_capacity(4);
+                for index in 0..4 {
+                    let channel = byte(self, &values[0], index);
+                    let init = match op {
+                        Builtin::ColorScale if index == 3 => channel.e,
+                        Builtin::ColorScale => {
+                            let name = self.lo.helper_name(helpers::COLOR_SCALE);
+                            self.helper(&name, vec![channel, values[1].clone()], Ty::I32)
+                                .e
+                        }
+                        Builtin::ColorLerp => {
+                            let other = byte(self, &values[1], index);
+                            let name = self.lo.helper_name(helpers::COLOR_LERP);
+                            self.helper(&name, vec![channel, other, values[2].clone()], Ty::I32)
+                                .e
+                        }
+                        _ if index < 3 => channel.e,
+                        _ => match values[1].e {
+                            Expr::I32(literal) => Expr::I32(literal.clamp(0, 255)),
+                            ref alpha => choose(
+                                compare(BinOp::Lt, alpha.clone(), Expr::I32(0)),
+                                Expr::I32(0),
+                                choose(
+                                    compare(BinOp::Gt, alpha.clone(), Expr::I32(255)),
+                                    Expr::I32(255),
+                                    alpha.clone(),
+                                ),
+                            ),
+                        },
+                    };
+                    inits.push(init);
+                }
+                self.temp(Val::literal(Expr::Construct(ty, inits), ty))
+            }
             Builtin::ImageWidth
             | Builtin::ImageHeight
             | Builtin::Camera2DWorldX

@@ -310,8 +310,25 @@ impl Checker<'_> {
             parens,
             span,
         } = site;
+        let is_color = self.color_id() == Some(record);
+        if is_color && matches!(name.name.as_str(), "scale" | "with_alpha") {
+            return self
+                .color_method(base.into_value(), site)
+                .map(Resolved::Value);
+        }
         if self.cx.const_use().is_some() {
             self.not_constant(span);
+            return None;
+        }
+        if is_color && let Some(label) = Self::color_known_name(&name.name) {
+            self.err_label(
+                format!("unknown method `{}` for `Color`", name.name),
+                name.span,
+                label,
+            );
+            for arg in args.unwrap_or(&[]) {
+                self.probe(&arg.value);
+            }
             return None;
         }
         let type_name = self.records[record.0].name.clone();
@@ -404,6 +421,9 @@ impl Checker<'_> {
                     .into_iter()
                     .map(String::from),
             );
+        }
+        if is_color {
+            candidates.extend(["scale", "with_alpha"].into_iter().map(String::from));
         }
         candidates.push("to_s".to_string());
         let what = if args.is_some() {
@@ -966,7 +986,7 @@ impl Checker<'_> {
         )))
     }
 
-    /// `Color.hex("…")`.
+    /// `Color.hex("…")` and `Color.lerp(a, b, t)`.
     fn color_namespace(
         &mut self,
         name: &ast::Ident,
@@ -974,11 +994,18 @@ impl Checker<'_> {
         span: Span,
     ) -> Option<Resolved> {
         let probe = self.cx.const_use().is_none();
+        if name.name == "lerp" {
+            return self.color_lerp(args, span).map(Resolved::Value);
+        }
         if name.name != "hex" {
+            let label = match name.name.as_str() {
+                "mix" | "blend" | "interpolate" => "write `Color.lerp(a, b, t)`",
+                _ => "the type has `Color.hex(…)`, `Color.lerp(a, b, t)` and `Color(r, g, b)`",
+            };
             self.err_label(
                 format!("unknown method `{}` for the type `Color`", name.name),
                 name.span,
-                "the type has `Color.hex(…)` and `Color(r, g, b)`",
+                label,
             );
             if probe {
                 for arg in args.unwrap_or(&[]) {
@@ -997,6 +1024,88 @@ impl Checker<'_> {
             Type::Record(color_id),
             span,
         )))
+    }
+
+    /// `Color.lerp(a, b, t)`.
+    fn color_lerp(&mut self, args: Option<&[ast::Arg]>, span: Span) -> Option<tir::Expr> {
+        let args = args.unwrap_or(&[]);
+        let color = Type::Record(
+            self.color_id()
+                .expect("with_builtins injects Color whenever `Color` appears"),
+        );
+        self.no_keywords("Color.lerp", args);
+        let arity_ok = self.arity("Color.lerp", 3, args.len(), span);
+        let params = [color.clone(), color.clone(), Type::Float];
+        let values: Vec<Option<tir::Expr>> = args
+            .iter()
+            .enumerate()
+            .map(|(index, arg)| match params.get(index) {
+                Some(ty) => self.store(&arg.value, ty),
+                None => {
+                    self.probe(&arg.value);
+                    None
+                }
+            })
+            .collect();
+        if !arity_ok {
+            return None;
+        }
+        let values: Option<Vec<tir::Expr>> = values.into_iter().collect();
+        Some(builtin(Builtin::ColorLerp, values?, color, span))
+    }
+
+    /// The names other toolkits give the color helpers, on a `Color`
+    /// value, with what to write instead.
+    fn color_known_name(name: &str) -> Option<&'static str> {
+        Some(match name {
+            "lighten" | "lighter" | "brighten" => {
+                "write `Color.lerp(c, Color(255, 255, 255, c.a), f)`"
+            }
+            "darken" | "darker" | "dim" => "write `c.scale(1.0 - f)`",
+            "brightness" | "multiply" | "scaled" => "write `c.scale(f)`",
+            "fade" | "with_opacity" | "opacity" | "alpha" => {
+                "write `c.with_alpha(a)`, with `a` from 0 to 255"
+            }
+            _ => return None,
+        })
+    }
+
+    /// `c.scale(f)` and `c.with_alpha(a)` on a `Color` value.
+    fn color_method(&mut self, recv: tir::Expr, site: MemberSite<'_>) -> Option<tir::Expr> {
+        let MemberSite {
+            name, args, span, ..
+        } = site;
+        let args = args.unwrap_or(&[]);
+        let method = name.name.as_str();
+        let color = recv.ty.clone();
+        self.no_keywords(method, args);
+        let arity_ok = self.arity(method, 1, args.len(), span);
+        let mut values = vec![Some(recv)];
+        for (index, arg) in args.iter().enumerate() {
+            values.push(match (index, method) {
+                (0, "scale") => self.store(&arg.value, &Type::Float),
+                (0, _) => self.value(&arg.value, Some(&Type::Int)).and_then(|alpha| {
+                    let label = (alpha.ty == Type::Float).then(|| {
+                        "write `c.with_alpha(128)`: alpha is a byte from 0 to 255".to_string()
+                    });
+                    self.convert(alpha, &Type::Int, label)
+                }),
+                _ => {
+                    self.probe(&arg.value);
+                    None
+                }
+            });
+        }
+        if !arity_ok {
+            return None;
+        }
+        let values: Option<Vec<tir::Expr>> = values.into_iter().collect();
+        let op = if method == "scale" {
+            Builtin::ColorScale
+        } else {
+            Builtin::ColorWithAlpha
+        };
+        Some(builtin(op, values?, color, span))
     }
 
     /// A member of the built-in `Window`: one of its fields, `open?`,

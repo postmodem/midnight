@@ -1,0 +1,23 @@
+# expect: the names other toolkits give the color helpers, each naming the helper to write
+# at: lines 8-23
+
+c = Color(10, 20, 30)
+d = Color(40, 50, 60)
+f = 0.5
+
+puts Color.mix(c, d, f)
+puts Color.blend(c, d, f)
+puts Color.interpolate(c, d, f)
+puts c.lighten(f)
+puts c.lighter
+puts c.brighten(f)
+puts c.darken(f)
+puts c.darker
+puts c.dim(f)
+puts c.brightness(f)
+puts c.multiply(f)
+puts c.scaled(f)
+puts c.fade(f)
+puts c.with_opacity(f)
+puts c.opacity
+puts c.alpha(128)

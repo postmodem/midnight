@@ -697,6 +697,14 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// The built-in `Color` record id, when the program names it.
+    fn color_id(&self) -> Option<RecordId> {
+        match self.globals.get("Color") {
+            Some((Global::Record(id), span)) if self.is_builtin(*span) => Some(*id),
+            _ => None,
+        }
+    }
+
     /// Whether a declaration is one of the built-in ones.
     fn is_builtin(&self, span: Span) -> bool {
         self.builtins == Some(span.file)

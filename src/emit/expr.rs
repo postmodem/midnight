@@ -1404,7 +1404,54 @@ impl<'a> FnCx<'a, '_> {
                     Own::Free,
                 )
             }
+            Builtin::ColorScale | Builtin::ColorLerp | Builtin::ColorWithAlpha => {
+                self.color_helper(op, &expr.ty, &values, args, dep)
+            }
         }
+    }
+
+    /// `c.scale(f)`, `Color.lerp(a, b, t)` and `c.with_alpha(a)`: a
+    /// `Color` made of the bytes the runtime's color helpers give.
+    fn color_helper(
+        &mut self,
+        op: Builtin,
+        ty: &Type,
+        values: &[Val],
+        args: &'a [Expr],
+        dep: Dep,
+    ) -> Val {
+        let cty = self.cx.cty(ty);
+        let values: Vec<Val> = values
+            .iter()
+            .zip(args)
+            .map(|(value, arg)| self.once(value.clone(), &arg.ty))
+            .collect();
+        let channel = |value: &Val, name: &str| format!("{}.{}", value.c, names::field(name));
+        let bytes: Vec<String> = ["r", "g", "b", "a"]
+            .into_iter()
+            .map(|name| match op {
+                Builtin::ColorScale if name == "a" => channel(&values[0], name),
+                Builtin::ColorScale => format!(
+                    "mn_color_scale({}, {})",
+                    channel(&values[0], name),
+                    values[1].c
+                ),
+                Builtin::ColorLerp => format!(
+                    "mn_color_lerp({}, {}, {})",
+                    channel(&values[0], name),
+                    channel(&values[1], name),
+                    values[2].c
+                ),
+                _ if name == "a" => format!("mn_color_alpha({})", values[1].c),
+                _ => channel(&values[0], name),
+            })
+            .collect();
+        let inits: Vec<String> = ["r", "g", "b", "a"]
+            .into_iter()
+            .zip(bytes)
+            .map(|(name, byte)| format!(".{} = {byte}", names::field(name)))
+            .collect();
+        Val::lazy(format!("({cty}){{{}}}", inits.join(", ")), ATOM, dep)
     }
 }
 

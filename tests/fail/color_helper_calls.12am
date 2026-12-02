@@ -1,0 +1,24 @@
+# expect: arithmetic on colors names the helpers; an unknown member of the type or of a value lists or suggests them; the helpers' argument counts, keywords and types are checked, a `Float` alpha says alpha is a byte, and a constant made by a helper must have constant arguments
+# at: lines 7-24
+
+c = Color(10, 20, 30)
+d = Color(40, 50, 60)
+f = 0.5
+N = Color(1, 2, 3).scale(rand)
+
+puts c * f
+puts c * d
+puts c + d
+puts c - d
+puts Color.shade(c)
+puts c.scal(f)
+puts c.scale
+puts c.scale(1.0, 2.0)
+puts c.scale(by: 1.0)
+puts c.scale("bright")
+puts c.with_alpha(0.5)
+puts c.with_alpha(f)
+puts c.with_alpha("half")
+puts Color.lerp(c, d)
+puts Color.lerp(c, 1, f)
+puts Color.lerp

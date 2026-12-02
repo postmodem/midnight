@@ -1,0 +1,101 @@
+error: not a constant expression
+ --> tests/fail/color_helper_calls.12am:7:26
+  |
+7 | N = Color(1, 2, 3).scale(rand)
+  |                          ^^^^ `rand` is a function call; a constant's value can use literals, constants, enum variants, operators, constructors, list literals and `Math` functions
+
+error: `Color` has no `*` operator
+ --> tests/fail/color_helper_calls.12am:9:6
+  |
+9 | puts c * f
+  |      ^^^^^ write `c.scale(f)`
+
+error: `Color` has no `*` operator
+  --> tests/fail/color_helper_calls.12am:10:6
+   |
+10 | puts c * d
+   |      ^^^^^ write `c.scale(f)`
+
+error: `Color` has no `+` operator
+  --> tests/fail/color_helper_calls.12am:11:6
+   |
+11 | puts c + d
+   |      ^^^^^ write `Color.lerp(a, b, t)`, or build a `Color` from bytes
+
+error: `Color` has no `-` operator
+  --> tests/fail/color_helper_calls.12am:12:6
+   |
+12 | puts c - d
+   |      ^^^^^ write `Color.lerp(a, b, t)`, or build a `Color` from bytes
+
+error: unknown method `shade` for the type `Color`
+  --> tests/fail/color_helper_calls.12am:13:12
+   |
+13 | puts Color.shade(c)
+   |            ^^^^^ the type has `Color.hex(…)`, `Color.lerp(a, b, t)` and `Color(r, g, b)`
+
+error: unknown method `scal` for `Color`
+  --> tests/fail/color_helper_calls.12am:14:8
+   |
+14 | puts c.scal(f)
+   |        ^^^^ did you mean `scale`?
+
+error: `scale` takes 1 argument, but none were given
+  --> tests/fail/color_helper_calls.12am:15:6
+   |
+15 | puts c.scale
+   |      ^^^^^^^
+
+error: `scale` takes 1 argument, but 2 were given
+  --> tests/fail/color_helper_calls.12am:16:6
+   |
+16 | puts c.scale(1.0, 2.0)
+   |      ^^^^^^^^^^^^^^^^^
+
+error: `scale` takes no keyword arguments
+  --> tests/fail/color_helper_calls.12am:17:14
+   |
+17 | puts c.scale(by: 1.0)
+   |              ^^ pass the value by position
+
+error: expected `Float`, found `String`
+  --> tests/fail/color_helper_calls.12am:18:14
+   |
+18 | puts c.scale("bright")
+   |              ^^^^^^^^
+
+error: expected `Int`, found `Float`
+  --> tests/fail/color_helper_calls.12am:19:19
+   |
+19 | puts c.with_alpha(0.5)
+   |                   ^^^ write `c.with_alpha(128)`: alpha is a byte from 0 to 255
+
+error: expected `Int`, found `Float`
+  --> tests/fail/color_helper_calls.12am:20:19
+   |
+20 | puts c.with_alpha(f)
+   |                   ^ write `c.with_alpha(128)`: alpha is a byte from 0 to 255
+
+error: expected `Int`, found `String`
+  --> tests/fail/color_helper_calls.12am:21:19
+   |
+21 | puts c.with_alpha("half")
+   |                   ^^^^^^
+
+error: `Color.lerp` takes 3 arguments, but 2 were given
+  --> tests/fail/color_helper_calls.12am:22:6
+   |
+22 | puts Color.lerp(c, d)
+   |      ^^^^^^^^^^^^^^^^
+
+error: expected `Color`, found `Int`
+  --> tests/fail/color_helper_calls.12am:23:20
+   |
+23 | puts Color.lerp(c, 1, f)
+   |                    ^
+
+error: `Color.lerp` takes 3 arguments, but none were given
+  --> tests/fail/color_helper_calls.12am:24:6
+   |
+24 | puts Color.lerp
+   |      ^^^^^^^^^^

@@ -41,7 +41,10 @@ pub const KEY: &str = "g32_key";
 pub const RAND: &str = "g32_rand";
 pub const RAND_BELOW: &str = "g32_rand_below";
 pub const RAND_INT: &str = "g32_rand_int";
+pub const COLOR_SCALE: &str = "g32_color_scale";
+pub const COLOR_LERP: &str = "g32_color_lerp";
 
+const COLOR_BYTE: &str = "g32_color_byte";
 const WHOLE: &str = "g32_whole";
 const ROUND_HALF: &str = "g32_round_half";
 const POW10: &str = "g32_pow10";
@@ -111,7 +114,7 @@ pub fn in_mode(name: &str, strict: bool) -> String {
 }
 
 /// The plain helpers that have a strict form.
-const STRICT_FORMS: [&str; 11] = [
+const STRICT_FORMS: [&str; 14] = [
     FMOD,
     LERP,
     LERP_ANGLE,
@@ -123,6 +126,9 @@ const STRICT_FORMS: [&str; 11] = [
     WHOLE,
     ROUND_HALF,
     POW10,
+    COLOR_BYTE,
+    COLOR_SCALE,
+    COLOR_LERP,
 ];
 
 /// `F32` operations as plain or strict code has them.
@@ -693,6 +699,44 @@ fn define_in(name: &str, f: F) -> Func {
                     vec![call(&f.helper(ROUND_HALF), vec![v()])],
                 )),
             ],
+        ),
+        // A byte of a color helper: rounded, halves away from zero, and
+        // limited to 0..255; 0 for a NaN.
+        COLOR_BYTE => func(
+            name,
+            &[("v", Ty::F32)],
+            Ty::I32,
+            vec![
+                if_(
+                    binary(Or, is_nan(v()), f.cmp(Le, v(), float(0.0))),
+                    vec![ret(int(0))],
+                ),
+                if_(f.cmp(Ge, v(), float(255.0)), vec![ret(int(255))]),
+                ret(cast(Ty::I32, call(&f.helper(ROUND_HALF), vec![v()]))),
+            ],
+        ),
+        // One of `r`, `g` and `b` of `c.scale(k)`.
+        COLOR_SCALE => func(
+            name,
+            &[("c", Ty::I32), ("k", Ty::F32)],
+            Ty::I32,
+            vec![ret(call(
+                &f.helper(COLOR_BYTE),
+                vec![f.arith(Mul, cast(Ty::F32, var("c")), var("k"))],
+            ))],
+        ),
+        // One byte of `Color.lerp(a, b, t)`.
+        COLOR_LERP => func(
+            name,
+            &[("a", Ty::I32), ("b", Ty::I32), ("t", Ty::F32)],
+            Ty::I32,
+            vec![ret(call(
+                &f.helper(COLOR_BYTE),
+                vec![call(
+                    &f.helper(LERP),
+                    vec![cast(Ty::F32, a()), cast(Ty::F32, b()), var("t")],
+                )],
+            ))],
         ),
         // Ten to the power `n`, by multiplying. `n` is not negative.
         POW10 => func(

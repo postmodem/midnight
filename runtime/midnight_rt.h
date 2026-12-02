@@ -727,6 +727,31 @@ int64_t mn_float_round(double value); /* halves away from zero */
 /* `x.round(digits)` */
 double mn_float_round_digits(double value, int64_t digits);
 
+/* The bytes of the color helpers. A byte is its value rounded, halves
+ * away from zero, and limited to 0..255; a NaN gives 0. Pure, reentrant
+ * and safe in split-loop pieces. */
+static inline uint8_t mn_color_byte(double value) {
+    if (!(value > 0.0)) return 0;
+    if (value >= 255.0) return 255;
+    int64_t whole = (int64_t)value;
+    return (uint8_t)(value - (double)whole >= 0.5 ? whole + 1 : whole);
+}
+
+/* One of `r`, `g` and `b` of `c.scale(factor)`. */
+static inline uint8_t mn_color_scale(uint8_t byte, double factor) {
+    return mn_color_byte((double)byte * factor);
+}
+
+/* One byte of `Color.lerp(a, b, t)`. */
+static inline uint8_t mn_color_lerp(uint8_t from, uint8_t to, double t) {
+    return mn_color_byte(mn_lerp((double)from, (double)to, t));
+}
+
+/* The `a` of `c.with_alpha(alpha)`. */
+static inline uint8_t mn_color_alpha(int64_t alpha) {
+    return alpha < 0 ? 0 : alpha > 255 ? 255 : (uint8_t)alpha;
+}
+
 /* Correctly rounded 64-bit trigonometry (docs/trig.md). Compiled into
  * the program only when ordinary code calls one of them or a Camera2D
  * coordinate conversion method. */
