@@ -4161,7 +4161,7 @@ What follows from this:
 
 - A draw of a shape or an image in ordinary code (upright or rotated) appends
   32 bytes to the frame's list. A window that is shown sends the list to the
-  device once, when the tick ends.
+  device once a frame, after its render systems have run.
 - Each draw statement of a GPU block has a record of 32 bytes among every
   run's records, used or not: a block with three draws keeps 96 bytes for
   each entity. On a device they are written there and nothing travels.
@@ -4185,68 +4185,73 @@ What follows from this:
   character's cell, made one pixel larger, as for a small rectangle.
 - A headless window makes no picture until a frame is captured. A window
   that is hidden makes none.
-- A frame is handed to the device when its tick ends. The next frame is
-  not handed over until the device has finished the one before, so a
-  program whose frames take the device longer than a tick runs slow, as
-  one whose systems do. `World.tick` returns without waiting for its own
+- A frame is handed to the device once its render systems have run. The
+  ordinary code of the next tick and of the next frame's render systems
+  runs while the device draws it, and the next frame is not handed over
+  until the device has finished the one before, so a program whose frames
+  take the device longer than a tick runs slow, as one whose systems do. `World.tick` returns without waiting for its own
   frame: a program that times its ticks with `clock` does not measure it.
 
 Measured beside a Ryzen 9 9950X3D, what a frame of 1920 by 1080 pixels
 with shapes of about 16 by 16 pixels, the four kinds in turn, drawn by an
-ordinary `every`, adds to a tick:
+`every` of a `render system`, adds to a tick:
 
 | Shapes    | RTX 5090 | Integrated Radeon | `llvmpipe`, 32 threads |
 | --------- | -------- | ----------------- | ---------------------- |
-| none      | 0.15 ms  | 0.19 ms           | 0.87 ms                |
-| 10,000    | 0.15 ms  | 1.3 ms            | 4.9 ms                 |
-| 100,000   | 0.32 ms  | 10 ms             | 39 ms                  |
-| 1,000,000 | 2.1 ms   | 98 ms             | 336 ms                 |
+| none      | 0.15 ms  | 0.19 ms           | 0.86 ms                |
+| 10,000    | 0.19 ms  | 1.5 ms            | 5.2 ms                 |
+| 100,000   | 0.36 ms  | 12 ms             | 41 ms                  |
+| 1,000,000 | 4.8 ms   | 118 ms            | 356 ms                 |
 
-The same shapes drawn by a GPU block with four draw statements, one of
-which each run reaches, cost the RTX 5090 the same, the Radeon about 6%
-more and `llvmpipe` about 65% more: the three records left unused are
-handed to the device too. A million draws in an ordinary `every` take
-about 2 ms of the CPU's time in a tick, whether a frame is made or not.
+Making the list of a million draws takes the CPU about 2.6 ms of that
+with its loop on every core, and about 1.6 ms on one thread; a tick that
+makes no frame runs no render system and spends nothing on it. The same
+shapes drawn by a `gpu render system` with four draw statements, one of
+which each run reaches, cost the RTX 5090 the same up to 100,000 and less
+than half at a million (no list is made, and the records never travel
+from the CPU), the Radeon about 10% more and `llvmpipe` 50% to 65% more:
+the three records left unused are handed to the device too.
 
 Text at 24 points, in lines of 40 characters of which 34 show a glyph,
-drawn by an ordinary `every`, adds to a tick:
+drawn by a `render system`, adds to a tick:
 
 | Characters | RTX 5090 | Integrated Radeon | `llvmpipe`, 32 threads |
 | ---------- | -------- | ----------------- | ---------------------- |
-| none       | 0.15 ms  | 0.20 ms           | 0.86 ms                |
-| 10,000     | 0.18 ms  | 1.7 ms            | 5.4 ms                 |
-| 100,000    | 0.58 ms  | 15 ms             | 40 ms                  |
+| none       | 0.15 ms  | 0.20 ms           | 0.87 ms                |
+| 10,000     | 0.18 ms  | 1.8 ms            | 5.6 ms                 |
+| 100,000    | 0.37 ms  | 16 ms             | 42 ms                  |
 
 A glyph's cell at 24 points is 12 by 24 pixels, a little larger than the
 shapes above. Copying the text into the list costs the CPU about 0.01 ms
-a tick for 100,000 characters, whether a frame is made or not.
+a frame for 100,000 characters.
 
-Opaque images of 16 by 16 pixels, drawn by an ordinary `every`, add to a
-tick:
+Opaque images of 16 by 16 pixels, drawn by an `every` of a
+`render system`, add to a tick:
 
 | Images                          | RTX 5090 | Integrated Radeon | `llvmpipe`, 32 threads |
 | ------------------------------- | -------- | ----------------- | ---------------------- |
 | none                            | 0.15 ms  | 0.20 ms           | 0.87 ms                |
-| 10,000                          | 0.16 ms  | 3.7 ms            | 6.9 ms                 |
-| 100,000                         | 0.43 ms  | 34 ms             | 50 ms                  |
-| 1,000,000                       | 3.1 ms   | 338 ms            | 398 ms                 |
-| 10,000 over a 1920 by 1080 image | 0.17 ms  | 5.5 ms            | 8.1 ms                 |
+| 10,000                          | 0.21 ms  | 4.1 ms            | 7.0 ms                 |
+| 100,000                         | 0.53 ms  | 38 ms             | 54 ms                  |
+| 1,000,000                       | 4.5 ms   | 378 ms            | 405 ms                 |
+| 10,000 over a 1920 by 1080 image | 0.22 ms  | 6.1 ms            | 8.4 ms                 |
 
-Drawn by a GPU block with one draw statement, a million 16 by 16 images
-take 2.5 ms on the RTX 5090 (its records never travel from the CPU) and
-the same as an ordinary `every` on the Radeon and `llvmpipe`; a million
-image draws in an ordinary `every` take about 2.3 ms of the CPU's time in
-a tick, whether a frame is made or not.
+Making the list of a million image draws takes the CPU about 1.8 ms of
+that. Drawn by a `gpu render system` with one draw statement, a million
+16 by 16 images take 3.1 ms on the RTX 5090 (no list is made, and the
+records never travel from the CPU) and the same as a `render system` on
+the Radeon and `llvmpipe`.
 
 Rotated 16 by 16 rectangles and rotated 16 by 16 opaque images (across a
-range of angles), drawn by an ordinary `every`, add to a tick:
+range of angles), drawn by an `every` of a `render system`, add to a
+tick:
 
 | Rotated draws (16 by 16) | RTX 5090 | Integrated Radeon | `llvmpipe`, 32 threads |
 | ------------------------ | -------- | ----------------- | ---------------------- |
-| 10,000 rectangles        | 0.14 ms  | 2.1 ms            | 6.4 ms                 |
-| 100,000 rectangles       | 0.36 ms  | 19 ms             | 51 ms                  |
-| 10,000 images            | 0.18 ms  | 6.9 ms            | 9.2 ms                 |
-| 100,000 images           | 0.63 ms  | 66 ms             | 71 ms                  |
+| 10,000 rectangles        | 0.19 ms  | 2.2 ms            | 6.6 ms                 |
+| 100,000 rectangles       | 0.41 ms  | 20 ms             | 51 ms                  |
+| 10,000 images            | 0.23 ms  | 7.0 ms            | 9.1 ms                 |
+| 100,000 images           | 0.72 ms  | 67 ms             | 69 ms                  |
 
 `bench/draws.sh` measures these on the machine it runs on.
 
