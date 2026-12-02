@@ -553,6 +553,37 @@ static void append_out_span(DrawSpan **out_spans, size_t *out_count,
 /* Finalizes `list` into exact painter's order: ascending `layer`, and within
  * `z:`-active layers stably ascending `z:` with zero-download GPU span
  * interleaving and dedicated `nan_z` spans. Zero work for default frames. */
+/* Arrays window_finalize_list sorts with, kept from frame to frame: a spare
+ * array of records and one of keys, which become the list's while the
+ * list's become the spares, and the entries of the sort. */
+static struct {
+    MnDraw *records;
+    size_t records_capacity;
+    MnDrawKey *keys;
+    size_t keys_capacity;
+    SortEntry *entries;
+    size_t entries_capacity;
+    SortEntry *tmp;
+    size_t tmp_capacity;
+} zsort;
+
+/* Returns `array`, or an array for `need` items of `size` bytes in its
+ * place if it holds fewer; what it held is not kept. */
+static void *zsort_room(void *array, size_t *capacity, size_t need, size_t size) {
+    if (*capacity >= need) return array;
+    free(array);
+    *capacity = need;
+    return mn_malloc(mn_mul(need, size));
+}
+
+static void zsort_free(void) {
+    free(zsort.records);
+    free(zsort.keys);
+    free(zsort.entries);
+    free(zsort.tmp);
+    memset(&zsort, 0, sizeof zsort);
+}
+
 static void window_finalize_list(DrawList *list) {
     list_ensure_default_view(list);
     if ((!list->has_nonzero_layer && !list->has_z) || list->span_count == 0) {
@@ -564,8 +595,12 @@ static void window_finalize_list(DrawList *list) {
     if (!list->has_z) return;
 
     size_t total_cpu = list->records.len;
-    MnDraw *out_records = total_cpu ? mn_malloc(mn_mul(total_cpu, sizeof(MnDraw))) : NULL;
-    MnDrawKey *out_keys = total_cpu ? mn_malloc(mn_mul(total_cpu, sizeof(MnDrawKey))) : NULL;
+    zsort.records = zsort_room(zsort.records, &zsort.records_capacity, total_cpu,
+                               sizeof(MnDraw));
+    zsort.keys = zsort_room(zsort.keys, &zsort.keys_capacity, total_cpu,
+                            sizeof(MnDrawKey));
+    MnDraw *out_records = zsort.records;
+    MnDrawKey *out_keys = zsort.keys;
     size_t out_rec_len = 0;
     DrawSpan *out_spans = NULL;
     size_t out_span_count = 0;
@@ -614,7 +649,9 @@ static void window_finalize_list(DrawList *list) {
             continue;
         }
 
-        SortEntry *entries = mn_malloc(mn_mul(cpu_draws, sizeof(SortEntry)));
+        zsort.entries = zsort_room(zsort.entries, &zsort.entries_capacity,
+                                   cpu_draws, sizeof(SortEntry));
+        SortEntry *entries = zsort.entries;
         DrawSpan *gpus = gpu_spans ? mn_malloc(mn_mul(gpu_spans, sizeof(DrawSpan))) : NULL;
         size_t ei = 0;
         size_t gi_len = 0;
@@ -648,7 +685,9 @@ static void window_finalize_list(DrawList *list) {
                 entries[j] = cur;
             }
         } else {
-            tmp = mn_malloc(mn_mul(cpu_draws, sizeof(SortEntry)));
+            zsort.tmp = zsort_room(zsort.tmp, &zsort.tmp_capacity, cpu_draws,
+                                   sizeof(SortEntry));
+            tmp = zsort.tmp;
             SortEntry *src = entries;
             SortEntry *dst = tmp;
             for (int shift = 0; shift < 32; shift += 8) {
@@ -717,20 +756,22 @@ static void window_finalize_list(DrawList *list) {
             gi++;
         }
 
-        free(tmp);
-        free(entries);
         free(gpus);
         s = run_end;
     }
 
-    free(list->records.data);
+    size_t out_records_capacity = zsort.records_capacity;
+    size_t out_keys_capacity = zsort.keys_capacity;
+    zsort.records = list->records.data;
+    zsort.records_capacity = list->records.capacity;
     list->records.data = out_records;
     list->records.len = out_rec_len;
-    list->records.capacity = total_cpu;
-    free(list->keys);
+    list->records.capacity = out_records_capacity;
+    zsort.keys = list->keys;
+    zsort.keys_capacity = list->keys_capacity;
     list->keys = out_keys;
     list->keys_len = out_rec_len;
-    list->keys_capacity = total_cpu;
+    list->keys_capacity = out_keys_capacity;
     free(list->spans);
     list->spans = out_spans;
     list->span_count = out_span_count;
@@ -2481,6 +2522,7 @@ void mn_window_finish_rt(void) {
     win.open = false;
     list_free(&drawing.list);
     list_free(&drawing.frame);
+    zsort_free();
 #ifdef MN_RENDER
     free(drawing.view);
 #endif
