@@ -122,13 +122,13 @@
 //! Programs are found relative to the working directory, which must be the
 //! repository root.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::Mutex;
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 mod json_lines;
@@ -140,7 +140,7 @@ const MODES: [Mode; 2] = [Mode::Release, Mode::Debug];
 /// The program whose `stats` lines are compared with its plan.
 const STATS_PROGRAM: &str = "tests/run/gpu_transfers.12am";
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Mode {
     Release,
     Debug,
@@ -332,6 +332,54 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
+/// The number of cores, or 4 when it is not known.
+fn cores() -> usize {
+    std::thread::available_parallelism().map_or(4, |n| n.get())
+}
+
+/// Locks `mutex`, also after a test panicked while holding it.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The number of slots taken: of child processes the tests run at once
+/// through `slot`, which is at most `cores()`.
+static SLOTS_TAKEN: Mutex<usize> = Mutex::new(0);
+static SLOT_FREED: Condvar = Condvar::new();
+
+/// One of the `cores()` slots for a child process, shared by every test;
+/// it is given back when dropped.
+struct Slot;
+
+/// Waits for a free slot and takes it. A test holds at most one slot at a
+/// time, and waits for nothing else while it holds one but the child it
+/// runs.
+fn slot() -> Slot {
+    let mut taken = lock(&SLOTS_TAKEN);
+    while *taken >= cores() {
+        taken = SLOT_FREED
+            .wait(taken)
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+    }
+    *taken += 1;
+    Slot
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        *lock(&SLOTS_TAKEN) -= 1;
+        SLOT_FREED.notify_one();
+    }
+}
+
+/// Runs `command` to its end in a slot, and returns what it wrote.
+fn output_of(command: &mut Command) -> std::io::Result<Output> {
+    let _slot = slot();
+    command.output()
+}
+
 /// Runs `job` on every item across the available cores and returns the
 /// failures in input order.
 fn for_each_parallel<T: Sync>(
@@ -340,7 +388,7 @@ fn for_each_parallel<T: Sync>(
 ) -> Vec<String> {
     let next = AtomicUsize::new(0);
     let failures = Mutex::new(Vec::new());
-    let workers = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let workers = cores();
     std::thread::scope(|scope| {
         for _ in 0..workers.min(items.len()) {
             scope.spawn(|| {
@@ -376,7 +424,7 @@ fn build(source: &Path, exe: &Path, mode: Mode) -> Result<(), String> {
         command.arg("--debug");
     }
     command.env("MIDNIGHT_CFLAGS", STRICT_CFLAGS);
-    let output = command.output().expect("run midnight");
+    let output = output_of(&mut command).expect("run midnight");
     if output.status.success() {
         Ok(())
     } else {
@@ -391,6 +439,92 @@ fn build(source: &Path, exe: &Path, mode: Mode) -> Result<(), String> {
 fn exe_path(dir: &Path, source: &Path, mode: Mode) -> PathBuf {
     let stem = source.file_stem().unwrap().to_string_lossy();
     dir.join(format!("{stem}-{mode:?}"))
+}
+
+/// The executables `build` made for the tests that hold a `Builds`: one
+/// for each source and mode, in one directory, which is removed when the
+/// last of those tests ends.
+struct BuildTable {
+    users: usize,
+    dir: Option<PathBuf>,
+    builds: BTreeMap<(PathBuf, Mode), Arc<SharedBuild>>,
+}
+
+/// Where a shared executable goes, and the result of `build` once made.
+struct SharedBuild {
+    exe: PathBuf,
+    built: OnceLock<Result<(), String>>,
+}
+
+static BUILD_TABLE: Mutex<BuildTable> = Mutex::new(BuildTable {
+    users: 0,
+    dir: None,
+    builds: BTreeMap::new(),
+});
+
+/// A test's hold on the build table.
+struct Builds {
+    dir: PathBuf,
+}
+
+impl Builds {
+    fn enter() -> Builds {
+        let mut table = lock(&BUILD_TABLE);
+        table.users += 1;
+        let dir = table
+            .dir
+            .get_or_insert_with(|| {
+                std::path::absolute(scratch("builds")).expect("an absolute path")
+            })
+            .clone();
+        Builds { dir }
+    }
+
+    /// The absolute path of the executable `build` makes of `source` in
+    /// `mode`, or its error. The first test to ask builds it, and any other
+    /// that asks meanwhile waits for that build. `source` is a program of
+    /// the repository, which no test changes.
+    fn exe(&self, source: &Path, mode: Mode) -> Result<PathBuf, String> {
+        assert!(
+            source.is_relative(),
+            "{}: only the repository's programs are shared",
+            source.display()
+        );
+        let shared = {
+            let mut table = lock(&BUILD_TABLE);
+            let number = table.builds.len();
+            let stem = source.file_stem().unwrap().to_string_lossy();
+            let exe = self.dir.join(format!("{number}-{stem}-{mode:?}"));
+            table
+                .builds
+                .entry((source.to_path_buf(), mode))
+                .or_insert_with(|| {
+                    Arc::new(SharedBuild {
+                        exe,
+                        built: OnceLock::new(),
+                    })
+                })
+                .clone()
+        };
+        shared
+            .built
+            .get_or_init(|| build(source, &shared.exe, mode))
+            .clone()
+            .map(|()| shared.exe.clone())
+    }
+}
+
+impl Drop for Builds {
+    fn drop(&mut self) {
+        let mut table = lock(&BUILD_TABLE);
+        table.users -= 1;
+        if table.users == 0 {
+            table.builds.clear();
+            if let Some(dir) = table.dir.take() {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+        }
+    }
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -417,9 +551,8 @@ fn expect(expected_path: &Path, actual: &str, what: &str) -> Result<(), String> 
 }
 
 /// Builds and runs a program that must succeed, in one mode.
-fn run_ok(dir: &Path, source: &Path, mode: Mode) -> Result<(), String> {
-    let exe = exe_path(dir, source, mode);
-    build(source, &exe, mode)?;
+fn run_ok(builds: &Builds, source: &Path, mode: Mode) -> Result<(), String> {
+    let exe = builds.exe(source, mode)?;
     let run = run_within(&mut on_cpu(&exe, source), RUN_LIMIT);
     let label = format!("{} ({mode:?})", source.display());
     if run.status != Some(0) {
@@ -447,20 +580,19 @@ fn run_ok(dir: &Path, source: &Path, mode: Mode) -> Result<(), String> {
         .map_err(|message| format!("{label}: {message}"))
 }
 
-fn run_ok_all(name: &str, sources: &[PathBuf]) {
-    let dir = scratch(name);
+fn run_ok_all(sources: &[PathBuf]) {
+    let builds = Builds::enter();
     let jobs: Vec<(&PathBuf, Mode)> = sources
         .iter()
         .flat_map(|source| MODES.map(|mode| (source, mode)))
         .collect();
-    let failures = for_each_parallel(&jobs, |(source, mode)| run_ok(&dir, source, *mode));
-    let _ = std::fs::remove_dir_all(&dir);
+    let failures = for_each_parallel(&jobs, |(source, mode)| run_ok(&builds, source, *mode));
     report("runs", jobs.len(), failures);
 }
 
 #[test]
 fn run_programs() {
-    run_ok_all("run", &programs("tests/run"));
+    run_ok_all(&programs("tests/run"));
 }
 
 /// The examples that have an expected output.
@@ -473,7 +605,7 @@ fn examples() -> Vec<PathBuf> {
 
 #[test]
 fn example_programs() {
-    run_ok_all("examples", &examples());
+    run_ok_all(&examples());
 }
 
 /// Every program of `tests/run` and `examples` with a `NAME.draws` file,
@@ -510,15 +642,14 @@ fn answers_match_expected(extension: &str, pick: fn(&str) -> String, what: &str)
         !sources.is_empty(),
         "no program with a .{extension} file under tests/run and examples of the working directory"
     );
-    let dir = scratch(extension);
+    let builds = Builds::enter();
     let jobs: Vec<(&PathBuf, Mode)> = sources
         .iter()
         .flat_map(|source| MODES.map(|mode| (source, mode)))
         .collect();
     let failures = for_each_parallel(&jobs, |(source, mode)| {
         let label = format!("{} ({mode:?})", source.display());
-        let exe = exe_path(&dir, source, *mode);
-        build(source, &exe, *mode)?;
+        let exe = builds.exe(source, *mode)?;
         let run = run_within(&mut on_cpu(&exe, source), RUN_LIMIT);
         if run.status != Some(0) || !run.stderr.is_empty() {
             return Err(format!(
@@ -532,7 +663,6 @@ fn answers_match_expected(extension: &str, pick: fn(&str) -> String, what: &str)
         expect(&source.with_extension(extension), &pick(&run.drive), what)
             .map_err(|message| format!("{label}: {message}"))
     });
-    let _ = std::fs::remove_dir_all(&dir);
     report(
         &format!("runs with .{extension} files"),
         jobs.len(),
@@ -561,11 +691,7 @@ fn benchmarks_compile() {
 fn fail_programs() {
     let sources = programs("tests/fail");
     let failures = for_each_parallel(&sources, |source| {
-        let output = midnight()
-            .arg("check")
-            .arg(source)
-            .output()
-            .expect("run midnight");
+        let output = output_of(midnight().arg("check").arg(source)).expect("run midnight");
         if output.status.code() != Some(1) {
             return Err(format!(
                 "{}: `midnight check` exited with {:?}, expected 1\n{}",
@@ -588,11 +714,7 @@ fn fail_programs() {
 fn plan_programs() {
     let sources = programs("tests/plan");
     let failures = for_each_parallel(&sources, |source| {
-        let output = midnight()
-            .arg("plan")
-            .arg(source)
-            .output()
-            .expect("run midnight");
+        let output = output_of(midnight().arg("plan").arg(source)).expect("run midnight");
         if output.status.code() != Some(0) || !output.stderr.is_empty() {
             return Err(format!(
                 "{}: `midnight plan` exited with {:?}, expected 0 and no diagnostics\n{}",
@@ -615,11 +737,7 @@ fn plan_programs() {
 fn loops_programs() {
     let sources = programs("tests/loops");
     let failures = for_each_parallel(&sources, |source| {
-        let output = midnight()
-            .arg("loops")
-            .arg(source)
-            .output()
-            .expect("run midnight");
+        let output = output_of(midnight().arg("loops").arg(source)).expect("run midnight");
         if output.status.code() != Some(0) || !output.stderr.is_empty() {
             return Err(format!(
                 "{}: `midnight loops` exited with {:?}, expected 0 and no diagnostics\n{}",
@@ -744,11 +862,7 @@ fn diagnostic_skeleton_of_json(lines: &[json_lines::Value]) -> Result<Vec<String
 /// Runs `midnight ARGS --format json` and returns its standard output and
 /// standard error.
 fn midnight_json(args: &[&OsStr], status: i32) -> Result<(String, String), String> {
-    let output = midnight()
-        .args(args)
-        .args(["--format", "json"])
-        .output()
-        .expect("run midnight");
+    let output = output_of(midnight().args(args).args(["--format", "json"])).expect("run midnight");
     if output.status.code() != Some(status) {
         return Err(format!(
             "`midnight {}` exited with {:?}, expected {status}\n{}",
@@ -951,12 +1065,13 @@ fn json_programs() {
             .ok_or_else(|| label("no `# json: COMMAND` line".to_string()))?;
         let actual = match command {
             "check" | "plan" | "loops" | "assets" => {
-                let output = midnight()
-                    .arg(command)
-                    .arg(source)
-                    .args(["--format", "json"])
-                    .output()
-                    .expect("run midnight");
+                let output = output_of(
+                    midnight()
+                        .arg(command)
+                        .arg(source)
+                        .args(["--format", "json"]),
+                )
+                .expect("run midnight");
                 let (stdout, stderr) = (text(&output.stdout), text(&output.stderr));
                 match (command, stderr.is_empty()) {
                     ("check", _) if stdout.is_empty() => stderr,
@@ -1174,14 +1289,13 @@ fn compiler_messages_in_json() {
 #[test]
 fn panic_programs() {
     let sources = programs("tests/panic");
-    let dir = scratch("panic");
+    let builds = Builds::enter();
     let jobs: Vec<(&PathBuf, Mode)> = sources
         .iter()
         .flat_map(|source| MODES.map(|mode| (source, mode)))
         .collect();
     let failures = for_each_parallel(&jobs, |(source, mode)| {
-        let exe = exe_path(&dir, source, *mode);
-        build(source, &exe, *mode)?;
+        let exe = builds.exe(source, *mode)?;
         let run = run_within(&mut on_cpu(&exe, source), PANIC_LIMIT);
         let label = format!("{} ({mode:?})", source.display());
         if run.timed_out {
@@ -1203,7 +1317,6 @@ fn panic_programs() {
         expect(&source.with_extension("err"), &run.stderr, "standard error")
             .map_err(|message| format!("{label}: {message}"))
     });
-    let _ = std::fs::remove_dir_all(&dir);
     report("panicking programs", jobs.len(), failures);
 }
 
@@ -1730,9 +1843,8 @@ fn run_on_device(
     more: &[&str],
     threads: Option<&str>,
 ) -> Result<DeviceRun, String> {
-    let output = device_command(exe, source, device, more, threads)
-        .output()
-        .expect("run program");
+    let output =
+        output_of(&mut device_command(exe, source, device, more, threads)).expect("run program");
 
     let mut run = DeviceRun {
         status: output.status.code(),
@@ -1795,14 +1907,13 @@ fn run_on_device(
 /// exists, within the same tolerance. Returns the device and the largest
 /// difference from `NAME.out` and `NAME.draws`.
 fn run_gpu_program(
-    dir: &Path,
+    builds: &Builds,
     source: &Path,
     stops: bool,
     mode: Mode,
     device: Device,
 ) -> Result<(String, f64), String> {
-    let exe = exe_path(dir, source, mode);
-    build(source, &exe, mode)?;
+    let exe = builds.exe(source, mode)?;
     let read = |path: &Path| {
         std::fs::read_to_string(path).map_err(|error| {
             format!(
@@ -1940,17 +2051,16 @@ fn gpu_programs() {
         return;
     };
     let groups = [
-        ("gpu-run", programs("tests/run"), false),
-        ("gpu-examples", examples(), false),
-        ("gpu-panic", programs("tests/panic"), true),
+        (programs("tests/run"), false),
+        (examples(), false),
+        (programs("tests/panic"), true),
     ];
-    let mut dirs = Vec::new();
+    let builds = Builds::enter();
     let mut jobs = Vec::new();
-    for (name, sources, stops) in &groups {
-        dirs.push(scratch(name));
+    for (sources, stops) in &groups {
         for source in sources.iter().filter(|source| declares_gpu_system(source)) {
             for mode in &MODES {
-                jobs.push((dirs.len() - 1, source, *stops, *mode));
+                jobs.push((source, *stops, *mode));
             }
         }
     }
@@ -1960,8 +2070,8 @@ fn gpu_programs() {
     );
     let devices = Mutex::new(BTreeSet::new());
     let inexact = Mutex::new(BTreeSet::new());
-    let failures = for_each_parallel(&jobs, |(dir, source, stops, mode)| {
-        let (name, difference) = run_gpu_program(&dirs[*dir], source, *stops, *mode, device)?;
+    let failures = for_each_parallel(&jobs, |(source, stops, mode)| {
+        let (name, difference) = run_gpu_program(&builds, source, *stops, *mode, device)?;
         devices.lock().unwrap().insert(name);
         if difference > 0.0 {
             inexact.lock().unwrap().insert(format!(
@@ -1971,9 +2081,6 @@ fn gpu_programs() {
         }
         Ok(())
     });
-    for dir in &dirs {
-        let _ = std::fs::remove_dir_all(dir);
-    }
     report("runs on a device", jobs.len(), failures);
     let devices: Vec<String> = devices.into_inner().unwrap().into_iter().collect();
     note(&format!(
@@ -2222,11 +2329,10 @@ fn gpu_stats_match_plan() {
     }
     assert!(planned != (0, 0), "{STATS_PROGRAM}: the plan is empty");
 
-    let dir = scratch("gpu-stats");
+    let builds = Builds::enter();
     let devices = Mutex::new(BTreeSet::new());
     let failures = for_each_parallel(&MODES, |mode| {
-        let exe = exe_path(&dir, source, *mode);
-        build(source, &exe, *mode)?;
+        let exe = builds.exe(source, *mode)?;
         for threads in [None, Some(DEVICE_THREADS)] {
             let label = match threads {
                 None => format!("{STATS_PROGRAM} ({mode:?})"),
@@ -2266,7 +2372,6 @@ fn gpu_stats_match_plan() {
         }
         Ok(())
     });
-    let _ = std::fs::remove_dir_all(&dir);
     report("runs with stats", MODES.len(), failures);
     let devices: Vec<String> = devices.into_inner().unwrap().into_iter().collect();
     note(&format!(
@@ -2297,9 +2402,9 @@ fn text_stats() {
         return;
     };
     let dir = scratch("text-stats");
+    let builds = Builds::enter();
     let run = |source: &Path, mode: Mode| -> Result<String, String> {
-        let exe = exe_path(&dir, source, mode);
-        build(source, &exe, mode)?;
+        let exe = builds.exe(source, mode)?;
         let captures = dir.join(format!(
             "{}-{mode:?}-captures",
             source.file_stem().unwrap().to_string_lossy()
@@ -2360,6 +2465,7 @@ fn image_stats() {
         return;
     };
     let dir = scratch("image-stats");
+    let builds = Builds::enter();
     let run = |source: &Path, mode: Mode| -> Result<String, String> {
         let expected_shots = std::fs::read_to_string(source.with_extension("drive"))
             .unwrap_or_default()
@@ -2369,8 +2475,7 @@ fn image_stats() {
                 t.starts_with("capture ") || t.starts_with("capture\t")
             })
             .count();
-        let exe = exe_path(&dir, source, mode);
-        build(source, &exe, mode)?;
+        let exe = builds.exe(source, mode)?;
         let captures = dir.join(format!(
             "{}-{mode:?}-captures",
             source.file_stem().unwrap().to_string_lossy()
@@ -2434,15 +2539,14 @@ fn gpu_stats_match_expected() {
         !sources.is_empty(),
         "no program with a .stats file under tests/run or examples of the working directory"
     );
-    let dir = scratch("gpu-stats-expected");
+    let builds = Builds::enter();
     let jobs: Vec<(&PathBuf, Mode)> = sources
         .iter()
         .flat_map(|source| MODES.map(|mode| (source, mode)))
         .collect();
     let devices: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     let failures = for_each_parallel(&jobs, |(source, mode)| {
-        let exe = exe_path(&dir, source, *mode);
-        build(source, &exe, *mode)?;
+        let exe = builds.exe(source, *mode)?;
         let threads = format!(", MIDNIGHT_THREADS={DEVICE_THREADS}");
         let runs = [
             (vec!["stats"], "stats", "", None),
@@ -2485,7 +2589,6 @@ fn gpu_stats_match_expected() {
         }
         Ok(())
     });
-    let _ = std::fs::remove_dir_all(&dir);
     report("runs with stats", jobs.len(), failures);
     let devices: Vec<String> = devices.into_inner().unwrap().into_iter().collect();
     note(&format!(
@@ -2600,6 +2703,7 @@ fn window_frames() {
         "no program with a .frames file under tests/run of the working directory"
     );
     let dir = scratch("window-frames");
+    let builds = Builds::enter();
     let jobs: Vec<(&PathBuf, Mode)> = sources
         .iter()
         .flat_map(|source| MODES.map(|mode| (source, mode)))
@@ -2608,8 +2712,7 @@ fn window_frames() {
     let captures = AtomicUsize::new(0);
     let failures = for_each_parallel(&jobs, |(source, mode)| {
         let label = format!("{} ({mode:?})", source.display());
-        let exe = std::path::absolute(exe_path(&dir, source, *mode)).expect("an absolute path");
-        build(source, &exe, *mode)?;
+        let exe = builds.exe(source, *mode)?;
         let files = dir.join(format!(
             "{}-{mode:?}-files",
             source.file_stem().unwrap().to_string_lossy()
@@ -2713,12 +2816,13 @@ fn load_program_assets(
     source: &Path,
     work_dir: &Path,
 ) -> Result<HashMap<String, render::ImageAsset>, String> {
-    let output = midnight()
-        .arg("assets")
-        .arg(source)
-        .args(["--format", "json"])
-        .output()
-        .expect("run midnight assets");
+    let output = output_of(
+        midnight()
+            .arg("assets")
+            .arg(source)
+            .args(["--format", "json"]),
+    )
+    .expect("run midnight assets");
     if output.status.code() != Some(0) {
         return Err(format!(
             "`midnight assets` failed on {}: {}",
@@ -2732,13 +2836,14 @@ fn load_program_assets(
         return Ok(HashMap::new());
     }
     let _ = std::fs::remove_dir_all(work_dir);
-    let output = midnight()
-        .arg("assets")
-        .arg(source)
-        .args(["--format", "json", "--write"])
-        .arg(work_dir)
-        .output()
-        .expect("run midnight assets --write");
+    let output = output_of(
+        midnight()
+            .arg("assets")
+            .arg(source)
+            .args(["--format", "json", "--write"])
+            .arg(work_dir),
+    )
+    .expect("run midnight assets --write");
     if output.status.code() != Some(0) {
         let _ = std::fs::remove_dir_all(work_dir);
         return Err(format!(
@@ -2898,9 +3003,9 @@ fn window_drawn() {
         .collect();
     let devices: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     let captures = AtomicUsize::new(0);
+    let builds = Builds::enter();
     let failures = for_each_parallel(&jobs, |(source, mode)| {
-        let exe = std::path::absolute(exe_path(&dir, source, *mode)).expect("an absolute path");
-        build(source, &exe, *mode)?;
+        let exe = builds.exe(source, *mode)?;
         let assets_dir = dir.join(format!(
             "assets-{}-{mode:?}",
             source.file_stem().unwrap().to_string_lossy()
@@ -3811,9 +3916,9 @@ fn gpu_driver_finds_its_parts() {
     .expect("write the driver's manifest");
 
     let source = Path::new(STATS_PROGRAM);
+    let builds = Builds::enter();
     let failures = for_each_parallel(&MODES, |mode| {
-        let exe = exe_path(&dir, source, *mode);
-        build(source, &exe, *mode)?;
+        let exe = builds.exe(source, *mode)?;
         let mut command = Command::new(&exe);
         match device {
             Device::Software => {
@@ -3842,7 +3947,7 @@ fn gpu_driver_finds_its_parts() {
                 command.env_remove("MIDNIGHT_GPU");
             }
         }
-        let output = command.output().expect("run program");
+        let output = output_of(&mut command).expect("run program");
         let stderr = text(&output.stderr);
         let label = format!("{STATS_PROGRAM} ({mode:?})");
         if !output.status.success() {
@@ -3920,13 +4025,15 @@ fn run_within(command: &mut Command, limit: Duration) -> TimedRun {
 }
 
 /// Runs a command with the file `input` as its standard input, or none,
-/// and kills it when it has not ended after `limit`.
+/// and kills it when it has not ended after `limit`. The limit counts from
+/// when it starts, once it has a slot.
 fn run_with_input(command: &mut Command, limit: Duration, input: Option<&Path>) -> TimedRun {
     use std::io::Read;
     let stdin = match input {
         Some(path) => Stdio::from(std::fs::File::open(path).expect("open standard input")),
         None => Stdio::null(),
     };
+    let _slot = slot();
     let mut child = command
         .stdin(stdin)
         .stdout(Stdio::piped())
@@ -4299,14 +4406,13 @@ fn splits_match_expected() {
         !sources.is_empty(),
         "no program with a .split file under tests/run of the working directory"
     );
-    let dir = scratch("splits");
+    let builds = Builds::enter();
     let jobs: Vec<(&PathBuf, Mode)> = sources
         .iter()
         .flat_map(|source| MODES.map(|mode| (source, mode)))
         .collect();
     let failures = for_each_parallel(&jobs, |(source, mode)| {
-        let exe = exe_path(&dir, source, *mode);
-        build(source, &exe, *mode)?;
+        let exe = builds.exe(source, *mode)?;
         let label = format!("{} ({mode:?})", source.display());
         let mut command = on_cpu(&exe, source);
         command.env("MIDNIGHT_THREADS", "4,small,info");
@@ -4341,7 +4447,6 @@ fn splits_match_expected() {
         )
         .map_err(|message| format!("{label}: {message}"))
     });
-    let _ = std::fs::remove_dir_all(&dir);
     report("runs that list their split loops", jobs.len(), failures);
 }
 
@@ -4355,19 +4460,15 @@ fn thread_programs() {
         !sources.is_empty(),
         "no program with a loop that can be split under tests/ and examples/ of the working directory"
     );
-    let dir = scratch("threads");
-    let jobs: Vec<(usize, &(PathBuf, bool), Mode)> = sources
+    let builds = Builds::enter();
+    let jobs: Vec<(&(PathBuf, bool), Mode)> = sources
         .iter()
-        .enumerate()
-        .flat_map(|(index, source)| MODES.map(|mode| (index, source, mode)))
+        .flat_map(|source| MODES.map(|mode| (source, mode)))
         .collect();
-    let failures = for_each_parallel(&jobs, |(index, (source, stops), mode)| {
-        let stem = source.file_stem().unwrap().to_string_lossy();
-        let exe = dir.join(format!("{index}-{stem}-{mode:?}"));
-        build(source, &exe, *mode)?;
+    let failures = for_each_parallel(&jobs, |((source, stops), mode)| {
+        let exe = builds.exe(source, *mode)?;
         run_with_threads(&exe, source, *stops, &format!("{mode:?}"), &THREAD_SETTINGS)
     });
-    let _ = std::fs::remove_dir_all(&dir);
     report("programs under several thread counts", jobs.len(), failures);
 }
 
@@ -4388,17 +4489,11 @@ fn tsan_programs() {
     let failures = for_each_parallel(&jobs, |(index, (source, stops))| {
         let stem = source.file_stem().unwrap().to_string_lossy();
         let exe = dir.join(format!("{index}-{stem}"));
-        let output = midnight()
-            .arg("build")
-            .arg(source)
-            .arg("-o")
-            .arg(&exe)
-            .env(
-                "MIDNIGHT_CFLAGS",
-                format!("{STRICT_CFLAGS} -g -fsanitize=thread"),
-            )
-            .output()
-            .expect("run midnight");
+        let output = output_of(midnight().arg("build").arg(source).arg("-o").arg(&exe).env(
+            "MIDNIGHT_CFLAGS",
+            format!("{STRICT_CFLAGS} -g -fsanitize=thread"),
+        ))
+        .expect("run midnight");
         if !output.status.success() {
             return Err(format!(
                 "{} (ThreadSanitizer): build failed\n{}",
@@ -4420,9 +4515,10 @@ fn tsan_programs() {
 /// Builds a program in release mode and runs it with no GPU device and
 /// `MIDNIGHT_THREADS` set to `threads`. Returns what it wrote to standard
 /// error; it must exit 0 and print `NAME.out`.
-fn threads_said(dir: &Path, source: &Path, threads: &str) -> String {
-    let exe = exe_path(dir, source, Mode::Release);
-    build(source, &exe, Mode::Release).unwrap_or_else(|message| panic!("{message}"));
+fn threads_said(builds: &Builds, source: &Path, threads: &str) -> String {
+    let exe = builds
+        .exe(source, Mode::Release)
+        .unwrap_or_else(|message| panic!("{message}"));
     let mut command = on_cpu(&exe, source);
     command.env("MIDNIGHT_THREADS", threads);
     let run = run_both_forms(&mut command, RUN_LIMIT)
@@ -4446,22 +4542,21 @@ fn threads_said(dir: &Path, source: &Path, threads: &str) -> String {
 /// 800,000 of work and is not split.
 #[test]
 fn pieces_and_threads_follow_the_work() {
-    let dir = scratch("pieces");
+    let builds = Builds::enter();
     let source = Path::new("tests/run/cores_emit.12am");
     let split = "tests/run/cores_emit.12am:28: 30000 rows in 71 pieces on";
     assert_eq!(
-        threads_said(&dir, source, "16,info"),
+        threads_said(&builds, source, "16,info"),
         format!("{THREADS_SAID}16\n{THREADS_SAID}{split} 8 threads\n")
     );
     assert_eq!(
-        threads_said(&dir, source, "4,info"),
+        threads_said(&builds, source, "4,info"),
         format!("{THREADS_SAID}4\n{THREADS_SAID}{split} 4 threads\n")
     );
     assert_eq!(
-        threads_said(&dir, source, "1,info"),
+        threads_said(&builds, source, "1,info"),
         format!("{THREADS_SAID}1\n")
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A program with a window that opens it, lets ticks run until it is
@@ -4505,7 +4600,7 @@ fn drive(dir: &Path, exe: &Path, name: &str, words: &str, commands: &str) -> (Ti
 /// JSON lines.
 #[test]
 fn programs_in_json() {
-    let dir = scratch("programs-json");
+    let builds = Builds::enter();
     let mut sources = programs("tests/run");
     sources.extend(examples());
     sources.extend(programs("tests/panic"));
@@ -4515,8 +4610,7 @@ fn programs_in_json() {
         .collect();
     let failures = for_each_parallel(&jobs, |(source, mode)| {
         let label = |message: String| format!("{} ({mode:?}): {message}", source.display());
-        let exe = exe_path(&dir, source, *mode);
-        build(source, &exe, *mode)?;
+        let exe = builds.exe(source, *mode)?;
         // With `info`, a GPU program also says it has no device and runs
         // each block on the CPU.
         let mut command = on_cpu(&exe, source);
@@ -4528,7 +4622,6 @@ fn programs_in_json() {
         }
         Ok(())
     });
-    let _ = std::fs::remove_dir_all(&dir);
     report("programs in JSON", jobs.len(), failures);
 }
 
@@ -4727,9 +4820,9 @@ fn lines_no_program_writes_on_demand() {
 /// once and the program writes text.
 #[test]
 fn the_format_variable_takes_one_word() {
-    let dir = scratch("format-variable");
-    let exe = dir.join("hello");
-    build(Path::new("examples/hello.12am"), &exe, Mode::Release)
+    let builds = Builds::enter();
+    let exe = builds
+        .exe(Path::new("examples/hello.12am"), Mode::Release)
         .unwrap_or_else(|message| panic!("{message}"));
     let run = |value: &str| {
         let output = Command::new(&exe)
@@ -4754,7 +4847,6 @@ fn the_format_variable_takes_one_word() {
     let (stdout, stderr) = run("json");
     assert_eq!(stdout, plain.0);
     assert_eq!(json_lines::parse_form(&stderr), Ok(vec![]));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// `midnight run --format json` writes the compiler's lines, then the
@@ -5189,8 +5281,10 @@ fn drive_answers() {
 fn draws_from() {
     let dir = scratch("draws-from");
     let source = Path::new("tests/run/draws_pages.12am");
-    let exe = exe_path(&dir, source, Mode::Release);
-    build(source, &exe, Mode::Release).unwrap_or_else(|message| panic!("{message}"));
+    let builds = Builds::enter();
+    let exe = builds
+        .exe(source, Mode::Release)
+        .unwrap_or_else(|message| panic!("{message}"));
     let commands = std::fs::read_to_string(source.with_extension("drive")).expect("read commands");
     let (run, _) = drive(&dir, &exe, "pages", "headless", &commands);
     assert_eq!(run.status, Some(0), "{}", run.stderr);
@@ -5369,8 +5463,9 @@ fn only_programs_with_a_window_read_the_window_variables() {
          midnight: window: 100x100 points, 100x100 pixels, headless\n\
          midnight: window: input from commands\n"
     );
-    let hello = dir.join("hello");
-    build(Path::new("examples/hello.12am"), &hello, Mode::Release)
+    let builds = Builds::enter();
+    let hello = builds
+        .exe(Path::new("examples/hello.12am"), Mode::Release)
         .unwrap_or_else(|message| panic!("{message}"));
     let mut command = Command::new(&hello);
     command
@@ -5679,15 +5774,14 @@ fn session_programs() {
         !sources.is_empty(),
         "no program under tests/session of the working directory"
     );
-    let dir = scratch("session-programs");
+    let builds = Builds::enter();
     let jobs: Vec<(&PathBuf, Mode)> = sources
         .iter()
         .flat_map(|source| MODES.map(|mode| (source, mode)))
         .collect();
     let failures = for_each_parallel(&jobs, |(source, mode)| {
         let label = format!("{} ({mode:?})", source.display());
-        let exe = exe_path(&dir, source, *mode);
-        build(source, &exe, *mode)?;
+        let exe = builds.exe(source, *mode)?;
         let input = source.with_extension("drive");
         let run = run_both_forms_with_input(&mut in_session(&exe), PANIC_LIMIT, Some(&input))
             .map_err(|message| format!("{label}: {message}"))?;
@@ -5708,7 +5802,6 @@ fn session_programs() {
         })
         .map_err(|message| format!("{label}: {message}"))
     });
-    let _ = std::fs::remove_dir_all(&dir);
     report("session programs", jobs.len(), failures);
 }
 
@@ -6059,12 +6152,15 @@ fn session_capture() {
     let dir = std::path::absolute(scratch("session-capture")).expect("an absolute path");
     let commands = std::fs::read_to_string(source.with_extension("drive")).expect("read commands");
     let mut failures = Vec::new();
+    let builds = Builds::enter();
     for mode in MODES {
-        let exe = exe_path(&dir, source, mode);
-        if let Err(message) = build(source, &exe, mode) {
-            failures.push(message);
-            continue;
-        }
+        let exe = match builds.exe(source, mode) {
+            Ok(exe) => exe,
+            Err(message) => {
+                failures.push(message);
+                continue;
+            }
+        };
         let captures = |run: &TimedRun| -> Vec<String> {
             run.drive
                 .lines()
@@ -6938,10 +7034,10 @@ fn quoted(text: &str) -> String {
 /// such loop does not read the variable.
 #[test]
 fn only_programs_that_split_read_the_threads_variable() {
-    let dir = scratch("threads-variable");
+    let builds = Builds::enter();
     assert_eq!(
         threads_said(
-            &dir,
+            &builds,
             Path::new("tests/run/cores_gpu_rand.12am"),
             "2,bogus,0,300"
         ),
@@ -6950,10 +7046,9 @@ fn only_programs_that_split_read_the_threads_variable() {
          midnight: MIDNIGHT_THREADS: unknown word `300`\n"
     );
     assert_eq!(
-        threads_said(&dir, Path::new("examples/hello.12am"), "2,bogus,info"),
+        threads_said(&builds, Path::new("examples/hello.12am"), "2,bogus,info"),
         ""
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 // ---- Window mode -----------------------------------------------------------
@@ -9076,11 +9171,7 @@ fn assets_match_expected() {
     let sources = programs("tests/assets");
     let failures = for_each_parallel(&sources, |source| {
         let label = |message: String| format!("{}: {message}", source.display());
-        let output = midnight()
-            .arg("assets")
-            .arg(source)
-            .output()
-            .expect("run midnight assets");
+        let output = output_of(midnight().arg("assets").arg(source)).expect("run midnight assets");
         if output.status.code() != Some(0) || !output.stderr.is_empty() {
             return Err(label(format!(
                 "`midnight assets` exited with {:?}, expected 0 and no diagnostics\n{}",
@@ -9845,11 +9936,13 @@ puts \"#{PIC.width}x#{PIC.height} #{SHEET.frames} #{DOT}\"
 #[test]
 fn render_post_exit_and_gpu_error_in_session() {
     let dir = scratch("render-exit-gpu-err");
+    let builds = Builds::enter();
 
     // 1. Mid-tick `exit` rejects post-exit `render` in file and session modes.
     let exit_src = Path::new("tests/run/render_exit_unrendered.12am");
-    let exit_exe = exe_path(&dir, exit_src, Mode::Debug);
-    build(exit_src, &exit_exe, Mode::Debug).expect("build render_exit_unrendered");
+    let exit_exe = builds
+        .exe(exit_src, Mode::Debug)
+        .expect("build render_exit_unrendered");
 
     let drive_file = dir.join("post_exit.drive");
     std::fs::write(&drive_file, "tick\ntick\nrender 0.5\n").unwrap();
@@ -9884,8 +9977,9 @@ fn render_post_exit_and_gpu_error_in_session() {
     // 2. GPU render system runtime error stops cleanly with status 1 in session mode
     //    for both lazy `draws` and explicit `render 0.5`.
     let err_src = Path::new("tests/panic/render_gpu_error_draws.12am");
-    let err_exe = exe_path(&dir, err_src, Mode::Debug);
-    build(err_src, &err_exe, Mode::Debug).expect("build render_gpu_error_draws");
+    let err_exe = builds
+        .exe(err_src, Mode::Debug)
+        .expect("build render_gpu_error_draws");
 
     for (name, cmds) in [("draws", "tick\ndraws\n"), ("render", "render 0.5\n")] {
         let input = dir.join(format!("gpu_err_{name}.session"));
