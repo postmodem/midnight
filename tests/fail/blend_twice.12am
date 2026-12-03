@@ -1,0 +1,7 @@
+# expect: a system can have only one `blend:` clause
+# at: line 4, the second `blend:`
+
+render system glow, blend: Blend::Add, blend: Blend::Over
+end
+
+Window.open("Light", 64, 48)

@@ -1,0 +1,17 @@
+# `blend: Blend::Over` means what leaving the clause out means: the draws
+# are laid over in painter's order, and the program's C is that of the same
+# program without the clause (`blend_over_is_no_clause` in the suite). A
+# variable named `blend` still compiles.
+
+render system back, blend: Blend::Over
+  Draw.rect(0.0, 0.0, 40.0, 30.0, Color(30, 30, 60))
+end
+
+render system front, layer: 1, blend: Blend::Over, filter: Filter::Smooth
+  blend = 0.5
+  Draw.circle(20.0, 15.0, 10.0 * blend, Color(255, 200, 100, 180))
+end
+
+Window.open("Over", 40, 30)
+World.tick
+puts "ok"

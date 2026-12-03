@@ -1,0 +1,32 @@
+# A light system between two systems of the same layer, camera and filter,
+# a frame captured each tick, beside a GPU system: the light system's draws
+# are a span of their own, so the frame sends three spans where it would
+# send one without `blend:`, two uploads more, and nothing else.
+
+component Dot
+  x: Float32
+end
+
+gpu system drift
+  every Dot do |dot|
+    dot.x += 1.0
+  end
+end
+
+render system back
+  Draw.rect(0, 0, 64, 40, Color(30, 30, 60))
+end
+
+render system lamp, blend: Blend::Add
+  Draw.circle(32, 20, 14, Color(255, 220, 160, 180))
+end
+
+render system front
+  Draw.rect(8, 28, 48, 6, Color(200, 200, 200))
+end
+
+Window.background = Color(0, 0, 0)
+Window.open("Split", 64, 40)
+spawn Dot(0.0)
+World.run
+puts "ran #{Time.tick} ticks"

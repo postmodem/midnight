@@ -1,0 +1,45 @@
+# Light systems, each in a layer no other system has, beside a GPU system
+# that moves what a GPU light system draws and ordinary render systems, a
+# frame captured each tick: the light step's table, targets, copy and
+# composite are no uploads, and `light_stats` in the suite requires the
+# `stats` lines of this program with its `blend:` clauses removed.
+
+component Dot
+  x: Float32
+  v: Float32
+end
+
+gpu system fly
+  every Dot do |dot|
+    dot.x += dot.v
+    dot.x -= 96 if dot.x >= 96
+  end
+end
+
+render system under, layer: 0
+  Draw.rect(0, 0, 96, 64, Color(40, 40, 80))
+end
+
+render system glow, layer: 1, blend: Blend::Add
+  Draw.circle(48, 32, 20, Gradient.out(Color(255, 200, 120, 200), Color(255, 200, 120, 0)))
+end
+
+gpu render system dots, layer: 2, blend: Blend::Add
+  every Dot do |dot|
+    Draw.rect(dot.x, 30, 2, 2, Color(255, 255, 0, 128))
+  end
+end
+
+render system over, layer: 3
+  Draw.circle(48, 48, 8, Color(0, 255, 0))
+end
+
+Window.background = Color(0, 0, 0)
+Window.open("Stats", 96, 64)
+i = 0
+while i < 50
+  spawn Dot(i * 2, 0.5 + 0.25 * (i % 3))
+  i += 1
+end
+World.run
+puts "ran #{Time.tick} ticks"

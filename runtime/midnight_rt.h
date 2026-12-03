@@ -1021,11 +1021,20 @@ typedef enum MnFilter {
 #define MN_FILTER_COUNT 3
 #define MN_FILTER_DEFAULT 255u
 
+/* How a render system's draws reach the frame: the variants of `Blend`.
+ * MN_BLEND_ADD draws add light, laid onto the frame at the end of their
+ * layer. */
+typedef enum MnBlend {
+    MN_BLEND_OVER = 0,
+    MN_BLEND_ADD = 1,
+} MnBlend;
+
 typedef struct MnViewState {
     int64_t layer;
     MnCamera2D camera;
     bool has_camera;
     uint8_t filter;
+    uint8_t blend;
 } MnViewState;
 
 typedef enum MnViewMode {
@@ -1109,9 +1118,15 @@ void mn_view_set(MnViewMode mode, int64_t width, int64_t height, MnLoc loc);
 void mn_view_reset(void);
 
 /* Sets the active render state for subsequent draws of the current render
- * system. `filter == MN_FILTER_DEFAULT` inherits the current `View.filter`. */
+ * system. `filter == MN_FILTER_DEFAULT` inherits the current `View.filter`.
+ * The blend is MN_BLEND_OVER. */
 void mn_window_render_state(int64_t layer, bool has_camera, MnCamera2D camera,
                             uint8_t filter);
+
+/* Sets the blend of the active render state, after mn_window_render_state:
+ * called by a render system whose `blend:` is `Blend::Add` with
+ * MN_BLEND_ADD. */
+void mn_window_render_blend(MnBlend blend);
 
 /* `Keyboard.down?`, `Keyboard.pressed?` and `Keyboard.released?` of the
  * key with that number, and the same of `Mouse` for a button. They read

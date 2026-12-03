@@ -542,6 +542,7 @@ impl Checker<'_> {
                 tir::SystemClauseKind::Layer => ("a `layer:` clause", "an `Int`"),
                 tir::SystemClauseKind::Camera => ("a `camera:` clause", "a `Camera2D`"),
                 tir::SystemClauseKind::Filter => ("a `filter:` clause", "a `Filter`"),
+                tir::SystemClauseKind::Blend => ("a `blend:` clause", "a `Blend`"),
             };
             self.err_label(
                 format!("`return` cannot be used in {where_in}"),
@@ -920,6 +921,13 @@ impl Checker<'_> {
                         format!("`{statement}` has no option `{opt}`"),
                         kw.span,
                         "use `z:` to order draws within a layer",
+                    );
+                }
+                "blend" => {
+                    self.err_label(
+                        format!("`{statement}` has no option `blend`"),
+                        kw.span,
+                        "set it on the header: `render system NAME, blend: Blend::Add`",
                     );
                 }
                 "layer" => {
@@ -1396,6 +1404,12 @@ impl Checker<'_> {
             }
             "capsule" | "taper" | "stroke" => {
                 Some("write `Draw.line(x1, y1, x2, y2, width, color, end_width: w)`")
+            }
+            "light" | "glow" => {
+                Some("draw a `Gradient.out` shape in `render system NAME, blend: Blend::Add`")
+            }
+            "blend" | "set_blend" | "blend_mode" => {
+                Some("set it on the header: `render system NAME, blend: Blend::Add`")
             }
             _ => None,
         };

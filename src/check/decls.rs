@@ -86,6 +86,7 @@ impl<'a> Checker<'a> {
                             layer: None,
                             camera: None,
                             filter: None,
+                            blend: None,
                             clause_order: Vec::new(),
                             body: None,
                         });
@@ -885,6 +886,7 @@ impl<'a> Checker<'a> {
                     ast::SystemClauseKind::Layer => tir::SystemClauseKind::Layer,
                     ast::SystemClauseKind::Camera => tir::SystemClauseKind::Camera,
                     ast::SystemClauseKind::Filter => tir::SystemClauseKind::Filter,
+                    ast::SystemClauseKind::Blend => tir::SystemClauseKind::Blend,
                 };
                 if !decl.render && kind != tir::SystemClauseKind::When {
                     self.err_label(
@@ -892,6 +894,10 @@ impl<'a> Checker<'a> {
                         clause.label_span,
                         "simulation systems accept only `when:`",
                     );
+                    continue;
+                }
+                if kind == tir::SystemClauseKind::Blend {
+                    self.systems[i].blend = self.blend_clause(&clause.expr);
                     continue;
                 }
                 clause_order.push(kind);
@@ -914,6 +920,7 @@ impl<'a> Checker<'a> {
                         );
                         self.store(&clause.expr, &filter_ty)
                     }
+                    tir::SystemClauseKind::Blend => unreachable!("`blend:` is a constant"),
                 };
                 let cx = std::mem::replace(&mut self.cx, FnCtx::new(BodyKind::Top));
                 let body = checked.map(|expr| tir::Body {
@@ -928,6 +935,7 @@ impl<'a> Checker<'a> {
                     tir::SystemClauseKind::Layer => self.systems[i].layer = body,
                     tir::SystemClauseKind::Camera => self.systems[i].camera = body,
                     tir::SystemClauseKind::Filter => self.systems[i].filter = body,
+                    tir::SystemClauseKind::Blend => {}
                 }
             }
             self.systems[i].clause_order = clause_order;
@@ -939,6 +947,51 @@ impl<'a> Checker<'a> {
                 locals: cx.locals,
                 block,
             });
+        }
+    }
+
+    /// Checks the value of a `blend:` clause, a `Blend` that must be a
+    /// constant, and gives it.
+    fn blend_clause(&mut self, expr: &ast::Expr) -> Option<tir::Blend> {
+        let Some(blend) = self.blend_id() else {
+            self.err_label(
+                "`blend:` takes a constant",
+                expr.span,
+                "write `blend: Blend::Add` or `blend: Blend::Over`",
+            );
+            return None;
+        };
+        self.cx = FnCtx::new(BodyKind::HeaderClause(tir::SystemClauseKind::Blend));
+        let checked = self.store(expr, &Type::Enum(blend));
+        self.cx = FnCtx::new(BodyKind::Top);
+        let checked = checked?;
+        let value = self.blend_constant(&checked);
+        if value.is_none() {
+            self.err_label(
+                "`blend:` takes a constant",
+                expr.span,
+                "write `blend: Blend::Add` or `blend: Blend::Over`",
+            );
+        }
+        value
+    }
+
+    /// The value of a `Blend` written as a variant, or as a constant that
+    /// holds one.
+    fn blend_constant(&self, expr: &tir::Expr) -> Option<tir::Blend> {
+        match &expr.kind {
+            tir::ExprKind::EnumVariant(0) => Some(tir::Blend::Over),
+            tir::ExprKind::EnumVariant(1) => Some(tir::Blend::Add),
+            tir::ExprKind::Read(tir::Place {
+                kind: tir::PlaceKind::Const(id),
+                ..
+            }) => match &self.consts[id.0].state {
+                ConstState::Done {
+                    init: Some(init), ..
+                } => self.blend_constant(init),
+                _ => None,
+            },
+            _ => None,
         }
     }
 

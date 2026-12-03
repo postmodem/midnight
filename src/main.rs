@@ -20,6 +20,7 @@ mod png;
 mod session;
 mod sha256;
 mod source;
+mod srgb;
 mod tidy;
 mod tir;
 
@@ -331,6 +332,7 @@ fn compile(path: &Path, check_only: bool, format: Format) -> Option<(String, dri
         text: program.capabilities.text,
         images,
         gradients: program.capabilities.gradients,
+        light: program.capabilities.light,
         ordinary_trig: program.capabilities.ordinary_trig,
     };
     Some((emit::emit(&program, &sources), parts))

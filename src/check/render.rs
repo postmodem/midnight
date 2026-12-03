@@ -611,6 +611,134 @@ pub(super) fn check(program: &Program) -> Vec<Diagnostic> {
     errors
 }
 
+/// A draw a light system may not make, and a call, in one body.
+enum LightEvent {
+    /// The message, label and place of the error.
+    Offense(&'static str, &'static str, Span),
+    Call(FuncId, Span),
+}
+
+/// The draws a light system may not make (`z:`, `Draw.text`, `Draw.image`)
+/// and the calls, in written order.
+fn light_events(block: &Block) -> Vec<LightEvent> {
+    let mut events = Vec::new();
+    crate::tir::visit::block(block, &mut |node| match node {
+        crate::tir::visit::Node::Stmt(Stmt {
+            kind: StmtKind::Draw { shape, z, head, .. },
+            ..
+        }) => match shape {
+            Shape::Text => events.push(LightEvent::Offense(
+                "`Draw.text` can't be drawn in a `blend: Blend::Add` system",
+                "light is drawn with shapes: draw the text in a system without `blend:`",
+                *head,
+            )),
+            Shape::Image => events.push(LightEvent::Offense(
+                "`Draw.image` can't be drawn in a `blend: Blend::Add` system",
+                "light is drawn with shapes: draw the image in a system without `blend:`",
+                *head,
+            )),
+            _ => {
+                if let Some(z) = z {
+                    events.push(LightEvent::Offense(
+                        "`z:` can't be used in a `blend: Blend::Add` system",
+                        "light adds after every draw of its layer: give the system its own `layer:`",
+                        z.span,
+                    ));
+                }
+            }
+        },
+        crate::tir::visit::Node::Stmt(Stmt {
+            kind:
+                StmtKind::CompoundAssign {
+                    op: CompoundOp::Method(func),
+                    ..
+                },
+            span,
+        }) => events.push(LightEvent::Call(*func, *span)),
+        crate::tir::visit::Node::Expr(Expr {
+            kind: ExprKind::Call { func, .. },
+            span,
+            ..
+        }) => events.push(LightEvent::Call(*func, *span)),
+        _ => {}
+    });
+    events
+}
+
+/// The draws of light systems that a light system cannot make: `z:`,
+/// `Draw.text` and `Draw.image`, in the system or in a `def` it reaches,
+/// where a note names the light system and the call. Each draw is reported
+/// once.
+pub(super) fn check_light(program: &Program) -> Vec<Diagnostic> {
+    let mut errors = Vec::new();
+    if !program.systems.iter().any(|s| s.render && s.adds_light()) {
+        return errors;
+    }
+    let direct: Vec<Vec<LightEvent>> = program
+        .funcs
+        .iter()
+        .map(|f| light_events(&f.body.block))
+        .collect();
+    let mut reported: std::collections::HashSet<Span> = std::collections::HashSet::new();
+    for system in program
+        .systems
+        .iter()
+        .filter(|s| s.render && s.adds_light())
+    {
+        let mut reached = vec![false; program.funcs.len()];
+        let mut queue: VecDeque<(FuncId, Span, Vec<FuncId>)> = VecDeque::new();
+        for event in light_events(&system.body.block) {
+            match event {
+                LightEvent::Offense(message, label, span) => {
+                    if reported.insert(span) {
+                        errors.push(Diagnostic::new(message, span).label(label));
+                    }
+                }
+                LightEvent::Call(callee, call) => {
+                    if !reached[callee.0] {
+                        reached[callee.0] = true;
+                        queue.push_back((callee, call, vec![callee]));
+                    }
+                }
+            }
+        }
+        while let Some((func, call, path)) = queue.pop_front() {
+            for event in &direct[func.0] {
+                match *event {
+                    LightEvent::Offense(message, label, span) => {
+                        if !reported.insert(span) {
+                            continue;
+                        }
+                        let (last, through) = path.split_last().expect("a path has a function");
+                        let name = func_name(program, *last);
+                        let origin = format!("light system `{}`", system.name);
+                        let note = if through.is_empty() {
+                            format!("{origin} calls `{name}` here")
+                        } else {
+                            let names: Vec<String> =
+                                through.iter().map(|f| func_name(program, *f)).collect();
+                            format!(
+                                "{origin} reaches `{name}` from here, through {}",
+                                util::name_list(&names)
+                            )
+                        };
+                        errors.push(Diagnostic::new(message, span).label(label).note(note, call));
+                    }
+                    LightEvent::Call(callee, _) => {
+                        if !reached[callee.0] {
+                            reached[callee.0] = true;
+                            let mut next = path.clone();
+                            next.push(callee);
+                            queue.push_back((callee, call, next));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    errors
+}
+
 fn check_sim_events(
     program: &Program,
     events: &[Event],

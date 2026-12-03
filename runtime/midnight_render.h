@@ -96,6 +96,27 @@ const char *mn_render_read(const MnFrame *frame, unsigned char *rgba);
  * Call before mn_gpu_device_finish. */
 void mn_render_finish(void);
 
+#ifdef MN_LIGHT
+struct WGPUTextureImpl;
+
+/* What the light step of a frame uses beside the offscreen texture, which
+ * it copies from: the light target (rgba16float), where a layer's light
+ * adds up, and the copy of the frame (RGBA8Unorm), each the size of the
+ * offscreen texture. `serial` goes up whenever they are made again. */
+typedef struct MnLightTargets {
+    struct WGPUTextureImpl *frame;
+    struct WGPUTextureImpl *copy;
+    struct WGPUTextureViewImpl *copy_view;
+    struct WGPUTextureViewImpl *light_view;
+    uint64_t serial;
+} MnLightTargets;
+
+/* Gives the light target and the copy of the offscreen texture, made at the
+ * first call and made again with the offscreen texture when its size
+ * changes. Called while mn_render_record records a frame. */
+void mn_render_light_targets(MnLightTargets *targets);
+#endif
+
 /* ---- In midnight_render_2d.c --------------------------------------------- */
 
 /* Records the 2D shape/text/image render pass for `frame` into `target`.

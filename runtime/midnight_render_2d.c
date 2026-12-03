@@ -31,15 +31,24 @@
 #define FONT_COUNT(n) FONT_STRING(n)
 #endif
 
-#ifdef MN_GRADIENTS
+#if defined(MN_GRADIENTS) || defined(MN_LIGHT)
 /* MN_STRICT_WGSL: the WGSL of the strict `/` and `sqrt` of GPU code
  * (s32_div, s32_sqrt), which the driver writes for a program with
- * gradients. */
+ * gradients or light. */
 #include "midnight_strict.h"
+#endif
 
+#ifdef MN_GRADIENTS
 #if defined(MN_RECORDS_CAP) && MN_RECORDS_CAP < 2
 #error "a draw and its continuation take two records: MN_RECORDS_CAP is at least 2"
 #endif
+#endif
+
+#ifdef MN_LIGHT
+/* mn_srgb_bits: the decode table of light, D[k], as the bits of 32-bit
+ * floats, which the driver writes from docs/srgb.md for a program with
+ * light. */
+#include "midnight_srgb.h"
 #endif
 
 typedef struct MnUniform2D {
@@ -61,6 +70,7 @@ _Static_assert(sizeof(MnUniform2D) == 80, "MnUniform2D must be 80 bytes");
 
 typedef struct PassState {
     WGPURenderPipeline pipeline;
+    WGPUBindGroup group;
     uint32_t dyn_offset;
     uint32_t scissor_x;
     uint32_t scissor_y;
@@ -97,6 +107,27 @@ static struct {
     WGPUBuffer image_table;
     uint64_t image_texels_size;
     uint64_t image_table_size;
+#endif
+#ifdef MN_LIGHT
+    /* What adds light: the light module, its layouts and bind group (the
+     * uniform, mn_z and the decode table), its Crisp and lazy Pixel/Smooth
+     * pipelines, and the buffer of the decode table. */
+    WGPUShaderModule light_module;
+    WGPUBindGroupLayout light_bind_layout;
+    WGPUPipelineLayout light_pipeline_layout;
+    WGPUBindGroup light_group;
+    WGPURenderPipeline light;
+    WGPURenderPipeline light_smooth;
+    WGPUBuffer srgb;
+    /* What lays light onto the frame: the composite module, layouts,
+     * pipeline, and bind group (the table, mn_z, the copy of the frame and
+     * the light target), made for the targets of `composite_serial`. */
+    WGPUShaderModule composite_module;
+    WGPUBindGroupLayout composite_bind_layout;
+    WGPUPipelineLayout composite_pipeline_layout;
+    WGPURenderPipeline composite;
+    WGPUBindGroup composite_group;
+    uint64_t composite_serial;
 #endif
 } win;
 
@@ -349,15 +380,17 @@ static void mn_u32_sincosf(uint32_t xb, float *out_s, float *out_c) {
 
 /* ---- The frame ----------------------------------------------------------- */
 
-/* Renders the records of a frame. Each record is an instance of four
- * vertices in a strip: the smallest upright rectangle of physical pixels
- * that holds its projected shape, one pixel larger on every side and
- * clamped to the viewport.
+/* The WGSL that renders the records of a frame, in pieces: the shape
+ * module is every WGSL_ piece in the order of SHAPE_PIECES, and the light
+ * module shares the pieces LIGHT_PIECES names. Each record is an instance
+ * of four vertices in a strip: the smallest upright rectangle of physical
+ * pixels that holds its projected shape, one pixel larger on every side and
+ * clamped to the viewport, or the oriented quadrilateral around it.
  * `fs` implements Filter::Crisp with strict unfused arithmetic (`mn_z`
  * barrier). `fs_smooth` implements Filter::Pixel and Filter::Smooth with
  * pixel-space analytic coverage and premultiplied 2x2 storage-buffer
  * filtering. */
-static const char *SHAPE_WGSL =
+static const char *const WGSL_UNIFORM =
     "struct U {\n"
     "  inv_px: vec2<f32>,\n"
     "  fwd_px: vec2<f32>,\n"
@@ -372,7 +405,10 @@ static const char *SHAPE_WGSL =
     "  _pad1: u32,\n"
     "  _pad2: u32,\n"
     "};\n"
-    "@group(0) @binding(0) var<uniform> u: U;\n"
+    "@group(0) @binding(0) var<uniform> u: U;\n";
+
+/* The font and the pictures, which only shapes bind. */
+static const char *const WGSL_SHAPE_BINDINGS =
 #ifdef MN_TEXT
     "@group(0) @binding(1) var<uniform> font: array<vec4<u32>, " FONT_COUNT(MN_FONT_GLYPHS) ">;\n"
 #endif
@@ -390,6 +426,11 @@ static const char *SHAPE_WGSL =
     "@group(0) @binding(2) var<storage, read> texels: array<u32>;\n"
     "@group(0) @binding(3) var<storage, read> images: array<ImageInfo>;\n"
 #endif
+    "";
+
+/* The barrier's zeros, the record a fragment sees, and the tests of a
+ * number's bits. */
+static const char *const WGSL_COMMON =
     "@group(0) @binding(4) var<storage, read> mn_z: array<u32, 2>;\n"
     "\n"
     "struct V {\n"
@@ -409,7 +450,11 @@ static const char *SHAPE_WGSL =
     "fn is_nonfinite(bits: u32) -> bool {\n"
     "  return (bits & 0x7f800000u) == 0x7f800000u;\n"
     "}\n"
-    "\n"
+    "\n";
+
+/* `*`, `+` and `-` behind the `mn_z` barrier: each rounded on its own,
+ * never fused or rearranged. */
+static const char *const WGSL_BARRIER =
     "fn mul(x: f32, y: f32) -> f32 {\n"
     "  let a = bitcast<f32>(bitcast<u32>(x) ^ mn_z[0]);\n"
     "  let b = bitcast<f32>(bitcast<u32>(y) ^ mn_z[1]);\n"
@@ -427,7 +472,10 @@ static const char *SHAPE_WGSL =
     "  let b = bitcast<f32>(bitcast<u32>(y) ^ mn_z[1]);\n"
     "  return bitcast<f32>(bitcast<u32>(a - b) ^ (mn_z[0] ^ mn_z[1]));\n"
     "}\n"
-    "\n"
+    "\n";
+
+/* The helpers of `vs`. */
+static const char *const WGSL_VS_HELPERS =
     "struct U32Pair {\n"
     "  hi: u32,\n"
     "  lo: u32,\n"
@@ -688,7 +736,10 @@ static const char *SHAPE_WGSL =
     "  let far_hi = u.vp_hi_px + vec2<f32>(65536.0, 65536.0);\n"
     "  return k.x >= far_lo.x && k.y >= far_lo.y && k.x <= far_hi.x && k.y <= far_hi.y;\n"
     "}\n"
-    "\n"
+    "\n";
+
+/* `vs` up to its cases of glyphs and images. */
+static const char *const WGSL_VS_HEAD =
     "@vertex\n"
     "fn vs(@builtin(vertex_index) vi: u32, @location(0) a: vec4<u32>,\n"
 #ifdef MN_GRADIENTS
@@ -797,7 +848,10 @@ static const char *SHAPE_WGSL =
     "      qc = vec2<f32>(p[0], p[1]);\n"
     "      qu = vec2<f32>(cc, s);\n"
     "      qe = vec2<f32>(p[2], p[3]);\n"
-    "    }\n"
+    "    }\n";
+
+/* The cases of `vs` for glyphs and images. */
+static const char *const WGSL_VS_TEXT_IMAGE =
 #ifdef MN_TEXT
     "    case 6u: {\n"
     "      shown = !(is_nan(a.y) || is_nan(a.z) || is_nan(a.w)) && p[2] > 0.0;\n"
@@ -847,6 +901,10 @@ static const char *SHAPE_WGSL =
     "      }\n"
     "    }\n"
 #endif
+    "";
+
+/* The rest of `vs`, and the edge test of triangles. */
+static const char *const WGSL_VS_TAIL =
     "    case 9u: {\n"
     "      shown = !(is_nan(a.y) || is_nan(a.z) || is_nan(a.w) || is_nan(b.x)) &&\n"
     "        (b.y & 0x7f800000u) != 0x7f800000u && p[2] > 0.0 && p[3] > 0.0;\n"
@@ -974,7 +1032,10 @@ static const char *SHAPE_WGSL =
     "  }\n"
     "  return e > 0.0 || (e == 0.0 && on_edge_counts(b - a));\n"
     "}\n"
-    "\n"
+    "\n";
+
+/* The helpers of glyphs, images and smoothed triangles laid over. */
+static const char *const WGSL_SHAPE_HELPERS =
 #ifdef MN_TEXT
     "fn text_edge(o: f32, i: i32, s: f32) -> f32 {\n"
     "  return o + mul(f32(i), s);\n"
@@ -1159,7 +1220,10 @@ static const char *SHAPE_WGSL =
     "  if (is_nan(bitcast<u32>(area))) { return 0.0; }\n"
     "  return clamp(area, 0.0, 1.0);\n"
     "}\n"
-    "\n"
+    "\n";
+
+/* The pixel center in the draw's coordinates. */
+static const char *const WGSL_CRISP_PT =
     "/* The pixel center `pos` in the draw's own coordinates, by the exact\n"
     "   steps of the Filter::Crisp tests. */\n"
     "fn crisp_pt(pos: vec2<f32>) -> vec2<f32> {\n"
@@ -1183,10 +1247,19 @@ static const char *SHAPE_WGSL =
     "  }\n"
     "  return c;\n"
     "}\n"
-    "\n"
+    "\n";
+
+/* The strict `/` and `sqrt` of a program with gradients. */
+static const char *const WGSL_SHAPE_STRICT =
 #ifdef MN_GRADIENTS
     MN_STRICT_WGSL
     "\n"
+#endif
+    "";
+
+/* The paint step: a draw's color, or its gradient's bytes. */
+static const char *const WGSL_PAINT =
+#ifdef MN_GRADIENTS
     "/* A gradient's paint: `t` from the pixel center `c` in the shape's own\n"
     "   box, every step one 32-bit operation under the strict rules, then the\n"
     "   bytes by the integer formula, stored with the pixel's threshold. */\n"
@@ -1345,8 +1418,14 @@ static const char *SHAPE_WGSL =
     "}\n"
     "\n"
 #endif
+    "";
+
+static const char *const WGSL_FS_HEAD =
     "@fragment\n"
-    "fn fs(v: V) -> @location(0) vec4<f32> {\n"
+    "fn fs(v: V) -> @location(0) vec4<f32> {\n";
+
+/* The Filter::Crisp tests up to the cases of glyphs and images. */
+static const char *const WGSL_CRISP_A =
     "  let c = crisp_pt(v.pos.xy);\n"
     "  let kind = v.a.x & 0xffu;\n"
     "  let n0 = bitcast<f32>(v.a.y);\n"
@@ -1404,7 +1483,10 @@ static const char *SHAPE_WGSL =
     "        p3 = swap;\n"
     "      }\n"
     "      inside = w != 0.0 && edge(p1, p2, c) && edge(p2, p3, c) && edge(p3, p1, c);\n"
-    "    }\n"
+    "    }\n";
+
+/* The Filter::Crisp tests of glyphs and images. */
+static const char *const WGSL_FS_TEXT_IMAGE =
 #ifdef MN_TEXT
     "    case 6u: {\n"
     "      let c0 = i32(v.b.y);\n"
@@ -1470,6 +1552,10 @@ static const char *SHAPE_WGSL =
     "      }\n"
     "    }\n"
 #endif
+    "";
+
+/* The rest of the Filter::Crisp tests, and the paint of what they cover. */
+static const char *const WGSL_CRISP_B =
     "    case 9u: {\n"
     "      var q = c;\n"
     "      if ((v.b.y & 0x7f800000u) != 0u) {\n"
@@ -1521,6 +1607,10 @@ static const char *SHAPE_WGSL =
     "    color = paint_of(v.pos, v.a, v.b, v.stop, v.cs);\n"
     "  }\n"
 #endif
+    "";
+
+/* The end of `fs`, and `fs_smooth`. */
+static const char *const WGSL_FS_TAIL =
     "  return unpack4x8unorm(color);\n"
     "}\n"
     "\n"
@@ -1789,6 +1879,405 @@ static const char *SHAPE_WGSL =
     "  return vec4<f32>(col.rgb * a_eff, a_eff);\n"
     "}\n";
 
+/* The pieces of the shape module, in order. */
+static const char *const *const SHAPE_PIECES[] = {
+    &WGSL_UNIFORM,   &WGSL_SHAPE_BINDINGS, &WGSL_COMMON,        &WGSL_BARRIER,
+    &WGSL_VS_HELPERS, &WGSL_VS_HEAD,       &WGSL_VS_TEXT_IMAGE, &WGSL_VS_TAIL,
+    &WGSL_SHAPE_HELPERS, &WGSL_CRISP_PT,   &WGSL_SHAPE_STRICT,  &WGSL_PAINT,
+    &WGSL_FS_HEAD,   &WGSL_CRISP_A,        &WGSL_FS_TEXT_IMAGE, &WGSL_CRISP_B,
+    &WGSL_FS_TAIL,
+};
+
+/* The text of `count` pieces, one after another, in memory of its own. */
+static char *wgsl_join(const char *const *const *pieces, size_t count) {
+    size_t length = 1;
+    for (size_t i = 0; i < count; i++) length += strlen(*pieces[i]);
+    char *text = mn_malloc(length);
+    size_t at = 0;
+    for (size_t i = 0; i < count; i++) {
+        size_t n = strlen(*pieces[i]);
+        memcpy(text + at, *pieces[i], n);
+        at += n;
+    }
+    text[at] = '\0';
+    return text;
+}
+
+#ifdef MN_LIGHT
+/* The light module: `vs`, the Filter::Crisp tests and the paint step of
+ * the shape module, as text, and the light a draw adds. `fs_light` covers
+ * as `fs` does; `fs_light_smooth` computes the coverage of `fs_smooth`
+ * with every step one 32-bit operation under the strict rules: `*`, `+`
+ * and `-` behind the barrier, `/` and `sqrt` correctly rounded, `min`,
+ * `max`, `abs` and the limit to 0..1 on comparisons and bits. */
+static const char *const LIGHT_BINDINGS =
+    "@group(0) @binding(5) var<uniform> srgb: array<vec4<f32>, 64>;\n";
+
+/* D[k] of docs/srgb.md. */
+static const char *const LIGHT_DEC =
+    "fn dec(k: u32) -> f32 {\n"
+    "  return srgb[k >> 2u][k & 3u];\n"
+    "}\n"
+    "\n";
+
+static const char *const LIGHT_STRICT =
+    MN_STRICT_WGSL
+    "\n";
+
+static const char *const LIGHT_HELPERS =
+    "fn s_min(x: f32, y: f32) -> f32 {\n"
+    "  return select(x, y, y < x);\n"
+    "}\n"
+    "\n"
+    "fn s_max(x: f32, y: f32) -> f32 {\n"
+    "  return select(x, y, x < y);\n"
+    "}\n"
+    "\n"
+    "fn s_abs(x: f32) -> f32 {\n"
+    "  return bitcast<f32>(bitcast<u32>(x) & 0x7fffffffu);\n"
+    "}\n"
+    "\n"
+    "fn s_unit(x: f32) -> f32 {\n"
+    "  return s_min(s_max(x, 0.0), 1.0);\n"
+    "}\n"
+    "\n"
+    "fn s_len(x: f32, y: f32) -> f32 {\n"
+    "  return s32_sqrt(add(mul(x, x), mul(y, y)));\n"
+    "}\n"
+    "\n"
+    "/* `fwd_pt` by the same steps. */\n"
+    "fn s_fwd_pt(pt: vec2<f32>) -> vec2<f32> {\n"
+    "  var r = pt;\n"
+    "  if ((u.flags & 2u) != 0u) {\n"
+    "    r = vec2<f32>(sub(pt.x, u.cam_pos.x), sub(pt.y, u.cam_pos.y));\n"
+    "    if ((u.flags & 4u) != 0u) {\n"
+    "      r = vec2<f32>(add(mul(r.x, u.cs.x), mul(r.y, u.cs.y)),\n"
+    "                    add(mul(-r.x, u.cs.y), mul(r.y, u.cs.x)));\n"
+    "    }\n"
+    "  }\n"
+    "  return vec2<f32>(add(u.origin_px.x, mul(r.x, u.fwd_px.x)),\n"
+    "                   add(u.origin_px.y, mul(r.y, u.fwd_px.y)));\n"
+    "}\n"
+    "\n"
+    "/* The area of the triangle `q0 q1 q2` inside the pixel's square, by the\n"
+    "   steps of `tri_box_cov`. */\n"
+    "fn s_tri_box_cov(q0: vec2<f32>, q1: vec2<f32>, q2: vec2<f32>) -> f32 {\n"
+    "  var poly_a: array<vec2<f32>, 8>;\n"
+    "  var poly_b: array<vec2<f32>, 8>;\n"
+    "  poly_a[0] = q0;\n"
+    "  poly_a[1] = q1;\n"
+    "  poly_a[2] = q2;\n"
+    "  var n = 3u;\n"
+    "  var m = 0u;\n"
+    "  for (var i = 0u; i < n; i = i + 1u) {\n"
+    "    let a = poly_a[i];\n"
+    "    let b = poly_a[select(i + 1u, 0u, i + 1u == n)];\n"
+    "    let ia = a.x >= -0.5;\n"
+    "    let ib = b.x >= -0.5;\n"
+    "    if (ia != ib) {\n"
+    "      let t = s32_div(sub(-0.5, a.x), sub(b.x, a.x));\n"
+    "      poly_b[m] = vec2<f32>(-0.5, add(a.y, mul(sub(b.y, a.y), t)));\n"
+    "      m = m + 1u;\n"
+    "    }\n"
+    "    if (ib) {\n"
+    "      poly_b[m] = b;\n"
+    "      m = m + 1u;\n"
+    "    }\n"
+    "  }\n"
+    "  if (m < 3u) { return 0.0; }\n"
+    "  n = 0u;\n"
+    "  for (var i = 0u; i < m; i = i + 1u) {\n"
+    "    let a = poly_b[i];\n"
+    "    let b = poly_b[select(i + 1u, 0u, i + 1u == m)];\n"
+    "    let ia = a.x <= 0.5;\n"
+    "    let ib = b.x <= 0.5;\n"
+    "    if (ia != ib) {\n"
+    "      let t = s32_div(sub(0.5, a.x), sub(b.x, a.x));\n"
+    "      poly_a[n] = vec2<f32>(0.5, add(a.y, mul(sub(b.y, a.y), t)));\n"
+    "      n = n + 1u;\n"
+    "    }\n"
+    "    if (ib) {\n"
+    "      poly_a[n] = b;\n"
+    "      n = n + 1u;\n"
+    "    }\n"
+    "  }\n"
+    "  if (n < 3u) { return 0.0; }\n"
+    "  m = 0u;\n"
+    "  for (var i = 0u; i < n; i = i + 1u) {\n"
+    "    let a = poly_a[i];\n"
+    "    let b = poly_a[select(i + 1u, 0u, i + 1u == n)];\n"
+    "    let ia = a.y >= -0.5;\n"
+    "    let ib = b.y >= -0.5;\n"
+    "    if (ia != ib) {\n"
+    "      let t = s32_div(sub(-0.5, a.y), sub(b.y, a.y));\n"
+    "      poly_b[m] = vec2<f32>(add(a.x, mul(sub(b.x, a.x), t)), -0.5);\n"
+    "      m = m + 1u;\n"
+    "    }\n"
+    "    if (ib) {\n"
+    "      poly_b[m] = b;\n"
+    "      m = m + 1u;\n"
+    "    }\n"
+    "  }\n"
+    "  if (m < 3u) { return 0.0; }\n"
+    "  n = 0u;\n"
+    "  for (var i = 0u; i < m; i = i + 1u) {\n"
+    "    let a = poly_b[i];\n"
+    "    let b = poly_b[select(i + 1u, 0u, i + 1u == m)];\n"
+    "    let ia = a.y <= 0.5;\n"
+    "    let ib = b.y <= 0.5;\n"
+    "    if (ia != ib) {\n"
+    "      let t = s32_div(sub(0.5, a.y), sub(b.y, a.y));\n"
+    "      poly_a[n] = vec2<f32>(add(a.x, mul(sub(b.x, a.x), t)), 0.5);\n"
+    "      n = n + 1u;\n"
+    "    }\n"
+    "    if (ib) {\n"
+    "      poly_a[n] = b;\n"
+    "      n = n + 1u;\n"
+    "    }\n"
+    "  }\n"
+    "  if (n < 3u) { return 0.0; }\n"
+    "  var area2 = 0.0;\n"
+    "  for (var i = 0u; i < n; i = i + 1u) {\n"
+    "    let a = poly_a[i];\n"
+    "    let b = poly_a[select(i + 1u, 0u, i + 1u == n)];\n"
+    "    area2 = add(area2, sub(mul(a.x, b.y), mul(b.x, a.y)));\n"
+    "  }\n"
+    "  let area = s_abs(mul(0.5, area2));\n"
+    "  if (is_nan(bitcast<u32>(area))) { return 0.0; }\n"
+    "  return s_unit(area);\n"
+    "}\n"
+    "\n"
+    "/* The light a draw of paint bytes `color` and coverage `cov` adds:\n"
+    "   D[r] * ((a * cov) * (1 / 255)) on each of red, green and blue. */\n"
+    "fn light_out(color: u32, cov: f32) -> vec4<f32> {\n"
+    "  let w = mul(mul(f32(color >> 24u), cov), bitcast<f32>(0x3b808081u));\n"
+    "  return vec4<f32>(mul(dec(color & 0xffu), w), mul(dec((color >> 8u) & 0xffu), w),\n"
+    "                   mul(dec((color >> 16u) & 0xffu), w), 0.0);\n"
+    "}\n"
+    "\n";
+
+static const char *const LIGHT_FS_HEAD =
+    "@fragment\n"
+    "fn fs_light(v: V) -> @location(0) vec4<f32> {\n";
+
+static const char *const LIGHT_FS_TAIL =
+    "  return light_out(color, 1.0);\n"
+    "}\n"
+    "\n"
+    "@fragment\n"
+    "fn fs_light_smooth(v: V) -> @location(0) vec4<f32> {\n"
+    "  let p = v.pos.xy;\n"
+    "  let c = crisp_pt(p);\n"
+    "  let kind = v.a.x & 0xffu;\n"
+    "  let n0 = bitcast<f32>(v.a.y);\n"
+    "  let n1 = bitcast<f32>(v.a.z);\n"
+    "  let n2 = bitcast<f32>(v.a.w);\n"
+    "  let n3 = bitcast<f32>(v.b.x);\n"
+    "  let n4 = bitcast<f32>(v.b.y);\n"
+    "  let n5 = bitcast<f32>(v.b.z);\n"
+    "  let s_px = mul(0.5, add(u.fwd_px.x, u.fwd_px.y));\n"
+    "  let net_cs = vec2<f32>(add(mul(v.cs.x, u.cs.x), mul(v.cs.y, u.cs.y)),\n"
+    "                         sub(mul(v.cs.y, u.cs.x), mul(v.cs.x, u.cs.y)));\n"
+    "  let sx = s_len(mul(net_cs.x, u.fwd_px.x), mul(net_cs.y, u.fwd_px.y));\n"
+    "  let sy = s_len(mul(-net_cs.y, u.fwd_px.x), mul(net_cs.x, u.fwd_px.y));\n"
+    "  var cov = 0.0;\n"
+    "  switch kind {\n"
+    "    case 1u, 9u: {\n"
+    "      let is_rect_rot = kind == 9u && (v.b.y & 0x7f800000u) != 0u;\n"
+    "      if (!is_rect_rot && (u.flags & 4u) == 0u) {\n"
+    "        let x1 = add(n0, n2);\n"
+    "        let y1 = add(n1, n3);\n"
+    "        if (!is_nan(bitcast<u32>(x1)) && !is_nan(bitcast<u32>(y1))) {\n"
+    "          let lo_px = s_fwd_pt(vec2<f32>(n0, n1));\n"
+    "          let hi_px = s_fwd_pt(vec2<f32>(x1, y1));\n"
+    "          let cx = s_unit(add(s_min(0.5, sub(hi_px.x, p.x)), s_min(0.5, sub(p.x, lo_px.x))));\n"
+    "          let cy = s_unit(add(s_min(0.5, sub(hi_px.y, p.y)), s_min(0.5, sub(p.y, lo_px.y))));\n"
+    "          cov = mul(cx, cy);\n"
+    "        }\n"
+    "      } else {\n"
+    "        let off = vec2<f32>(sub(c.x, add(n0, mul(n2, 0.5))), sub(c.y, add(n1, mul(n3, 0.5))));\n"
+    "        var dx = off.x;\n"
+    "        var dy = off.y;\n"
+    "        if (is_rect_rot) {\n"
+    "          dx = add(mul(off.x, v.cs.x), mul(off.y, v.cs.y));\n"
+    "          dy = sub(mul(off.y, v.cs.x), mul(off.x, v.cs.y));\n"
+    "        }\n"
+    "        let lx = mul(dx, sx);\n"
+    "        let ly = mul(dy, sy);\n"
+    "        let hx = mul(mul(n2, 0.5), sx);\n"
+    "        let hy = mul(mul(n3, 0.5), sy);\n"
+    "        let cx = s_unit(add(s_min(0.5, sub(hx, lx)), s_min(0.5, add(hx, lx))));\n"
+    "        let cy = s_unit(add(s_min(0.5, sub(hy, ly)), s_min(0.5, add(hy, ly))));\n"
+    "        cov = mul(cx, cy);\n"
+    "      }\n"
+    "    }\n"
+    "    case 2u: {\n"
+    "      let center_px = s_fwd_pt(vec2<f32>(n0, n1));\n"
+    "      let r_px = mul(n2, s_px);\n"
+    "      let dist = s_len(sub(p.x, center_px.x), sub(p.y, center_px.y));\n"
+    "      let radial = s_unit(add(s_min(0.5, sub(r_px, dist)), s_min(0.5, add(r_px, dist))));\n"
+    "      cov = mul(radial, s_min(1.0, mul(2.0, r_px)));\n"
+    "    }\n"
+    "    case 3u: {\n"
+    "      let a_px = s_fwd_pt(vec2<f32>(n0, n1));\n"
+    "      let b_px = s_fwd_pt(vec2<f32>(n2, n3));\n"
+    "      let r_px = mul(mul(n4, 0.5), s_px);\n"
+    "      let ba = vec2<f32>(sub(b_px.x, a_px.x), sub(b_px.y, a_px.y));\n"
+    "      let pa = vec2<f32>(sub(p.x, a_px.x), sub(p.y, a_px.y));\n"
+    "      let l2 = add(mul(ba.x, ba.x), mul(ba.y, ba.y));\n"
+    "      var h = 0.0;\n"
+    "      if (l2 != 0.0) {\n"
+    "        h = s_unit(s32_div(add(mul(pa.x, ba.x), mul(pa.y, ba.y)), l2));\n"
+    "      }\n"
+    "      let sd = s_len(sub(pa.x, mul(ba.x, h)), sub(pa.y, mul(ba.y, h)));\n"
+    "      cov = s_unit(add(s_min(0.5, sub(r_px, sd)), s_min(0.5, add(r_px, sd))));\n"
+    "    }\n"
+    "    case 4u: {\n"
+    "      let v0 = s_fwd_pt(vec2<f32>(n0, n1));\n"
+    "      let v1 = s_fwd_pt(vec2<f32>(n2, n3));\n"
+    "      let v2 = s_fwd_pt(vec2<f32>(n4, n5));\n"
+    "      let q0 = vec2<f32>(sub(v0.x, p.x), sub(v0.y, p.y));\n"
+    "      let q1 = vec2<f32>(sub(v1.x, p.x), sub(v1.y, p.y));\n"
+    "      let q2 = vec2<f32>(sub(v2.x, p.x), sub(v2.y, p.y));\n"
+    "      let w = sub(mul(sub(q1.x, q0.x), sub(q2.y, q0.y)), mul(sub(q1.y, q0.y), sub(q2.x, q0.x)));\n"
+    "      if (s_abs(w) != 0.0) {\n"
+    "        cov = s_tri_box_cov(q0, q1, q2);\n"
+    "      }\n"
+    "    }\n"
+    "    case 10u, 11u: {\n"
+    "      let off = vec2<f32>(sub(c.x, n0), sub(c.y, n1));\n"
+    "      var dx = off.x;\n"
+    "      var dy = off.y;\n"
+    "      if (kind == 11u && (v.b.y & 0x7f800000u) != 0u) {\n"
+    "        dx = add(mul(off.x, v.cs.x), mul(off.y, v.cs.y));\n"
+    "        dy = sub(mul(off.y, v.cs.x), mul(off.x, v.cs.y));\n"
+    "      }\n"
+    "      let lx = mul(dx, sx);\n"
+    "      let ly = mul(dy, sy);\n"
+    "      let ax = mul(n2, sx);\n"
+    "      let ay = mul(n3, sy);\n"
+    "      let eu = s32_div(lx, ax);\n"
+    "      let ev = s32_div(ly, ay);\n"
+    "      let f = sub(add(mul(eu, eu), mul(ev, ev)), 1.0);\n"
+    "      let gu = s32_div(eu, ax);\n"
+    "      let gv = s32_div(ev, ay);\n"
+    "      let grad = mul(2.0, s32_sqrt(add(mul(gu, gu), mul(gv, gv))));\n"
+    "      let g = s_max(s32_div(f, s_max(grad, 1.1754944e-38)),\n"
+    "                    s_max(sub(s_abs(lx), ax), sub(s_abs(ly), ay)));\n"
+    "      cov = mul(s_unit(sub(0.5, g)), s_min(1.0, mul(2.0, s_min(ax, ay))));\n"
+    "    }\n"
+    "    case 12u: {\n"
+    "      let a_px = s_fwd_pt(vec2<f32>(n0, n1));\n"
+    "      let b_px = s_fwd_pt(vec2<f32>(n2, n3));\n"
+    "      let r1 = mul(mul(n4, 0.5), s_px);\n"
+    "      let r2 = mul(mul(n5, 0.5), s_px);\n"
+    "      let span = vec2<f32>(sub(b_px.x, a_px.x), sub(b_px.y, a_px.y));\n"
+    "      let h = s_len(span.x, span.y);\n"
+    "      let pa = vec2<f32>(sub(p.x, a_px.x), sub(p.y, a_px.y));\n"
+    "      var g = 0.0;\n"
+    "      var r = 0.0;\n"
+    "      if (h <= s_abs(sub(r1, r2))) {\n"
+    "        g = s_min(sub(s_len(pa.x, pa.y), r1),\n"
+    "                  sub(s_len(sub(p.x, b_px.x), sub(p.y, b_px.y)), r2));\n"
+    "        r = s_max(r1, r2);\n"
+    "      } else {\n"
+    "        let tu = vec2<f32>(s32_div(span.x, h), s32_div(span.y, h));\n"
+    "        let lx = s_abs(add(mul(pa.x, -tu.y), mul(pa.y, tu.x)));\n"
+    "        let ly = add(mul(pa.x, tu.x), mul(pa.y, tu.y));\n"
+    "        let m = s32_div(sub(r1, r2), h);\n"
+    "        let k = s32_sqrt(sub(1.0, mul(m, m)));\n"
+    "        let e = sub(mul(ly, k), mul(lx, m));\n"
+    "        if (e < 0.0) {\n"
+    "          g = sub(s_len(lx, ly), r1);\n"
+    "        } else if (e > mul(k, h)) {\n"
+    "          g = sub(s_len(lx, sub(ly, h)), r2);\n"
+    "        } else {\n"
+    "          g = sub(add(mul(lx, k), mul(ly, m)), r1);\n"
+    "        }\n"
+    "        r = add(r1, mul(s_unit(s32_div(ly, h)), sub(r2, r1)));\n"
+    "      }\n"
+    "      cov = s_unit(add(s_min(0.5, -g), s_min(0.5, add(g, mul(2.0, r)))));\n"
+    "    }\n"
+    "    default: {\n"
+    "    }\n"
+    "  }\n"
+    "  if (cov <= 0.0 || is_nan(bitcast<u32>(cov))) {\n"
+    "    discard;\n"
+    "  }\n"
+#ifdef MN_GRADIENTS
+    "  return light_out(paint_of(v.pos, v.a, v.b, v.stop, v.cs), cov);\n"
+#else
+    "  return light_out(v.b.w, cov);\n"
+#endif
+    "}\n";
+
+/* The pieces of the light module, in order. */
+static const char *const *const LIGHT_PIECES[] = {
+    &WGSL_UNIFORM,  &LIGHT_BINDINGS, &WGSL_COMMON,   &WGSL_BARRIER,  &WGSL_VS_HELPERS,
+    &WGSL_VS_HEAD,  &WGSL_VS_TAIL,   &WGSL_CRISP_PT, &LIGHT_STRICT,  &WGSL_PAINT,
+    &LIGHT_DEC,     &LIGHT_HELPERS,  &LIGHT_FS_HEAD, &WGSL_CRISP_A,  &WGSL_CRISP_B,
+    &LIGHT_FS_TAIL,
+};
+
+/* The composite: one triangle over the viewport that lays each pixel's
+ * light onto the frame by the encode rule of docs/srgb.md, reading the
+ * frame's byte from its copy. Pixels without light are not written. */
+static const char *const COMPOSITE_BINDINGS =
+    "@group(0) @binding(0) var<uniform> srgb: array<vec4<f32>, 64>;\n"
+    "@group(0) @binding(2) var frame_copy: texture_2d<f32>;\n"
+    "@group(0) @binding(3) var light: texture_2d<f32>;\n"
+    "@group(0) @binding(4) var<storage, read> mn_z: array<u32, 2>;\n"
+    "\n";
+
+static const char *const COMPOSITE_BODY =
+    "/* The byte `d` under the light `l` at a pixel of Bayer index `m`. */\n"
+    "fn enc(d: u32, l: f32, m: u32) -> u32 {\n"
+    "  let v = add(dec(d), l);\n"
+    "  var lo = 0u;\n"
+    "  for (var step = 128u; step > 0u; step = step >> 1u) {\n"
+    "    if (dec(lo + step) <= v) {\n"
+    "      lo = lo + step;\n"
+    "    }\n"
+    "  }\n"
+    "  if (lo == 255u) {\n"
+    "    return 255u;\n"
+    "  }\n"
+    "  let t = mul(sub(dec(lo + 1u), dec(lo)), f32(127u - 2u * m) * 0.0078125);\n"
+    "  return select(lo, lo + 1u, sub(v, dec(lo)) >= t);\n"
+    "}\n"
+    "\n"
+    "@vertex\n"
+    "fn vs_composite(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {\n"
+    "  let x = f32((vi << 1u) & 2u) * 2.0 - 1.0;\n"
+    "  let y = f32(vi & 2u) * 2.0 - 1.0;\n"
+    "  return vec4<f32>(x, y, 0.0, 1.0);\n"
+    "}\n"
+    "\n"
+    "@fragment\n"
+    "fn fs_composite(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {\n"
+    "  let at = vec2<i32>(pos.xy);\n"
+    "  let l = textureLoad(light, at, 0);\n"
+    "  if (l.r == 0.0 && l.g == 0.0 && l.b == 0.0) {\n"
+    "    discard;\n"
+    "  }\n"
+    "  let d = textureLoad(frame_copy, at, 0);\n"
+    "  let x = u32(at.x) & 7u;\n"
+    "  let y = u32(at.y) & 7u;\n"
+    "  let uu = x ^ y;\n"
+    "  let m = ((uu & 1u) << 5u) | ((y & 1u) << 4u) | ((uu & 2u) << 2u) |\n"
+    "    ((y & 2u) << 1u) | ((uu & 4u) >> 1u) | ((y & 4u) >> 2u);\n"
+    "  let r = enc(u32(round(d.r * 255.0)), l.r, m);\n"
+    "  let g = enc(u32(round(d.g * 255.0)), l.g, m);\n"
+    "  let b = enc(u32(round(d.b * 255.0)), l.b, m);\n"
+    "  return vec4<f32>(f32(r) / 255.0, f32(g) / 255.0, f32(b) / 255.0, 1.0);\n"
+    "}\n";
+
+/* The pieces of the composite module, in order. */
+static const char *const *const COMPOSITE_PIECES[] = {
+    &COMPOSITE_BINDINGS, &WGSL_BARRIER, &LIGHT_DEC, &COMPOSITE_BODY,
+};
+#endif
+
 static WGPUShaderModule shader_module(const char *code) {
     WGPUShaderSourceWGSL source = {0};
     source.chain.sType = WGPUSType_ShaderSourceWGSL;
@@ -1797,6 +2286,33 @@ static WGPUShaderModule shader_module(const char *code) {
     descriptor.nextInChain = &source.chain;
     return wgpuDeviceCreateShaderModule(mn_gpu_device(), &descriptor);
 }
+
+#ifdef MN_LIGHT
+/* Makes the light pipelines' bind group again: the uniform, mn_z and the
+ * decode table. */
+static void light_group_rebuild(void) {
+    if (win.light_group) {
+        wgpuBindGroupRelease(win.light_group);
+        win.light_group = NULL;
+    }
+    WGPUBindGroupEntry binds[3] = {{0}};
+    binds[0].binding = 0;
+    binds[0].buffer = win.shape_uniform;
+    binds[0].size = sizeof(MnUniform2D);
+    binds[1].binding = 4;
+    binds[1].buffer = win.shape_zeros;
+    binds[1].size = 8;
+    binds[2].binding = 5;
+    binds[2].buffer = win.srgb;
+    binds[2].size = sizeof mn_srgb_bits;
+    WGPUBindGroupDescriptor group_descriptor = {0};
+    group_descriptor.layout = win.light_bind_layout;
+    group_descriptor.entryCount = 3;
+    group_descriptor.entries = binds;
+    win.light_group = wgpuDeviceCreateBindGroup(mn_gpu_device(), &group_descriptor);
+    if (!win.light_group) window_fail("can't build the pipeline that adds light");
+}
+#endif
 
 static void shape_group_rebuild(void) {
 #if defined(MN_TEXT) && defined(MN_IMAGES)
@@ -1845,6 +2361,9 @@ static void shape_group_rebuild(void) {
     group_descriptor.entries = binds;
     win.shape_group = wgpuDeviceCreateBindGroup(mn_gpu_device(), &group_descriptor);
     if (!win.shape_group) window_fail("can't build the pipeline that draws shapes");
+#ifdef MN_LIGHT
+    if (win.light_bind_layout) light_group_rebuild();
+#endif
 }
 
 static void shape_uniform_ensure(size_t slots) {
@@ -1878,8 +2397,15 @@ static void shape_uniform_ensure(size_t slots) {
     shape_group_rebuild();
 }
 
-static WGPURenderPipeline shape_pipeline_build(const char *frag_entry,
-                                               bool premultiplied) {
+/* A pipeline that draws records, four vertices an instance, with `vs` of
+ * `module` and its fragment stage `frag_entry`, into a target of `format`
+ * blended by `blend`. */
+static WGPURenderPipeline records_pipeline_build(WGPUShaderModule module,
+                                                 WGPUPipelineLayout layout,
+                                                 const char *frag_entry,
+                                                 WGPUTextureFormat format,
+                                                 const WGPUBlendState *blend,
+                                                 const char *what) {
     WGPUVertexAttribute attributes[2] = {0};
     attributes[0].format = WGPUVertexFormat_Uint32x4;
     attributes[0].offset = 0;
@@ -1908,29 +2434,20 @@ static WGPURenderPipeline shape_pipeline_build(const char *frag_entry,
     const size_t buffer_count = 1;
 #endif
 
-    WGPUBlendState blend = {0};
-    blend.color.operation = WGPUBlendOperation_Add;
-    blend.color.srcFactor =
-        premultiplied ? WGPUBlendFactor_One : WGPUBlendFactor_SrcAlpha;
-    blend.color.dstFactor = WGPUBlendFactor_OneMinusSrcAlpha;
-    blend.alpha.operation = WGPUBlendOperation_Add;
-    blend.alpha.srcFactor = WGPUBlendFactor_Zero;
-    blend.alpha.dstFactor = WGPUBlendFactor_One;
-
     WGPUColorTargetState target = {0};
-    target.format = WGPUTextureFormat_RGBA8Unorm;
-    target.blend = &blend;
+    target.format = format;
+    target.blend = blend;
     target.writeMask = WGPUColorWriteMask_All;
 
     WGPUFragmentState fragment = {0};
-    fragment.module = win.shape_module;
+    fragment.module = module;
     fragment.entryPoint = view(frag_entry);
     fragment.targetCount = 1;
     fragment.targets = &target;
 
     WGPURenderPipelineDescriptor descriptor = {0};
-    descriptor.layout = win.shape_pipeline_layout;
-    descriptor.vertex.module = win.shape_module;
+    descriptor.layout = layout;
+    descriptor.vertex.module = module;
     descriptor.vertex.entryPoint = view("vs");
     descriptor.vertex.bufferCount = buffer_count;
     descriptor.vertex.buffers = records;
@@ -1942,8 +2459,23 @@ static WGPURenderPipeline shape_pipeline_build(const char *frag_entry,
 
     WGPURenderPipeline pipeline =
         wgpuDeviceCreateRenderPipeline(mn_gpu_device(), &descriptor);
-    if (!pipeline) window_fail("can't build the pipeline that draws shapes");
+    if (!pipeline) window_fail("can't build the pipeline that %s", what);
     return pipeline;
+}
+
+static WGPURenderPipeline shape_pipeline_build(const char *frag_entry,
+                                               bool premultiplied) {
+    WGPUBlendState blend = {0};
+    blend.color.operation = WGPUBlendOperation_Add;
+    blend.color.srcFactor =
+        premultiplied ? WGPUBlendFactor_One : WGPUBlendFactor_SrcAlpha;
+    blend.color.dstFactor = WGPUBlendFactor_OneMinusSrcAlpha;
+    blend.alpha.operation = WGPUBlendOperation_Add;
+    blend.alpha.srcFactor = WGPUBlendFactor_Zero;
+    blend.alpha.dstFactor = WGPUBlendFactor_One;
+    return records_pipeline_build(win.shape_module, win.shape_pipeline_layout,
+                                  frag_entry, WGPUTextureFormat_RGBA8Unorm, &blend,
+                                  "draws shapes");
 }
 
 /* Makes the Crisp shape pipeline, layouts, and fixed buffers unless made. */
@@ -1959,7 +2491,10 @@ static void shapes_make(void) {
     win.uniform_stride =
         (((uint32_t)sizeof(MnUniform2D) + align - 1u) / align) * align;
 
-    win.shape_module = shader_module(SHAPE_WGSL);
+    char *shape_wgsl =
+        wgsl_join(SHAPE_PIECES, sizeof SHAPE_PIECES / sizeof SHAPE_PIECES[0]);
+    win.shape_module = shader_module(shape_wgsl);
+    free(shape_wgsl);
     if (!win.shape_module) window_fail("can't build the pipeline that draws shapes");
 
     WGPUBufferDescriptor zeros_descriptor = {0};
@@ -2092,7 +2627,198 @@ static void shapes_smooth_make(void) {
     win.shapes_smooth = shape_pipeline_build("fs_smooth", true);
 }
 
+#ifdef MN_LIGHT
+/* A light pipeline: adds its fragments' red, green and blue into the light
+ * target, which keeps its alpha. */
+static WGPURenderPipeline light_pipeline_build(const char *frag_entry) {
+    WGPUBlendState blend = {0};
+    blend.color.operation = WGPUBlendOperation_Add;
+    blend.color.srcFactor = WGPUBlendFactor_One;
+    blend.color.dstFactor = WGPUBlendFactor_One;
+    blend.alpha.operation = WGPUBlendOperation_Add;
+    blend.alpha.srcFactor = WGPUBlendFactor_Zero;
+    blend.alpha.dstFactor = WGPUBlendFactor_One;
+    return records_pipeline_build(win.light_module, win.light_pipeline_layout, frag_entry,
+                                  WGPUTextureFormat_RGBA16Float, &blend, "adds light");
+}
+
+/* Makes the light module, its layouts, the decode table, the Crisp light
+ * pipeline and the composite unless made. */
+static void light_make(void) {
+    if (win.light) return;
+    WGPUDevice device = mn_gpu_device();
+    char *light_wgsl =
+        wgsl_join(LIGHT_PIECES, sizeof LIGHT_PIECES / sizeof LIGHT_PIECES[0]);
+    win.light_module = shader_module(light_wgsl);
+    free(light_wgsl);
+    if (!win.light_module) window_fail("can't build the pipeline that adds light");
+
+    WGPUBufferDescriptor srgb_descriptor = {0};
+    srgb_descriptor.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
+    srgb_descriptor.size = sizeof mn_srgb_bits;
+    win.srgb = wgpuDeviceCreateBuffer(device, &srgb_descriptor);
+    if (!win.srgb) {
+        window_fail("can't make a buffer of %llu bytes",
+                    (unsigned long long)srgb_descriptor.size);
+    }
+    wgpuQueueWriteBuffer(mn_gpu_queue(), win.srgb, 0, mn_srgb_bits, sizeof mn_srgb_bits);
+
+    WGPUBindGroupLayoutEntry entries[3] = {{0}};
+    entries[0].binding = 0;
+    entries[0].visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment;
+    entries[0].buffer.type = WGPUBufferBindingType_Uniform;
+    entries[0].buffer.hasDynamicOffset = true;
+    entries[0].buffer.minBindingSize = sizeof(MnUniform2D);
+    entries[1].binding = 4;
+    entries[1].visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment;
+    entries[1].buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
+    entries[1].buffer.minBindingSize = 8;
+    entries[2].binding = 5;
+    entries[2].visibility = WGPUShaderStage_Fragment;
+    entries[2].buffer.type = WGPUBufferBindingType_Uniform;
+    entries[2].buffer.minBindingSize = sizeof mn_srgb_bits;
+    WGPUBindGroupLayoutDescriptor layout_descriptor = {0};
+    layout_descriptor.entryCount = 3;
+    layout_descriptor.entries = entries;
+    win.light_bind_layout = wgpuDeviceCreateBindGroupLayout(device, &layout_descriptor);
+    if (!win.light_bind_layout) window_fail("can't build the pipeline that adds light");
+    WGPUPipelineLayoutDescriptor pipeline_layout_descriptor = {0};
+    pipeline_layout_descriptor.bindGroupLayoutCount = 1;
+    pipeline_layout_descriptor.bindGroupLayouts = &win.light_bind_layout;
+    win.light_pipeline_layout =
+        wgpuDeviceCreatePipelineLayout(device, &pipeline_layout_descriptor);
+    if (!win.light_pipeline_layout) {
+        window_fail("can't build the pipeline that adds light");
+    }
+    light_group_rebuild();
+    win.light = light_pipeline_build("fs_light");
+
+    char *composite_wgsl = wgsl_join(COMPOSITE_PIECES,
+                                     sizeof COMPOSITE_PIECES / sizeof COMPOSITE_PIECES[0]);
+    win.composite_module = shader_module(composite_wgsl);
+    free(composite_wgsl);
+    if (!win.composite_module) window_fail("can't build the pipeline that lays light");
+    WGPUBindGroupLayoutEntry composite_entries[4] = {{0}};
+    composite_entries[0].binding = 0;
+    composite_entries[0].visibility = WGPUShaderStage_Fragment;
+    composite_entries[0].buffer.type = WGPUBufferBindingType_Uniform;
+    composite_entries[0].buffer.minBindingSize = sizeof mn_srgb_bits;
+    composite_entries[1].binding = 2;
+    composite_entries[1].visibility = WGPUShaderStage_Fragment;
+    composite_entries[1].texture.sampleType = WGPUTextureSampleType_UnfilterableFloat;
+    composite_entries[1].texture.viewDimension = WGPUTextureViewDimension_2D;
+    composite_entries[2].binding = 3;
+    composite_entries[2].visibility = WGPUShaderStage_Fragment;
+    composite_entries[2].texture.sampleType = WGPUTextureSampleType_UnfilterableFloat;
+    composite_entries[2].texture.viewDimension = WGPUTextureViewDimension_2D;
+    composite_entries[3].binding = 4;
+    composite_entries[3].visibility = WGPUShaderStage_Fragment;
+    composite_entries[3].buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
+    composite_entries[3].buffer.minBindingSize = 8;
+    WGPUBindGroupLayoutDescriptor composite_layout_descriptor = {0};
+    composite_layout_descriptor.entryCount = 4;
+    composite_layout_descriptor.entries = composite_entries;
+    win.composite_bind_layout =
+        wgpuDeviceCreateBindGroupLayout(device, &composite_layout_descriptor);
+    if (!win.composite_bind_layout) window_fail("can't build the pipeline that lays light");
+    WGPUPipelineLayoutDescriptor composite_pipeline_descriptor = {0};
+    composite_pipeline_descriptor.bindGroupLayoutCount = 1;
+    composite_pipeline_descriptor.bindGroupLayouts = &win.composite_bind_layout;
+    win.composite_pipeline_layout =
+        wgpuDeviceCreatePipelineLayout(device, &composite_pipeline_descriptor);
+    if (!win.composite_pipeline_layout) {
+        window_fail("can't build the pipeline that lays light");
+    }
+    WGPUColorTargetState target = {0};
+    target.format = WGPUTextureFormat_RGBA8Unorm;
+    target.writeMask = WGPUColorWriteMask_All;
+    WGPUFragmentState fragment = {0};
+    fragment.module = win.composite_module;
+    fragment.entryPoint = view("fs_composite");
+    fragment.targetCount = 1;
+    fragment.targets = &target;
+    WGPURenderPipelineDescriptor descriptor = {0};
+    descriptor.layout = win.composite_pipeline_layout;
+    descriptor.vertex.module = win.composite_module;
+    descriptor.vertex.entryPoint = view("vs_composite");
+    descriptor.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+    descriptor.primitive.cullMode = WGPUCullMode_None;
+    descriptor.multisample.count = 1;
+    descriptor.multisample.mask = ~0u;
+    descriptor.fragment = &fragment;
+    win.composite = wgpuDeviceCreateRenderPipeline(device, &descriptor);
+    if (!win.composite) window_fail("can't build the pipeline that lays light");
+}
+
+/* Lazily builds the Filter::Pixel / Filter::Smooth light pipeline. */
+static void light_smooth_make(void) {
+    if (win.light_smooth) return;
+    win.light_smooth = light_pipeline_build("fs_light_smooth");
+}
+
+/* The composite's bind group, made again when the targets are. */
+static void composite_group_ensure(const MnLightTargets *targets) {
+    if (win.composite_group && win.composite_serial == targets->serial) return;
+    if (win.composite_group) wgpuBindGroupRelease(win.composite_group);
+    WGPUBindGroupEntry binds[4] = {{0}};
+    binds[0].binding = 0;
+    binds[0].buffer = win.srgb;
+    binds[0].size = sizeof mn_srgb_bits;
+    binds[1].binding = 2;
+    binds[1].textureView = targets->copy_view;
+    binds[2].binding = 3;
+    binds[2].textureView = targets->light_view;
+    binds[3].binding = 4;
+    binds[3].buffer = win.shape_zeros;
+    binds[3].size = 8;
+    WGPUBindGroupDescriptor group_descriptor = {0};
+    group_descriptor.layout = win.composite_bind_layout;
+    group_descriptor.entryCount = 4;
+    group_descriptor.entries = binds;
+    win.composite_group = wgpuDeviceCreateBindGroup(mn_gpu_device(), &group_descriptor);
+    if (!win.composite_group) window_fail("can't build the pipeline that lays light");
+    win.composite_serial = targets->serial;
+}
+
+/* Releases what adds light and lays it onto the frame. */
+static void light_drop(void) {
+    if (win.composite_group) wgpuBindGroupRelease(win.composite_group);
+    if (win.composite) wgpuRenderPipelineRelease(win.composite);
+    if (win.composite_pipeline_layout) {
+        wgpuPipelineLayoutRelease(win.composite_pipeline_layout);
+    }
+    if (win.composite_bind_layout) wgpuBindGroupLayoutRelease(win.composite_bind_layout);
+    if (win.composite_module) wgpuShaderModuleRelease(win.composite_module);
+    if (win.light_group) wgpuBindGroupRelease(win.light_group);
+    if (win.light) wgpuRenderPipelineRelease(win.light);
+    if (win.light_smooth) wgpuRenderPipelineRelease(win.light_smooth);
+    if (win.light_pipeline_layout) wgpuPipelineLayoutRelease(win.light_pipeline_layout);
+    if (win.light_bind_layout) wgpuBindGroupLayoutRelease(win.light_bind_layout);
+    if (win.light_module) wgpuShaderModuleRelease(win.light_module);
+    if (win.srgb) {
+        wgpuBufferDestroy(win.srgb);
+        wgpuBufferRelease(win.srgb);
+    }
+    win.composite_group = NULL;
+    win.composite = NULL;
+    win.composite_pipeline_layout = NULL;
+    win.composite_bind_layout = NULL;
+    win.composite_module = NULL;
+    win.composite_serial = 0;
+    win.light_group = NULL;
+    win.light = NULL;
+    win.light_smooth = NULL;
+    win.light_pipeline_layout = NULL;
+    win.light_bind_layout = NULL;
+    win.light_module = NULL;
+    win.srgb = NULL;
+}
+#endif
+
 static void shapes_drop(void) {
+#ifdef MN_LIGHT
+    light_drop();
+#endif
     if (win.shape_group) wgpuBindGroupRelease(win.shape_group);
     if (win.shapes) wgpuRenderPipelineRelease(win.shapes);
     if (win.shapes_smooth) wgpuRenderPipelineRelease(win.shapes_smooth);
@@ -2333,8 +3059,7 @@ static WGPURenderPassEncoder frame_pass(WGPUCommandEncoder encoder,
     WGPURenderPassEncoder pass =
         wgpuCommandEncoderBeginRenderPass(encoder, &pass_descriptor);
     wgpuRenderPassEncoderSetPipeline(pass, state->pipeline);
-    wgpuRenderPassEncoderSetBindGroup(pass, 0, win.shape_group, 1,
-                                      &state->dyn_offset);
+    wgpuRenderPassEncoderSetBindGroup(pass, 0, state->group, 1, &state->dyn_offset);
     wgpuRenderPassEncoderSetScissorRect(pass, state->scissor_x,
                                         state->scissor_y, state->scissor_w,
                                         state->scissor_h);
@@ -2522,9 +3247,109 @@ static void span_send_glyphs(WGPUCommandEncoder *encoder, WGPURenderPassEncoder 
 }
 #endif
 
+#ifdef MN_LIGHT
+/* Whether the draws of a span add light. */
+static bool span_adds_light(const MnFrame *frame, const MnSpan *span) {
+    return span->view < frame->view_count &&
+           frame->views[span->view].blend == MN_BLEND_ADD;
+}
+
+/* The light step of the layer whose spans are `first` to `end`, after its
+ * other spans are on the frame: ends the frame's pass, clears the light
+ * target and adds the layer's light spans into it, copies the viewport of
+ * the frame, lays the light onto it, and opens the frame's pass again with
+ * `state`. */
+static void light_layer(WGPUCommandEncoder *encoder, WGPURenderPassEncoder *pass,
+                        WGPUTextureView target, const PassState *state, uint64_t *used,
+                        const MnFrame *frame, size_t first, size_t end) {
+    while (first < end && !span_adds_light(frame, &frame->spans[first])) first++;
+    if (first == end) return;
+    wgpuRenderPassEncoderEnd(*pass);
+    wgpuRenderPassEncoderRelease(*pass);
+    MnLightTargets targets;
+    mn_render_light_targets(&targets);
+    composite_group_ensure(&targets);
+
+    const MnSpan *head = &frame->spans[first];
+    PassState light_state = *state;
+    light_state.group = win.light_group;
+    light_state.pipeline =
+        resolve_view_filter(frame, &frame->views[head->view]) != MN_FILTER_CRISP
+            ? win.light_smooth
+            : win.light;
+    light_state.dyn_offset = head->view * win.uniform_stride;
+    static const MnColor dark = {0, 0, 0, 255};
+    *pass = frame_pass(*encoder, targets.light_view, &dark, &light_state);
+    for (size_t s = first; s < end; s++) {
+        const MnSpan *span = &frame->spans[s];
+        if (!span_adds_light(frame, span)) continue;
+        uint8_t filter = resolve_view_filter(frame, &frame->views[span->view]);
+        WGPURenderPipeline want = filter != MN_FILTER_CRISP ? win.light_smooth : win.light;
+        uint32_t offset = span->view * win.uniform_stride;
+        if (want != light_state.pipeline) {
+            light_state.pipeline = want;
+            wgpuRenderPassEncoderSetPipeline(*pass, want);
+        }
+        if (offset != light_state.dyn_offset) {
+            light_state.dyn_offset = offset;
+            wgpuRenderPassEncoderSetBindGroup(*pass, 0, light_state.group, 1, &offset);
+        }
+        if (!span->records) {
+            uint64_t bytes = (uint64_t)span->count * sizeof(MnDraw);
+            if (bytes == 0) continue;
+            wgpuRenderPassEncoderSetVertexBuffer(*pass, 0, mn_gpu_records(&span->on_device),
+                                                 0, bytes);
+#ifdef MN_GRADIENTS
+            wgpuRenderPassEncoderSetVertexBuffer(*pass, 1, mn_gpu_records(&span->on_device),
+                                                 sizeof(MnDraw), bytes);
+#endif
+            wgpuRenderPassEncoderDraw(*pass, 4, (uint32_t)span->count, 0, 0);
+            continue;
+        }
+        if (span->count != 0) mn_gpu_uploads++;
+        records_send(encoder, pass, targets.light_view, &light_state, used, span->records,
+                     span->count);
+    }
+    wgpuRenderPassEncoderEnd(*pass);
+    wgpuRenderPassEncoderRelease(*pass);
+
+    if (frame->vp_w > 0 && frame->vp_h > 0) {
+        WGPUTexelCopyTextureInfo from = {0};
+        from.texture = targets.frame;
+        from.origin = (WGPUOrigin3D){(uint32_t)frame->vp_x, (uint32_t)frame->vp_y, 0};
+        from.aspect = WGPUTextureAspect_All;
+        WGPUTexelCopyTextureInfo to = from;
+        to.texture = targets.copy;
+        WGPUExtent3D size = {(uint32_t)frame->vp_w, (uint32_t)frame->vp_h, 1};
+        wgpuCommandEncoderCopyTextureToTexture(*encoder, &from, &to, &size);
+
+        WGPURenderPassColorAttachment attachment = {0};
+        attachment.view = target;
+        attachment.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
+        attachment.loadOp = WGPULoadOp_Load;
+        attachment.storeOp = WGPUStoreOp_Store;
+        WGPURenderPassDescriptor pass_descriptor = {0};
+        pass_descriptor.colorAttachmentCount = 1;
+        pass_descriptor.colorAttachments = &attachment;
+        WGPURenderPassEncoder composite =
+            wgpuCommandEncoderBeginRenderPass(*encoder, &pass_descriptor);
+        wgpuRenderPassEncoderSetPipeline(composite, win.composite);
+        wgpuRenderPassEncoderSetBindGroup(composite, 0, win.composite_group, 0, NULL);
+        wgpuRenderPassEncoderSetScissorRect(composite, state->scissor_x, state->scissor_y,
+                                            state->scissor_w, state->scissor_h);
+        wgpuRenderPassEncoderDraw(composite, 3, 1, 0, 0);
+        wgpuRenderPassEncoderEnd(composite);
+        wgpuRenderPassEncoderRelease(composite);
+    }
+    *pass = frame_pass(*encoder, target, NULL, state);
+}
+#endif
+
 /* Records the 2D rendering of `frame` into `target`: letterbox/background
  * clear, scissor clipping to the logical viewport, then each span's records
- * in order, switching pipelines and dynamic uniform offsets per view state. */
+ * in order, switching pipelines and dynamic uniform offsets per view state.
+ * With light, a layer's light spans are added after its other spans, and
+ * laid onto the frame before the next layer. */
 WGPUCommandEncoder mn_render_2d_record(WGPUCommandEncoder encoder,
                                        WGPUTextureView target,
                                        const MnFrame *frame) {
@@ -2596,7 +3421,25 @@ WGPUCommandEncoder mn_render_2d_record(WGPUCommandEncoder encoder,
     if (most > total) most = total;
     if (most != 0) records_size(most);
 
+#ifdef MN_LIGHT
+    bool light_smooth = false;
+    bool lit = false;
+    for (size_t s = 0; s < frame->span_count; s++) {
+        const MnSpan *span = &frame->spans[s];
+        if (!span_adds_light(frame, span)) continue;
+        lit = true;
+        if (resolve_view_filter(frame, &frame->views[span->view]) != MN_FILTER_CRISP) {
+            light_smooth = true;
+        }
+    }
+    if (lit) light_make();
+    if (light_smooth) light_smooth_make();
+    size_t layer_first = 0;
+    bool layer_lit = false;
+#endif
+
     PassState pass_state = {0};
+    pass_state.group = win.shape_group;
     pass_state.scissor_x = (uint32_t)frame->vp_x;
     pass_state.scissor_y = (uint32_t)frame->vp_y;
     pass_state.scissor_w = (uint32_t)frame->vp_w;
@@ -2634,6 +3477,23 @@ WGPUCommandEncoder mn_render_2d_record(WGPUCommandEncoder encoder,
     for (size_t s = 0; s < frame->span_count; s++) {
         const MnSpan *span = &frame->spans[s];
         uint32_t view_idx = span->view < frame->view_count ? span->view : 0;
+#ifdef MN_LIGHT
+        /* A layer's light is laid onto the frame before the next layer. */
+        if (s > layer_first && frame->view_count > 0 &&
+            frame->views[view_idx].layer !=
+                frame->views[frame->spans[layer_first].view].layer) {
+            if (layer_lit) {
+                light_layer(&encoder, &pass, target, &pass_state, &used, frame,
+                            layer_first, s);
+            }
+            layer_first = s;
+            layer_lit = false;
+        }
+        if (span_adds_light(frame, span)) {
+            layer_lit = true;
+            continue;
+        }
+#endif
         uint8_t filter = frame->view_count > 0
                              ? resolve_view_filter(frame, &frame->views[view_idx])
                              : frame->default_filter;
@@ -2678,6 +3538,12 @@ WGPUCommandEncoder mn_render_2d_record(WGPUCommandEncoder encoder,
         records_send(&encoder, &pass, target, &pass_state, &used, span->records,
                      span->count);
     }
+#ifdef MN_LIGHT
+    if (layer_lit) {
+        light_layer(&encoder, &pass, target, &pass_state, &used, frame, layer_first,
+                    frame->span_count);
+    }
+#endif
 #ifdef MN_TEXT
     if (span_texts != stack_texts) {
         free(span_texts);

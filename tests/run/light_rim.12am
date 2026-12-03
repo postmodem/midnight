@@ -1,0 +1,15 @@
+# A full-white light circle of radius 1,000 pixels over black under
+# Filter::Smooth, captured at 2,048 by 2,048 pixels: along its smoothed rim
+# the light is a small fraction of white, where a byte step of light is
+# smallest, and the light draw's strict coverage decides the bytes. Its
+# commands end with a `scale`, so that no window larger than the test
+# compositor's output is shown.
+
+render system rim, layer: 0, filter: Filter::Smooth, blend: Blend::Add
+  Draw.circle(1024.0, 1024.0, 1000.0, Color(255, 255, 255))
+end
+
+Window.background = Color(0, 0, 0)
+Window.open("Rim", 2048, 2048)
+World.run
+puts "done"

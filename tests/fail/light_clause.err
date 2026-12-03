@@ -1,0 +1,5 @@
+error: unknown system header clause `light:`
+ --> tests/fail/light_clause.12am:4:21
+  |
+4 | render system glow, light: Blend::Add
+  |                     ^^^^^^ write `blend: Blend::Add` to add light

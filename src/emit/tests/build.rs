@@ -205,6 +205,7 @@ pub fn system(p: &mut Program, name: &str, body: Body) {
         layer: None,
         camera: None,
         filter: None,
+        blend: None,
         clause_order: Vec::new(),
         body,
         span: S,

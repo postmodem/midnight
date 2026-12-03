@@ -1,0 +1,29 @@
+# Light under a rotated Camera2D in a View.fit view: lights that reach past
+# the viewport give the letterbox bars no light, and the bars stay exact.
+# Every color is solid, so the program adds light without gradients.
+
+CAM = Camera2D(x: 80.0, y: 50.0, zoom: 1.3, angle: -0.4)
+
+render system scene, layer: 0, camera: CAM
+  Draw.rect(-40.0, -40.0, 240.0, 180.0, Color(40, 44, 70))
+  Draw.circle(60.0, 40.0, 20.0, Color(200, 60, 60))
+  Draw.rect(90.0, 50.0, 30.0, 20.0, Color(60, 160, 90), angle: 0.3)
+end
+
+render system lamp, layer: 0, camera: CAM, blend: Blend::Add
+  Draw.circle(80.0, 50.0, 90.0, Color(255, 240, 200, 90))
+  Draw.rect(-60.0, -20.0, 300.0, 24.0, Color(80, 80, 255, 200), angle: 0.1)
+  Draw.line(-50.0, 120.0, 220.0, -20.0, 7.0, Color(255, 160, 60, 220), end_width: 1.0)
+end
+
+render system haze, layer: 1, filter: Filter::Smooth, blend: Blend::Add
+  Draw.ellipse(150.0, 90.0, 40.0, 20.0, Color(255, 255, 255, 180), angle: 0.4)
+  Draw.triangle(-20.0, 10.0, 30.0, -15.0, 20.0, 60.0, Color(255, 120, 255, 160))
+end
+
+View.fit(160, 100)
+View.letterbox = Color(200, 0, 200)
+Window.background = Color(10, 10, 10)
+Window.open("Light view", 220, 100)
+World.run
+puts "done"

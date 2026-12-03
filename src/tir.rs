@@ -262,6 +262,8 @@ pub struct Capabilities {
     pub images: bool,
     /// A draw's color is a `Gradient`.
     pub gradients: bool,
+    /// A render system's `blend:` is `Blend::Add`.
+    pub light: bool,
     /// Ordinary C code (constants, resources, functions, non-GPU systems or
     /// top-level code) calls `Math.sin`, `Math.cos`, `Math.tan` or
     /// `Math.atan2`.
@@ -323,6 +325,10 @@ impl Capabilities {
             text: false,
             images: false,
             gradients: false,
+            light: program
+                .systems
+                .iter()
+                .any(|system| system.render && system.adds_light()),
             ordinary_trig: false,
         };
         visit::program(program, &mut |node| {
@@ -612,6 +618,9 @@ pub enum SystemClauseKind {
     Layer,
     Camera,
     Filter,
+    /// `blend:`: a constant, held in [`System::blend`]. It has no body and
+    /// is never in [`System::clause_order`].
+    Blend,
 }
 
 impl SystemClauseKind {
@@ -621,8 +630,20 @@ impl SystemClauseKind {
             SystemClauseKind::Layer => "layer",
             SystemClauseKind::Camera => "camera",
             SystemClauseKind::Filter => "filter",
+            SystemClauseKind::Blend => "blend",
         }
     }
+}
+
+/// How a render system's draws reach the frame: the variants of the
+/// built-in `enum Blend`, in order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Blend {
+    /// Laid over what is under them, in painter's order.
+    Over,
+    /// Light: added in linear light, laid onto the frame at the end of the
+    /// layer.
+    Add,
 }
 
 #[derive(Clone, Debug)]
@@ -648,13 +669,22 @@ pub struct System {
     pub camera: Option<Body>,
     /// Optional `filter:` expression (`Filter`, render systems only).
     pub filter: Option<Body>,
-    /// Present header clauses in written left-to-right source order.
+    /// The value of the `blend:` clause, a constant (render systems only);
+    /// `None` without the clause, which means `Blend::Over`.
+    pub blend: Option<Blend>,
+    /// Present header clauses in written left-to-right source order, but
+    /// for `blend:`, which is not evaluated while the program runs.
     pub clause_order: Vec<SystemClauseKind>,
     pub body: Body,
     pub span: Span,
 }
 
 impl System {
+    /// Whether the system adds light: its `blend:` is `Blend::Add`.
+    pub fn adds_light(&self) -> bool {
+        self.blend == Some(Blend::Add)
+    }
+
     /// Every present header clause body, in written order (falling back to
     /// canonical order if `clause_order` was left empty by a synthetic tree).
     pub fn header_bodies(&self) -> Vec<(SystemClauseKind, &Body)> {
@@ -675,6 +705,7 @@ impl System {
                 SystemClauseKind::Layer => self.layer.as_ref(),
                 SystemClauseKind::Camera => self.camera.as_ref(),
                 SystemClauseKind::Filter => self.filter.as_ref(),
+                SystemClauseKind::Blend => None,
             };
             if let Some(body) = body {
                 out.push((kind, body));
@@ -701,6 +732,7 @@ impl System {
                 SystemClauseKind::Layer => self.layer.as_mut(),
                 SystemClauseKind::Camera => self.camera.as_mut(),
                 SystemClauseKind::Filter => self.filter.as_mut(),
+                SystemClauseKind::Blend => None,
             };
             if let Some(body) = body {
                 f(kind, body);

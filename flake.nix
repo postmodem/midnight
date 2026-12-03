@@ -19,12 +19,14 @@
 
       version = (lib.importTOML ./Cargo.toml).package.version;
 
-      # What the compiler and the evals' harness are built from.
+      # What the compiler and the evals' harness are built from; the
+      # compiler embeds the decode table of docs/srgb.md.
       packageFiles = lib.fileset.unions [
         ./Cargo.toml
         ./Cargo.lock
         ./src
         ./runtime
+        ./docs/srgb.md
       ];
 
       packageSrc = lib.fileset.toSource {

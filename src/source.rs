@@ -220,6 +220,13 @@ struct Gradient
 end
 ";
 
+const BLEND: &str = "\
+enum Blend
+  Over
+  Add
+end
+";
+
 const CAMERA2D: &str = "\
 struct Camera2D
   x: Float = 0.0
@@ -335,8 +342,8 @@ const WINDOW_NAMES: [&str; 13] = [
 /// The program of `items`, from every file in `sources`, preceded by the
 /// built-in declarations the files name: all window declarations when one
 /// names something of the window, view, keyboard, mouse, or draws; `Key` and
-/// `MouseButton`, `Color`, `Gradient` (with `Color`), `Filter`, or
-/// `Camera2D` alone when only they are named.
+/// `MouseButton`, `Color`, `Gradient` (with `Color`), `Filter`, `Blend` (also
+/// for a `blend:` clause), or `Camera2D` alone when only they are named.
 pub fn with_builtins(sources: &mut SourceMap, items: Vec<ast::Item>) -> ast::Program {
     let mut names = HashSet::new();
     let mut has_render = false;
@@ -353,6 +360,16 @@ pub fn with_builtins(sources: &mut SourceMap, items: Vec<ast::Item>) -> ast::Pro
                     .clauses
                     .iter()
                     .any(|clause| clause.kind == ast::SystemClauseKind::Camera)
+        )
+    });
+    let has_blend_clause = items.iter().any(|item| {
+        matches!(
+            item,
+            ast::Item::System(system)
+                if system
+                    .clauses
+                    .iter()
+                    .any(|clause| clause.kind == ast::SystemClauseKind::Blend)
         )
     });
     let window = has_render || WINDOW_NAMES.iter().any(|name| names.contains(*name));
@@ -376,6 +393,11 @@ pub fn with_builtins(sources: &mut SourceMap, items: Vec<ast::Item>) -> ast::Pro
     }
     if window {
         parts.push(WINDOW);
+    }
+    // Last, so that the lines of the other declarations are those of a
+    // program without it.
+    if names.contains("Blend") || has_blend_clause {
+        parts.push(BLEND);
     }
     if parts.is_empty() {
         return ast::Program {
@@ -596,6 +618,19 @@ mod tests {
         assert_eq!(builtin_names("puts 1\n"), Vec::<String>::new());
         assert_eq!(builtin_names("x = Key::A\n"), ["Key", "MouseButton"]);
         assert_eq!(builtin_names("f = Filter::Pixel\n"), ["Filter"]);
+        assert_eq!(builtin_names("b = Blend::Add\n"), ["Blend"]);
+        assert_eq!(
+            builtin_names("render system s, blend: 1\nend\n"),
+            [
+                "Filter",
+                "Key",
+                "MouseButton",
+                "Window",
+                "View",
+                "Mouse",
+                "Blend"
+            ]
+        );
         assert_eq!(builtin_names("c = Camera2D()\n"), Vec::<String>::new());
         assert_eq!(builtin_structs("puts 1\n"), Vec::<String>::new());
         assert_eq!(

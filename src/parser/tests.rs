@@ -2373,7 +2373,7 @@ fn system_when_guards_and_errors() {
         "render system show, layer: 0,\nend",
         "expected a system header clause after `,`",
         ",",
-        "write `when:`, `layer:`, `camera:`, or `filter:`, or remove the trailing `,`",
+        "write `when:`, `layer:`, `camera:`, `filter:`, or `blend:`, or remove the trailing `,`",
     );
     // `if` / `unless` guards.
     assert_error(
@@ -2443,6 +2443,32 @@ fn system_when_guards_and_errors() {
         "unknown system header clause `smooth:`",
         "smooth:",
         "use `filter:` with `Filter::Crisp`, `Filter::Pixel`, or `Filter::Smooth`",
+    );
+    for name in ["light", "additive", "blend_mode", "composite", "mode"] {
+        assert_error(
+            &format!("render system show, {name}: Blend::Add\nend"),
+            &format!("unknown system header clause `{name}:`"),
+            &format!("{name}:"),
+            "write `blend: Blend::Add` to add light",
+        );
+    }
+    assert_error(
+        "render system show, blend: Blend::Add, blend: Blend::Over\nend",
+        "a system can have only one `blend:` clause",
+        "blend",
+        "remove the extra `blend:` clause",
+    );
+    assert_error(
+        "render system show, blend:\nend",
+        "expected a blend expression after `blend:`",
+        "blend:",
+        "write a `Blend` expression on the same line, or wrap it in parentheses",
+    );
+    assert_error(
+        "render system show blend: Blend::Add\nend",
+        "expected `,` before `blend:`",
+        "blend:",
+        "write `render system show, blend: …`",
     );
     // Assignment & parens & do block in clause.
     assert_error(

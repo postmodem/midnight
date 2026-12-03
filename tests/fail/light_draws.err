@@ -1,0 +1,39 @@
+error: `z:` can't be used in a `blend: Blend::Add` system
+ --> tests/fail/light_draws.12am:7:56
+  |
+7 |   Draw.rect(x, 0.0, 2.0, 2.0, Color(255, 255, 255), z: 1.0)
+  |                                                        ^^^ light adds after every draw of its layer: give the system its own `layer:`
+note: light system `glow` calls `mark` here
+  --> tests/fail/light_draws.12am:19:3
+   |
+19 |   mark(1.0)
+   |   ---------
+
+error: `Draw.text` can't be drawn in a `blend: Blend::Add` system
+  --> tests/fail/light_draws.12am:11:3
+   |
+11 |   Draw.text(0.0, 0.0, "lit", 12.0, Color(255, 255, 255))
+   |   ^^^^^^^^^ light is drawn with shapes: draw the text in a system without `blend:`
+note: light system `glow` reaches `label` from here, through `labels`
+  --> tests/fail/light_draws.12am:20:3
+   |
+20 |   labels
+   |   ------
+
+error: `z:` can't be used in a `blend: Blend::Add` system
+  --> tests/fail/light_draws.12am:15:55
+   |
+15 |   Draw.circle(4.0, 4.0, 3.0, Color(255, 255, 255), z: 2.0)
+   |                                                       ^^^ light adds after every draw of its layer: give the system its own `layer:`
+
+error: `Draw.text` can't be drawn in a `blend: Blend::Add` system
+  --> tests/fail/light_draws.12am:16:3
+   |
+16 |   Draw.text(0.0, 8.0, "hi", 12.0, Color(255, 255, 255))
+   |   ^^^^^^^^^ light is drawn with shapes: draw the text in a system without `blend:`
+
+error: `Draw.image` can't be drawn in a `blend: Blend::Add` system
+  --> tests/fail/light_draws.12am:17:3
+   |
+17 |   Draw.image(0.0, 16.0, DOT, 2.0, Color(255, 255, 255))
+   |   ^^^^^^^^^^ light is drawn with shapes: draw the image in a system without `blend:`

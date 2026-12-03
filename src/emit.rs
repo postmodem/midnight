@@ -430,8 +430,9 @@ impl<'a> Cx<'a> {
             } else {
                 None
             };
+            let light = system.adds_light();
             let has_view_clauses =
-                layer_name.is_some() || camera_name.is_some() || filter_name.is_some();
+                layer_name.is_some() || camera_name.is_some() || filter_name.is_some() || light;
             let view_setup = |indent: &str| -> String {
                 if !has_view_clauses {
                     return String::new();
@@ -464,12 +465,16 @@ impl<'a> Cx<'a> {
                                 let _ = writeln!(setup, "{indent}mn_filter = (uint8_t){name}();");
                             }
                         }
+                        tir::SystemClauseKind::Blend => {}
                     }
                 }
                 let _ = writeln!(
                     setup,
                     "{indent}mn_window_render_state(mn_layer, mn_has_cam, mn_cam, mn_filter);"
                 );
+                if light {
+                    let _ = writeln!(setup, "{indent}mn_window_render_blend(MN_BLEND_ADD);");
+                }
                 setup
             };
             let header = format!("static void {}(void)", names::system(&system.name));

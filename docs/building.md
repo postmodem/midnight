@@ -86,6 +86,13 @@ A program with no GPU system and no window depends on libc and libm alone.
   the shaders of strict GPU systems, and is built with `-DMN_GRADIENTS`
   (whenever `-DMN_RENDER` is active). A program with no gradient is built
   without either.
+- A program with light (a render system whose `blend:` is `Blend::Add`)
+  also writes `midnight_srgb.h` beside `runtime/midnight_render_2d.c`, the
+  decode table of light that `midnight` makes from
+  [`docs/srgb.md`](srgb.md), and `midnight_strict.h`, with which the 2D
+  renderer computes a light draw's coverage, and is built with
+  `-DMN_LIGHT` (whenever `-DMN_RENDER` is active). A program without light
+  is built without the flag and without `midnight_srgb.h`.
 
 Of `MIDNIGHT_GPU_FLAGS` and `MIDNIGHT_WINDOW_FLAGS`, a compile takes the
 flags that name include folders and macros (`-I`, `-isystem`, `-iquote`,

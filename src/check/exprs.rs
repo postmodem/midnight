@@ -1477,6 +1477,19 @@ impl Checker<'_> {
                 let variants = &self.enums[id.0].variants;
                 match variants.iter().position(|v| *v == name.name) {
                     Some(index) => Some(mk(ExprKind::EnumVariant(index), Type::Enum(id), span)),
+                    None if self.blend_id() == Some(id) => {
+                        let label = match name.name.as_str() {
+                            "Additive" | "Plus" | "Lighter" => "write `Blend::Add`",
+                            "Alpha" | "Normal" | "Mix" => "write `Blend::Over`",
+                            _ => "`Blend` has `Over` and `Add`",
+                        };
+                        self.err_label(
+                            format!("unknown variant `{}` for enum `Blend`", name.name),
+                            name.span,
+                            label,
+                        );
+                        None
+                    }
                     None => {
                         let candidates = variants.clone();
                         self.unknown(

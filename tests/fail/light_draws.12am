@@ -1,0 +1,32 @@
+# expect: a light system draws no `z:`, no text and no image, in its body or in a `def` it reaches, where a note names the light system and the call; a `def` that a system without light also calls is an error for the light system's calls only
+# at: line 7, `z:` in a `def` the light system calls, noted at the call on line 19; line 11, `Draw.text` in a `def` it reaches through another, noted at line 20; line 15, `z:`; line 16, `Draw.text`; line 17, `Draw.image`
+
+DOT = Image(1, 1, [Color(255, 255, 255)], ["0"])
+
+def mark(x: Float)
+  Draw.rect(x, 0.0, 2.0, 2.0, Color(255, 255, 255), z: 1.0)
+end
+
+def label
+  Draw.text(0.0, 0.0, "lit", 12.0, Color(255, 255, 255))
+end
+
+render system glow, blend: Blend::Add
+  Draw.circle(4.0, 4.0, 3.0, Color(255, 255, 255), z: 2.0)
+  Draw.text(0.0, 8.0, "hi", 12.0, Color(255, 255, 255))
+  Draw.image(0.0, 16.0, DOT, 2.0, Color(255, 255, 255))
+  Draw.ellipse(10.0, 10.0, 4.0, 2.0, Color(255, 255, 255), angle: 0.5)
+  mark(1.0)
+  labels
+end
+
+def labels
+  label
+end
+
+render system plain
+  mark(2.0)
+  label
+end
+
+Window.open("Light draws", 64, 48)

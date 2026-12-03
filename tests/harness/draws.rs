@@ -242,6 +242,33 @@ fn in_order() {
     );
 }
 
+/// A state line with `blend:` is read as it is written, and a draw that
+/// adds light is told from the same draw laid over.
+#[test]
+fn light_states_are_read_and_compared() {
+    let lit = "draws: 1 tick, 64x48, 2 draws
+  Window.background = Color(0, 0, 0, 255)
+  View.state(layer: 1, blend: Blend::Add)
+  Draw.circle(10.0, 10.0, 4.0, Color(255, 255, 255, 120))
+  View.state(layer: 1, blend: Blend::Over)
+  Draw.rect(0.0, 0.0, 4.0, 4.0, Color(1, 2, 3, 255))
+";
+    let a = &d::parse(lit)[0];
+    assert_eq!(
+        a.shapes[0],
+        Shape::Other("View.state(layer: 1, blend: Blend::Add)".to_string())
+    );
+    assert_eq!(
+        a.shapes[2],
+        Shape::Other("View.state(layer: 1, blend: Blend::Over)".to_string())
+    );
+    assert_eq!(diff(lit, lit, false), None);
+    let over = lit
+        .replace("layer: 1, blend: Blend::Add", "layer: 1")
+        .replace("  View.state(layer: 1, blend: Blend::Over)\n", "");
+    assert!(diff(&over, lit, false).is_some());
+}
+
 #[test]
 fn any_order() {
     let l = lines();

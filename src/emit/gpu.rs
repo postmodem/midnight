@@ -394,6 +394,7 @@ mod tests {
             layer: None,
             camera: None,
             filter: None,
+            blend: None,
             clause_order: Vec::new(),
             body: Body {
                 locals: vec![Local {
@@ -630,6 +631,7 @@ mod tests {
             layer: None,
             camera: None,
             filter: None,
+            blend: None,
             clause_order: Vec::new(),
             body: Body {
                 locals: vec![Local {
@@ -749,6 +751,7 @@ mod tests {
             layer: None,
             camera: None,
             filter: None,
+            blend: None,
             clause_order: Vec::new(),
             body: Body {
                 locals: vec![Local {
@@ -972,6 +975,7 @@ mod tests {
             layer: None,
             camera: None,
             filter: None,
+            blend: None,
             clause_order: Vec::new(),
             body: Body {
                 locals: vec![Local {
@@ -1084,6 +1088,7 @@ mod tests {
             layer: None,
             camera: None,
             filter: None,
+            blend: None,
             clause_order: Vec::new(),
             body: Body {
                 locals: vec![Local {

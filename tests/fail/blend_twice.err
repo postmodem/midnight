@@ -1,0 +1,5 @@
+error: a system can have only one `blend:` clause
+ --> tests/fail/blend_twice.12am:4:40
+  |
+4 | render system glow, blend: Blend::Add, blend: Blend::Over
+  |                                        ^^^^^ remove the extra `blend:` clause

@@ -38,6 +38,11 @@ second binary of the crate. `README.md` has the overview.
 - `docs/trig.md` is the definition of Midnight's exact 64-bit and 32-bit
   trigonometry (`Math.sin`, `Math.cos`, `Math.tan`, `Math.atan2`), part of
   the reference.
+- `docs/srgb.md` is the definition of the decode table of light (the
+  linear light of each sRGB byte) and of the encode rule that lays light
+  onto the frame, part of the reference's "Light": the compiler makes
+  `midnight_srgb.h` from its table and the reference renderer reads it.
+  Nothing else holds the table.
 - `skills/midnight/SKILL.md` is the guide for agents that work with
   Midnight, an Agent Skill of at most 150 lines: how to work, pointing
   into the reference for what things mean. A change to the reference or
@@ -74,7 +79,8 @@ second binary of the crate. `README.md` has the overview.
 - `runtime/midnight_render.h` is what the runtime, `midnight_render.c`,
   `midnight_render_2d.c` and `midnight_window.c` need of the offscreen
   renderer and its 2D pass (`MnSpan`, `MnFrame`, `mn_render_record`,
-  `mn_render_target_view`, `mn_render_read`, `mn_render_finish`), and
+  `mn_render_target_view`, `mn_render_read`, `mn_render_finish`, and,
+  with light, `MnLightTargets` and `mn_render_light_targets`), and
   declares the texels `midnight_images.c` defines.
   `midnight_render.c` and `midnight_render_2d.c` use neither SDL 3 nor
   `WGPUSurface`. Generated code never includes it.
@@ -178,6 +184,15 @@ command that needs it.
   `midnight_render_2d.c` includes the header, and generated code never
   does. A program with no gradient is built without either, and its
   generated C and shaders are unchanged.
+- In a program with light (a render system whose `blend:` is
+  `Blend::Add`), the driver writes `midnight_srgb.h`, the decode table
+  made from `docs/srgb.md`, and `midnight_strict.h` beside
+  `midnight_render_2d.c`, and builds with `-DMN_LIGHT` whenever
+  `-DMN_RENDER` is enabled: the light module, its strict coverage, the
+  light target, the copy of the frame and the composite. Only
+  `midnight_render_2d.c` includes the headers, and generated code never
+  does. A program without light is built without `-DMN_LIGHT` and
+  `midnight_srgb.h`, and its generated C and shaders are unchanged.
 - In a program that draws images (`Draw.image`), the driver writes
   `midnight_images.bin`, every declaration's RGBA texels in declaration
   order, beside `midnight_images.c`, and builds with `-DMN_IMAGES` and

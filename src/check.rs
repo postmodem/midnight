@@ -82,6 +82,7 @@ const BUILTIN_NAMES: &[&str] = &[
     "View",
     "Color",
     "Gradient",
+    "Blend",
     "Filter",
     "Camera2D",
     "WindowResized",
@@ -240,6 +241,7 @@ struct SystemInfo<'a> {
     layer: Option<tir::Body>,
     camera: Option<tir::Body>,
     filter: Option<tir::Body>,
+    blend: Option<tir::Blend>,
     clause_order: Vec<tir::SystemClauseKind>,
     body: Option<tir::Body>,
 }
@@ -708,6 +710,14 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// The built-in `Blend` enum id, when the program names it.
+    fn blend_id(&self) -> Option<EnumId> {
+        match self.globals.get("Blend") {
+            Some((Global::Enum(id), span)) if self.is_builtin(*span) => Some(*id),
+            _ => None,
+        }
+    }
+
     /// The built-in `Color` record id, when the program names it.
     fn color_id(&self) -> Option<RecordId> {
         match self.globals.get("Color") {
@@ -1162,6 +1172,7 @@ impl<'a> Checker<'a> {
                     layer: has(ast::SystemClauseKind::Layer).then(|| s.layer.expect(CHECKED)),
                     camera: has(ast::SystemClauseKind::Camera).then(|| s.camera.expect(CHECKED)),
                     filter: has(ast::SystemClauseKind::Filter).then(|| s.filter.expect(CHECKED)),
+                    blend: s.blend,
                     clause_order: s.clause_order,
                     body: s.body.expect(CHECKED),
                     span: s.decl.span,
@@ -1343,6 +1354,7 @@ impl<'a> Checker<'a> {
             }
         }
         errors.extend(render::check(&program));
+        errors.extend(render::check_light(&program));
         errors.extend(gpu::check(&mut program, &system_decls, &known_ints));
         if errors.is_empty() {
             overwrite::mark(&mut program);

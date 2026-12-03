@@ -2407,6 +2407,119 @@ fn stats_programs() -> Vec<PathBuf> {
         .collect()
 }
 
+/// Light makes no uploads of its own: `tests/run/light_stats.12am`, whose
+/// light systems each have a layer no other system has, run on the device
+/// with its captures, gives the `stats` lines of the same program with its
+/// `blend:` clauses removed, in both build modes. A light system between
+/// two systems of the same view state makes the uploads of the spans it
+/// splits: `tests/run/light_split.12am`, run so, gives the lines of
+/// `light_split.captured.stats`, two uploads a frame more than without its
+/// `blend:` clause, and nothing else.
+#[test]
+fn light_stats() {
+    let Some(device) = Device::from_env() else {
+        return;
+    };
+    let dir = scratch("light-stats");
+    // A copy of `source` with its `blend:` clauses removed, and its
+    // commands.
+    let without_blend = |source: &Path| -> PathBuf {
+        let written = std::fs::read_to_string(source).unwrap();
+        let plain = written.replace(", blend: Blend::Add", "");
+        assert!(plain != written && !plain.contains(", blend:"));
+        let stem = source.file_stem().unwrap().to_string_lossy();
+        let copy = dir.join(format!("{stem}_over.12am"));
+        std::fs::write(&copy, plain).unwrap();
+        std::fs::copy(source.with_extension("drive"), copy.with_extension("drive")).unwrap();
+        copy
+    };
+    let run = |source: &Path, mode: Mode| -> Result<String, String> {
+        let exe = std::path::absolute(exe_path(&dir, source, mode)).unwrap();
+        let mut build = midnight();
+        build.arg("build").arg(source).arg("-o").arg(&exe);
+        if mode == Mode::Debug {
+            build.arg("--debug");
+        }
+        let built = build.output().expect("build the program");
+        if !built.status.success() {
+            return Err(format!("{}: {}", source.display(), text(&built.stderr)));
+        }
+        let captures = dir.join(format!(
+            "{}-{mode:?}-captures",
+            source.file_stem().unwrap().to_string_lossy()
+        ));
+        std::fs::create_dir_all(&captures).unwrap();
+        let mut command = Command::new(&exe);
+        headless(&mut command, source, true);
+        command.current_dir(&captures);
+        let mut words = vec!["info", "stats"];
+        if device == Device::Software {
+            words.push("software");
+            command
+                .env("VK_DRIVER_FILES", software_driver())
+                .env_remove("VK_ADD_DRIVER_FILES");
+        }
+        command.env("MIDNIGHT_GPU", words.join(","));
+        let output = command.output().expect("run program");
+        let stderr = text(&output.stderr);
+        if output.status.code() != Some(0) {
+            return Err(format!(
+                "{}: exited with {:?}\n{stderr}",
+                source.display(),
+                output.status
+            ));
+        }
+        let shots = std::fs::read_dir(&captures).unwrap().count();
+        if shots != 3 {
+            return Err(format!("{}: {shots} captures, not 3", source.display()));
+        }
+        Ok(stderr
+            .lines()
+            .filter_map(|line| line.strip_prefix("midnight: gpu: "))
+            .filter(|line| line.starts_with("tick "))
+            .map(|line| format!("{line}\n"))
+            .collect())
+    };
+    let stats = Path::new("tests/run/light_stats.12am");
+    let split = Path::new("tests/run/light_split.12am");
+    let stats_over = without_blend(stats);
+    let split_over = without_blend(split);
+    let expected = std::fs::read_to_string(split.with_extension("captured.stats")).unwrap();
+    // The uploads of each line, and the line with them taken out.
+    let uploads = |lines: &str| -> Vec<(u64, String)> {
+        lines
+            .lines()
+            .map(|line| {
+                let (tick, rest) = line.split_once(": ").unwrap();
+                let (count, rest) = rest.split_once(' ').unwrap();
+                let rest = rest.split_once(", ").unwrap().1;
+                (count.parse().unwrap(), format!("{tick}: {rest}"))
+            })
+            .collect()
+    };
+    for mode in MODES {
+        let with = run(stats, mode).unwrap();
+        let over = run(&stats_over, mode).unwrap();
+        assert!(with.lines().count() == 4, "{mode:?}: {with}");
+        assert_eq!(
+            with, over,
+            "{mode:?}: the `stats` lines with light and without `blend:`"
+        );
+        let lit = run(split, mode).unwrap();
+        assert_eq!(lit, expected, "{mode:?}: {}", split.display());
+        let laid = uploads(&run(&split_over, mode).unwrap());
+        let lit = uploads(&lit);
+        assert_eq!(lit.len(), laid.len());
+        for (frame, ((lit_n, lit_rest), (laid_n, laid_rest))) in lit.iter().zip(&laid).enumerate() {
+            assert_eq!(lit_rest, laid_rest, "{mode:?}");
+            let more = if frame < 3 { 2 } else { 0 };
+            assert_eq!(*lit_n, laid_n + more, "{mode:?}: tick {frame}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    note(&format!("light_stats: on {device:?}"));
+}
+
 /// Rendering a frame with text makes the uploads the frame makes without
 /// it: `tests/run/text_stats.12am`, run on the device with its captures,
 /// gives the `stats` lines of `text_stats_shapes`, the same program with
@@ -3218,6 +3331,19 @@ fn window_records_cap_keeps_continuations() {
         agrees_with_records_capped(device, "tests/run/gradients.12am", cap, 2);
         agrees_with_records_capped(device, "tests/run/gradient_records.12am", cap, 1);
     }
+}
+
+/// GPU mode: `tests/run/light.12am`, whose lit layers hold far more than
+/// 4 light records, built with `-DMN_RECORDS_CAP=4`, agrees with the
+/// reference renderer: the buffer of records fills inside the light pass,
+/// which reopens on the light target with its pipeline, bind group,
+/// uniform offset, scissor and vertex buffers.
+#[test]
+fn window_records_cap_keeps_light() {
+    let Some(device) = Device::from_env() else {
+        return;
+    };
+    agrees_with_records_capped(device, "tests/run/light.12am", 4, 2);
 }
 
 /// Builds `source` with `-DMN_RECORDS_CAP=cap`, so that `records_send`
@@ -11369,18 +11495,54 @@ fn tidy_json_contract_and_errors() {
     assert!(!err_lines[0].str("message").unwrap().is_empty());
 }
 
-/// The driver builds a program that paints gradients with `-DMN_GRADIENTS`
-/// and `midnight_strict.h`, and a program that does not with neither; the
-/// header holds exactly the text of `s32_div` and `s32_sqrt` that
-/// `midnight emit-wgsl` prints for a strict GPU system that divides and
-/// takes a square root. A C compiler of the test's own records what each
-/// compile is given.
+/// `blend: Blend::Over` compiles to what leaving the clause out compiles
+/// to: the C of `tests/run/blend_over.12am` is that of the same program
+/// with its `blend:` clauses removed, but for the file's name.
 #[test]
-fn only_gradients_build_with_the_strict_header() {
+fn blend_over_is_no_clause() {
+    let dir = scratch("blend-over");
+    let source = "tests/run/blend_over.12am";
+    let written = std::fs::read_to_string(source).unwrap();
+    let plain = written.replace(", blend: Blend::Over", "");
+    assert!(plain != written && !plain.contains(", blend:"));
+    let copy = dir.join("blend_over.12am");
+    std::fs::write(&copy, plain).unwrap();
+    let emit = |path: &Path| {
+        let output = midnight().arg("emit-c").arg(path).output().unwrap();
+        assert!(output.status.success(), "{}", text(&output.stderr));
+        text(&output.stdout).replace(path.to_str().unwrap(), "PROGRAM")
+    };
+    assert_eq!(emit(Path::new(source)), emit(&copy));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What a compile of the driver is given: the file, whether it has
+/// `-DMN_GRADIENTS` and `-DMN_LIGHT`, and whether `midnight_strict.h` and
+/// `midnight_srgb.h` lie beside it.
+#[derive(Debug)]
+struct Compile {
+    name: String,
+    gradients: bool,
+    light: bool,
+    strict: bool,
+    srgb: bool,
+}
+
+/// The driver builds a program that paints gradients with `-DMN_GRADIENTS`
+/// and `midnight_strict.h`, one that adds light with `-DMN_LIGHT`,
+/// `midnight_strict.h` and `midnight_srgb.h`, and a program that does
+/// neither with none of them; the strict header holds exactly the text of
+/// `s32_div` and `s32_sqrt` that `midnight emit-wgsl` prints for a strict
+/// GPU system that divides and takes a square root, and the table of
+/// `docs/srgb.md`. A C compiler of the test's own records what each compile
+/// is given.
+#[test]
+fn only_gradients_and_light_build_with_their_headers() {
     use std::os::unix::fs::PermissionsExt;
     let dir = scratch("strict-header");
     let log = dir.join("cc.log");
     let kept = dir.join("strict.h");
+    let kept_srgb = dir.join("srgb.h");
     let cc = dir.join("cc.sh");
     std::fs::write(
         &cc,
@@ -11399,19 +11561,25 @@ fn only_gradients_build_with_the_strict_header() {
              if [ -n \"$src\" ]; then\n\
              \x20 flag=0\n\
              \x20 case \"$all\" in *' -DMN_GRADIENTS '*) flag=1 ;; esac\n\
+             \x20 light=0\n\
+             \x20 case \"$all\" in *' -DMN_LIGHT '*) light=1 ;; esac\n\
              \x20 header=0\n\
              \x20 beside=\"$(dirname \"$src\")/midnight_strict.h\"\n\
              \x20 if [ -f \"$beside\" ]; then header=1; cp \"$beside\" '{}'; fi\n\
-             \x20 echo \"$(basename \"$src\") $flag $header\" >> '{}'\n\
+             \x20 srgb=0\n\
+             \x20 table=\"$(dirname \"$src\")/midnight_srgb.h\"\n\
+             \x20 if [ -f \"$table\" ]; then srgb=1; cp \"$table\" '{}'; fi\n\
+             \x20 echo \"$(basename \"$src\") $flag $light $header $srgb\" >> '{}'\n\
              fi\n\
              : > \"$out\"\n",
             kept.display(),
+            kept_srgb.display(),
             log.display()
         ),
     )
     .expect("write the compiler");
     std::fs::set_permissions(&cc, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    let compiles = |source: &str| -> Vec<(String, bool, bool)> {
+    let compiles = |source: &str| -> Vec<Compile> {
         let _ = std::fs::remove_file(&log);
         let output = midnight()
             .args(["build", source, "-o"])
@@ -11428,28 +11596,54 @@ fn only_gradients_build_with_the_strict_header() {
             .lines()
             .map(|line| {
                 let words: Vec<&str> = line.split(' ').collect();
-                (words[0].to_string(), words[1] == "1", words[2] == "1")
+                Compile {
+                    name: words[0].to_string(),
+                    gradients: words[1] == "1",
+                    light: words[2] == "1",
+                    strict: words[3] == "1",
+                    srgb: words[4] == "1",
+                }
             })
             .collect()
     };
+    let renders = |compiles: &[Compile]| compiles.iter().any(|c| c.name == "midnight_render_2d.c");
     let plain = compiles("tests/run/taper_frames.12am");
+    assert!(renders(&plain));
     assert!(
         plain
             .iter()
-            .any(|(name, ..)| name == "midnight_render_2d.c")
-    );
-    assert!(
-        plain.iter().all(|(_, flag, header)| !flag && !header),
+            .all(|c| !c.gradients && !c.light && !c.strict && !c.srgb),
         "{plain:?}"
     );
     let painted = compiles("tests/run/gradient_frames.12am");
     assert!(
         painted
             .iter()
-            .any(|(name, flag, header)| name == "midnight_render_2d.c" && *flag && *header),
+            .any(|c| c.name == "midnight_render_2d.c" && c.strict),
         "{painted:?}"
     );
-    assert!(painted.iter().all(|(_, flag, _)| *flag), "{painted:?}");
+    assert!(
+        painted.iter().all(|c| c.gradients && !c.light && !c.srgb),
+        "{painted:?}"
+    );
+    let _ = std::fs::remove_file(&kept_srgb);
+    let lit = compiles("tests/run/light_view.12am");
+    assert!(
+        lit.iter()
+            .any(|c| c.name == "midnight_render_2d.c" && c.strict && c.srgb),
+        "{lit:?}"
+    );
+    assert!(lit.iter().all(|c| c.light && !c.gradients), "{lit:?}");
+
+    // The table the light build compiles with is the bits of docs/srgb.md.
+    let table = std::fs::read_to_string(&kept_srgb).expect("the table");
+    let bits: Vec<u32> = table
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter_map(|word| word.strip_prefix("0x")?.strip_suffix('u'))
+        .map(|hex| u32::from_str_radix(hex, 16).unwrap())
+        .collect();
+    let defined = render::read_srgb(&std::fs::read_to_string("docs/srgb.md").unwrap()).unwrap();
+    assert_eq!(bits, defined.map(f32::to_bits).to_vec());
 
     // The header's string, line by line, is the shaders' text.
     let header = std::fs::read_to_string(&kept).expect("the header");

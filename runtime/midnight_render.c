@@ -24,6 +24,15 @@ static struct {
     /* Where the frame is copied to be read back, and its size in bytes. */
     WGPUBuffer readback;
     uint64_t readback_size;
+#ifdef MN_LIGHT
+    /* The light target and the copy of the frame, the texture's size when
+     * made; `light_serial` goes up every time they are made. */
+    WGPUTexture light;
+    WGPUTextureView light_view;
+    WGPUTexture copy;
+    WGPUTextureView copy_view;
+    uint64_t light_serial;
+#endif
 } render_state;
 
 static _Noreturn void render_fail(const char *format, ...)
@@ -43,7 +52,70 @@ static void frame_size_check(const MnFrame *frame) {
     }
 }
 
+#ifdef MN_LIGHT
+static void light_targets_drop(void) {
+    if (render_state.light_view) wgpuTextureViewRelease(render_state.light_view);
+    if (render_state.copy_view) wgpuTextureViewRelease(render_state.copy_view);
+    if (render_state.light) {
+        wgpuTextureDestroy(render_state.light);
+        wgpuTextureRelease(render_state.light);
+    }
+    if (render_state.copy) {
+        wgpuTextureDestroy(render_state.copy);
+        wgpuTextureRelease(render_state.copy);
+    }
+    render_state.light_view = NULL;
+    render_state.copy_view = NULL;
+    render_state.light = NULL;
+    render_state.copy = NULL;
+}
+
+/* A texture of the offscreen texture's size, or the renderer's failure. */
+static WGPUTexture light_texture(WGPUTextureFormat format, WGPUTextureUsage usage,
+                                 const char *what) {
+    WGPUTextureDescriptor descriptor = {0};
+    descriptor.usage = usage;
+    descriptor.dimension = WGPUTextureDimension_2D;
+    descriptor.size = (WGPUExtent3D){render_state.width, render_state.height, 1};
+    descriptor.format = format;
+    descriptor.mipLevelCount = 1;
+    descriptor.sampleCount = 1;
+    WGPUTexture texture = wgpuDeviceCreateTexture(mn_gpu_device(), &descriptor);
+    if (!texture) {
+        render_fail("can't make %s of %ux%u pixels", what, render_state.width,
+                    render_state.height);
+    }
+    return texture;
+}
+
+void mn_render_light_targets(MnLightTargets *targets) {
+    if (!render_state.light) {
+        render_state.light = light_texture(
+            WGPUTextureFormat_RGBA16Float,
+            WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding,
+            "a light target");
+        render_state.copy = light_texture(
+            WGPUTextureFormat_RGBA8Unorm,
+            WGPUTextureUsage_CopyDst | WGPUTextureUsage_TextureBinding, "a copy of a frame");
+        render_state.light_view = wgpuTextureCreateView(render_state.light, NULL);
+        render_state.copy_view = wgpuTextureCreateView(render_state.copy, NULL);
+        if (!render_state.light_view || !render_state.copy_view) {
+            render_fail("can't make a view of a light target");
+        }
+        render_state.light_serial++;
+    }
+    targets->frame = render_state.texture;
+    targets->copy = render_state.copy;
+    targets->copy_view = render_state.copy_view;
+    targets->light_view = render_state.light_view;
+    targets->serial = render_state.light_serial;
+}
+#endif
+
 static void frame_texture_drop(void) {
+#ifdef MN_LIGHT
+    light_targets_drop();
+#endif
     if (render_state.view) wgpuTextureViewRelease(render_state.view);
     if (render_state.texture) {
         wgpuTextureDestroy(render_state.texture);

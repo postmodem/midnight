@@ -1,0 +1,52 @@
+# Light with images
+# (MN_LIGHT with MN_IMAGES):
+# the light pipelines bind no font and no texels, and light lies on
+# what is drawn in its layer, under each filter.
+
+CAR = Image(9, 5, [
+  Color(230, 70, 60),
+  Color(240, 230, 120),
+  Color(50, 60, 80)
+], [
+  ".22...22.",
+  "000000011",
+  "000222011",
+  "000000011",
+  ".22...22."
+])
+
+BACK = Color(40, 60, 120)
+GLOW = Color(255, 230, 160, 120)
+BEAM = Color(120, 200, 255, 140)
+
+def scene(ox: Float)
+  Draw.rect(ox + 4.0, 4.0, 60.0, 40.0, BACK)
+  Draw.image(ox + 20.0, 24.0, CAR, 3.0, Color(255, 255, 255), angle: 0.3)
+  Draw.rect(ox + 10.0, 50.0, 50.0, 30.0, Color(120, 40, 40))
+end
+
+def glow(ox: Float)
+  Draw.circle(ox + 34.0, 40.0, 26.0, GLOW)
+  Draw.triangle(ox + 6.0, 90.0, ox + 40.0, 60.0, ox + 62.0, 92.0, BEAM)
+end
+
+render system crisp
+  scene(0.0)
+end
+
+render system crisp_light, blend: Blend::Add
+  glow(0.0)
+end
+
+render system smooth, filter: Filter::Smooth
+  scene(70.0)
+end
+
+render system smooth_light, filter: Filter::Smooth, blend: Blend::Add
+  glow(70.0)
+end
+
+Window.background = Color(18, 22, 30)
+Window.open("light_image", 140, 100)
+World.tick
+puts "ok"

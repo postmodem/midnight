@@ -124,6 +124,7 @@ pub enum SystemClauseKind {
     Layer,
     Camera,
     Filter,
+    Blend,
 }
 
 impl SystemClauseKind {
@@ -133,6 +134,7 @@ impl SystemClauseKind {
             SystemClauseKind::Layer => "layer",
             SystemClauseKind::Camera => "camera",
             SystemClauseKind::Filter => "filter",
+            SystemClauseKind::Blend => "blend",
         }
     }
 }
@@ -140,7 +142,8 @@ impl SystemClauseKind {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SystemClause {
     pub kind: SystemClauseKind,
-    /// Span of the clause label (`when:`, `layer:`, `camera:`, or `filter:`).
+    /// Span of the clause label (`when:`, `layer:`, `camera:`, `filter:` or
+    /// `blend:`).
     pub label_span: Span,
     /// Full span from the clause name through the end of its expression.
     pub span: Span,

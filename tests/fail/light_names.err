@@ -1,0 +1,101 @@
+error: `blend:` can only appear on a `render system`
+  --> tests/fail/light_names.12am:16:14
+   |
+16 | system tick, blend: Blend::Add
+   |              ^^^^^^ simulation systems accept only `when:`
+
+error: `blend:` takes a constant
+  --> tests/fail/light_names.12am:19:27
+   |
+19 | render system lit, blend: mode_of(1)
+   |                           ^^^^^^^^^^ write `blend: Blend::Add` or `blend: Blend::Over`
+
+error: unknown variant `Additive` for enum `Blend`
+  --> tests/fail/light_names.12am:22:12
+   |
+22 | a = Blend::Additive
+   |            ^^^^^^^^ write `Blend::Add`
+
+error: unknown variant `Plus` for enum `Blend`
+  --> tests/fail/light_names.12am:23:12
+   |
+23 | a = Blend::Plus
+   |            ^^^^ write `Blend::Add`
+
+error: unknown variant `Lighter` for enum `Blend`
+  --> tests/fail/light_names.12am:24:12
+   |
+24 | a = Blend::Lighter
+   |            ^^^^^^^ write `Blend::Add`
+
+error: unknown variant `Alpha` for enum `Blend`
+  --> tests/fail/light_names.12am:25:12
+   |
+25 | a = Blend::Alpha
+   |            ^^^^^ write `Blend::Over`
+
+error: unknown variant `Normal` for enum `Blend`
+  --> tests/fail/light_names.12am:26:12
+   |
+26 | a = Blend::Normal
+   |            ^^^^^^ write `Blend::Over`
+
+error: unknown variant `Mix` for enum `Blend`
+  --> tests/fail/light_names.12am:27:12
+   |
+27 | a = Blend::Mix
+   |            ^^^ write `Blend::Over`
+
+error: unknown variant `Multiply` for enum `Blend`
+  --> tests/fail/light_names.12am:28:12
+   |
+28 | a = Blend::Multiply
+   |            ^^^^^^^^ `Blend` has `Over` and `Add`
+
+error: unknown variant `Screen` for enum `Blend`
+  --> tests/fail/light_names.12am:29:12
+   |
+29 | a = Blend::Screen
+   |            ^^^^^^ `Blend` has `Over` and `Add`
+
+error: unknown variant `Subtract` for enum `Blend`
+  --> tests/fail/light_names.12am:30:12
+   |
+30 | a = Blend::Subtract
+   |            ^^^^^^^^ `Blend` has `Over` and `Add`
+
+error: `Draw.rect` has no option `blend`
+  --> tests/fail/light_names.12am:34:28
+   |
+34 |   Draw.rect(0, 0, 4, 4, c, blend: Blend::Add)
+   |                            ^^^^^ set it on the header: `render system NAME, blend: Blend::Add`
+
+error: `Draw` has no `light`
+  --> tests/fail/light_names.12am:35:8
+   |
+35 |   Draw.light(0, 0, 4, c)
+   |        ^^^^^ draw a `Gradient.out` shape in `render system NAME, blend: Blend::Add`
+
+error: `Draw` has no `glow`
+  --> tests/fail/light_names.12am:36:8
+   |
+36 |   Draw.glow(0, 0, 4, c)
+   |        ^^^^ draw a `Gradient.out` shape in `render system NAME, blend: Blend::Add`
+
+error: `Draw` has no `blend`
+  --> tests/fail/light_names.12am:37:8
+   |
+37 |   Draw.blend(Blend::Add)
+   |        ^^^^^ set it on the header: `render system NAME, blend: Blend::Add`
+
+error: `Draw` has no `set_blend`
+  --> tests/fail/light_names.12am:38:8
+   |
+38 |   Draw.set_blend(Blend::Add)
+   |        ^^^^^^^^^ set it on the header: `render system NAME, blend: Blend::Add`
+
+error: `Draw` has no `blend_mode`
+  --> tests/fail/light_names.12am:39:8
+   |
+39 |   Draw.blend_mode(Blend::Add)
+   |        ^^^^^^^^^^ set it on the header: `render system NAME, blend: Blend::Add`

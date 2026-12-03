@@ -1,0 +1,11 @@
+draws: 1 tick, 100x90, 7 draws
+  Window.background = Color(0, 0, 0, 255)
+  Draw.rect(5.0, 75.0, 90.0, 10.0, Color(20, 20, 20, 255), z: -2.0)
+  Draw.rect(30.0, 30.0, 40.0, 40.0, Color(0, 200, 0, 255), z: -1.0)
+  Draw.rect(50.0, 20.0, 40.0, 40.0, Color(0, 0, 200, 255))
+  View.state(layer: 0, blend: Blend::Add)
+  Draw.circle(50.0, 40.0, 30.0, Color(255, 255, 200, 150))
+  Draw.rect(0.0, 62.0, 100.0, 6.0, Color(255, 255, 255, 60))
+  View.state(layer: 0, blend: Blend::Over)
+  Draw.rect(10.0, 10.0, 40.0, 40.0, Color(200, 0, 0, 255), z: 1.0)
+  Draw.rect(5.0, 60.0, 90.0, 10.0, Color(250, 250, 250, 255), z: 2.0)

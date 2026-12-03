@@ -219,7 +219,7 @@ static const char *filter_name(uint8_t filter) {
 
 static bool view_state_eq(const MnViewState *a, const MnViewState *b) {
     if (a->layer != b->layer || a->has_camera != b->has_camera ||
-        a->filter != b->filter) {
+        a->filter != b->filter || a->blend != b->blend) {
         return false;
     }
     if (!a->has_camera) return true;
@@ -380,7 +380,19 @@ void mn_window_render_state(int64_t layer, bool has_camera, MnCamera2D camera,
         .camera = camera,
         .has_camera = has_camera,
         .filter = filter,
+        .blend = MN_BLEND_OVER,
     };
+    drawing.active_view = list_intern_view(&drawing.list, st);
+}
+
+void mn_window_render_blend(MnBlend blend) {
+    if (!win.open) return;
+    draw_settle();
+    list_ensure_default_view(&drawing.list);
+    uint32_t view =
+        drawing.active_view < drawing.list.view_count ? drawing.active_view : 0;
+    MnViewState st = drawing.list.views[view];
+    st.blend = (uint8_t)blend;
     drawing.active_view = list_intern_view(&drawing.list, st);
 }
 
@@ -1630,6 +1642,7 @@ static void draws_json(const DrawList *list, const PageDraw *page,
             if (st->filter != win.frame_default_filter) {
                 mn_j_str(&b, "filter", filter_name(st->filter));
             }
+            if (st->blend == MN_BLEND_ADD) mn_j_str(&b, "blend", "Add");
             mn_j_lit(&b, "}");
         }
         mn_j_lit(&b, "]");
@@ -1714,6 +1727,13 @@ static void emit_view_state_line(const MnViewState *cur, const MnViewState *next
         const char *fname = filter_name(next->filter);
         mn_sb_bytes(&line, ", filter: Filter::", 18);
         mn_sb_bytes(&line, fname, (int64_t)strlen(fname));
+    }
+    if (next->blend != MN_BLEND_OVER || cur->blend != MN_BLEND_OVER) {
+        if (next->blend == MN_BLEND_ADD) {
+            mn_sb_bytes(&line, ", blend: Blend::Add", 19);
+        } else {
+            mn_sb_bytes(&line, ", blend: Blend::Over", 20);
+        }
     }
     mn_sb_bytes(&line, ")\n", 2);
     mn_say(line.bytes, (size_t)line.len);

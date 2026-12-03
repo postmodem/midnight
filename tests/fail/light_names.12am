@@ -1,0 +1,42 @@
+# expect: `blend:` takes a constant `Blend` on a render system only, and the names other toolkits give light, blend modes and additive drawing each name the form to write
+# at: line 16, `blend:` on a simulation system; line 19, a `blend:` computed by a call; lines 22 to 30, each unknown variant of `Blend`; line 34, `blend:` on a draw; lines 35 to 39, each unknown member of `Draw`
+
+def mode_of(x: Int) -> Blend
+  if x > 0
+    Blend::Add
+  else
+    Blend::Over
+  end
+end
+
+component Spark
+  x: Float
+end
+
+system tick, blend: Blend::Add
+end
+
+render system lit, blend: mode_of(1)
+end
+
+a = Blend::Additive
+a = Blend::Plus
+a = Blend::Lighter
+a = Blend::Alpha
+a = Blend::Normal
+a = Blend::Mix
+a = Blend::Multiply
+a = Blend::Screen
+a = Blend::Subtract
+
+render system draws
+  c = Color(255, 255, 255)
+  Draw.rect(0, 0, 4, 4, c, blend: Blend::Add)
+  Draw.light(0, 0, 4, c)
+  Draw.glow(0, 0, 4, c)
+  Draw.blend(Blend::Add)
+  Draw.set_blend(Blend::Add)
+  Draw.blend_mode(Blend::Add)
+end
+
+Window.open("Names", 64, 48)

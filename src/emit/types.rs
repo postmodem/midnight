@@ -17,6 +17,59 @@ pub enum Form {
     Json,
 }
 
+/// Whether `ty` is the enum `id` or holds it.
+fn mentions(ty: &Type, id: EnumId) -> bool {
+    match ty {
+        Type::Enum(e) => *e == id,
+        Type::List(elem) => mentions(elem, id),
+        _ => false,
+    }
+}
+
+/// Whether the C of `prog` names the enum `id`: a constant, a field, a
+/// function's result, a local or an expression has its type.
+fn enum_used(prog: &Program, id: EnumId) -> bool {
+    use crate::tir::visit;
+    let mut used = prog.consts.iter().any(|c| mentions(&c.ty, id))
+        || prog
+            .records
+            .iter()
+            .any(|r| r.fields.iter().any(|f| mentions(&f.ty, id)))
+        || prog
+            .resources
+            .iter()
+            .any(|r| r.fields.iter().any(|f| mentions(&f.ty, id)))
+        || prog.funcs.iter().any(|f| mentions(&f.ret, id));
+    let bodies = prog
+        .funcs
+        .iter()
+        .map(|f| &f.body)
+        .chain(prog.systems.iter().flat_map(|s| {
+            std::iter::once(&s.body).chain(s.header_bodies().into_iter().map(|(_, b)| b))
+        }))
+        .chain(std::iter::once(&prog.main));
+    for body in bodies {
+        used = used || body.locals.iter().any(|l| mentions(&l.ty, id));
+    }
+    let mut check = |node: visit::Node<'_>| {
+        if let visit::Node::Expr(expr) = node
+            && mentions(&expr.ty, id)
+        {
+            used = true;
+        }
+    };
+    visit::program(prog, &mut check);
+    for c in &prog.consts {
+        visit::expr(&c.init, &mut check);
+    }
+    for r in &prog.resources {
+        for f in &r.fields {
+            visit::expr(&f.init, &mut check);
+        }
+    }
+    used
+}
+
 pub fn compact_cty(compact: Compact) -> &'static str {
     match compact {
         Compact::Float32 => "float",
@@ -179,15 +232,22 @@ impl Cx<'_> {
     pub fn type_defs(&self) -> String {
         let prog = self.prog;
         let mut out = String::new();
+        let mut typedefs = 0;
         for (index, item) in prog.enums.iter().enumerate() {
+            // The built-in `Blend` that only `blend:` clauses name, which
+            // the program never evaluates, needs no type.
+            if item.name == "Blend" && !enum_used(prog, EnumId(index)) {
+                continue;
+            }
             let _ = writeln!(
                 out,
                 "typedef {} {};",
                 self.enum_cty(EnumId(index)),
                 names::enum_(&item.name)
             );
+            typedefs += 1;
         }
-        if !prog.enums.is_empty() {
+        if typedefs != 0 {
             out.push('\n');
         }
         let mut done = vec![false; prog.records.len()];

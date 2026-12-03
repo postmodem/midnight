@@ -1,0 +1,7 @@
+# expect: the clause names other toolkits give light are unknown system header clauses whose label names `blend: Blend::Add`
+# at: line 4, `light:`
+
+render system glow, light: Blend::Add
+end
+
+Window.open("Light", 64, 48)

@@ -1,0 +1,46 @@
+# Light drawn by a GPU render system, a strict GPU render system and an
+# independent `every` on several cores, with branches that skip draws:
+# their records stay on the device (or come from the pieces in order), and
+# are added as light at the end of their layer.
+
+component Spark
+  x: Float32
+  y: Float32
+  tint: Color
+end
+
+render system ground, layer: 0
+  Draw.rect(0.0, 0.0, 200.0, 120.0, Gradient.down(Color(20, 24, 40), Color(50, 40, 30)))
+  Draw.rect(20.0, 70.0, 160.0, 20.0, Color(90, 90, 90))
+end
+
+gpu render system sparks, layer: 0, blend: Blend::Add
+  every Spark do |s|
+    Draw.circle(s.x, s.y, 6.0, Gradient.out(s.tint, s.tint.with_alpha(0)))
+    if s.x > 100.0
+      Draw.line(s.x, s.y, s.x + 8.0, s.y + 3.0, 2.0, s.tint, end_width: 0.5)
+    end
+  end
+end
+
+strict gpu render system halos, layer: 0, filter: Filter::Smooth, blend: Blend::Add
+  every Spark do |s|
+    Draw.ellipse(s.x, s.y + 40.0, 5.0, 3.0, s.tint.scale(0.8), angle: 0.3)
+  end
+end
+
+render system dots, layer: 0, blend: Blend::Add
+  every Spark do |s|
+    Draw.rect(s.x - 2.0, s.y + 60.0, 4.0, 4.0, s.tint) if s.y < 30.0
+  end
+end
+
+Window.background = Color(0, 0, 0)
+Window.open("Light GPU", 200, 120)
+i = 0
+while i < 40
+  spawn Spark(10.0 + (i % 10) * 19.0, 8.0 + (i / 10) * 9.0, Color(255, 80 + i * 4, 40 + i * 5, 160))
+  i += 1
+end
+World.run
+puts "done"

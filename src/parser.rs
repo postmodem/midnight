@@ -282,7 +282,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Whether the next two tokens begin a system header clause (`when:`,
-    /// `layer:`, `camera:`, or `filter:`).
+    /// `layer:`, `camera:`, `filter:` or `blend:`).
     fn at_sys_clause_start(&self) -> Option<SystemClauseKind> {
         if self.peek_at(1).kind != T::Colon {
             return None;
@@ -297,6 +297,7 @@ impl<'a> Parser<'a> {
                 "layer" => Some(SystemClauseKind::Layer),
                 "camera" => Some(SystemClauseKind::Camera),
                 "filter" => Some(SystemClauseKind::Filter),
+                "blend" => Some(SystemClauseKind::Blend),
                 _ => None,
             },
             _ => None,
@@ -978,7 +979,7 @@ impl<'a> Parser<'a> {
             (false, false, false) => "system",
         };
         let mut clauses = Vec::new();
-        let mut seen = [false; 4];
+        let mut seen = [false; 5];
         while self.at(T::Comma) {
             let comma = self.advance().span;
             clauses.push(self.system_clause(comma, header, &name.name, render, &mut seen)?);
@@ -1047,7 +1048,7 @@ impl<'a> Parser<'a> {
         header: &str,
         sys_name: &str,
         render: bool,
-        seen: &mut [bool; 4],
+        seen: &mut [bool; 5],
     ) -> Parse<SystemClause> {
         let token = self.peek();
         if let Some(kind) = Self::sys_clause_kind(&token.kind) {
@@ -1082,6 +1083,7 @@ impl<'a> Parser<'a> {
                     SystemClauseKind::Layer => ("layer expression", "an `Int`"),
                     SystemClauseKind::Camera => ("camera expression", "a `Camera2D`"),
                     SystemClauseKind::Filter => ("filter expression", "a `Filter`"),
+                    SystemClauseKind::Blend => ("blend expression", "a `Blend`"),
                 };
                 return Err(Diagnostic::new(
                     format!("expected a {what} after `{cname}:`"),
@@ -1135,7 +1137,7 @@ impl<'a> Parser<'a> {
             .contains('\n');
         let mark = if trailing { comma } else { token.span };
         let label = if render {
-            "write `when:`, `layer:`, `camera:`, or `filter:`, or remove the trailing `,`"
+            "write `when:`, `layer:`, `camera:`, `filter:`, or `blend:`, or remove the trailing `,`"
         } else {
             "write `when:`, or remove the trailing `,`"
         };
@@ -1153,7 +1155,10 @@ impl<'a> Parser<'a> {
             "smooth" | "smoothing" | "aa" | "antialias" | "pixel" | "crisp" | "filtering" => {
                 "use `filter:` with `Filter::Crisp`, `Filter::Pixel`, or `Filter::Smooth`"
             }
-            _ if render => "expected `when:`, `layer:`, `camera:`, or `filter:`",
+            "light" | "additive" | "blend_mode" | "composite" | "mode" => {
+                "write `blend: Blend::Add` to add light"
+            }
+            _ if render => "expected `when:`, `layer:`, `camera:`, `filter:`, or `blend:`",
             _ => "expected `when:`",
         };
         Diagnostic::new(format!("unknown system header clause `{name}:`"), span).label(label)

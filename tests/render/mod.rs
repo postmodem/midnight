@@ -113,12 +113,14 @@ pub struct Camera {
     pub angle: f64,
 }
 
-/// Per-draw view state `(layer, camera, filter)`.
+/// Per-draw view state `(layer, camera, filter, blend)`: `light` when the
+/// blend is `Blend::Add`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ViewState {
     pub layer: i64,
     pub camera: Option<Camera>,
     pub filter: FilterMode,
+    pub light: bool,
 }
 
 /// Frame-wide view configuration parsed from `draws` header lines.
@@ -284,13 +286,24 @@ fn parse_view_state(line: &str, default_filter: FilterMode) -> Result<ViewState,
         }
         let mut filter = default_filter;
         if let Some(after_filter) = rest.strip_prefix("filter: ") {
-            filter = parse_filter(after_filter)?;
+            let (name, after) = after_filter.split_once(", ").unwrap_or((after_filter, ""));
+            filter = parse_filter(name)?;
+            rest = after;
+        }
+        let mut light = false;
+        if let Some(after_blend) = rest.strip_prefix("blend: ") {
+            light = match after_blend {
+                "Blend::Add" => true,
+                "Blend::Over" => false,
+                _ => return None,
+            };
             rest = "";
         }
         rest.is_empty().then_some(ViewState {
             layer,
             camera,
             filter,
+            light,
         })
     })();
     parsed.ok_or_else(|| format!("not a view state: {line}"))
@@ -393,6 +406,7 @@ pub fn parse(answer: &str) -> Result<Frame, String> {
             layer: 0,
             camera: None,
             filter: view.filter,
+            light: false,
         };
         let mut page = Vec::new();
         while let Some(line) = lines.next_if(|line| page_size(line).is_none()) {
@@ -1354,6 +1368,351 @@ pub fn paint(draw: &Draw, px: f32, py: f32, i: u32, j: u32) -> [u8; 4] {
     }
 }
 
+/// The decode table of `docs/srgb.md`, `D[k]`: the lines that give `k`,
+/// the bits of `D[k]` and its decimal, in order. Says what is wrong with a
+/// file that does not hold the 256 entries.
+pub fn read_srgb(file: &str) -> Result<[f32; 256], String> {
+    let mut table = Vec::with_capacity(256);
+    for line in file.lines() {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let [k, hex, decimal] = words[..] else {
+            continue;
+        };
+        let (Ok(k), Some(hex)) = (k.parse::<usize>(), hex.strip_prefix("0x")) else {
+            continue;
+        };
+        if k != table.len() {
+            return Err(format!("entry {k} where {} belongs", table.len()));
+        }
+        let bits = u32::from_str_radix(hex, 16).map_err(|e| format!("entry {k}: {e}"))?;
+        if decimal.parse::<f32>().map(f32::to_bits) != Ok(bits) {
+            return Err(format!("entry {k}: {hex} and {decimal} differ"));
+        }
+        table.push(f32::from_bits(bits));
+    }
+    table
+        .try_into()
+        .map_err(|table: Vec<f32>| format!("{} entries, not 256", table.len()))
+}
+
+/// The decode table of light.
+pub fn srgb() -> &'static [f32; 256] {
+    static SRGB: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
+    SRGB.get_or_init(|| read_srgb(include_str!("../../docs/srgb.md")).expect("docs/srgb.md reads"))
+}
+
+/// The light a draw of paint bytes `color` and coverage `cov` adds to a
+/// pixel, on each of red, green and blue, by "The light step":
+/// `D[r] * ((a * cov) * (1 / 255))`, each product rounded on its own.
+pub fn light_of(color: [u8; 4], cov: f32) -> [f32; 3] {
+    let d = srgb();
+    let w = (f32::from(color[3]) * cov) * (1.0f32 / 255.0);
+    [
+        d[usize::from(color[0])] * w,
+        d[usize::from(color[1])] * w,
+        d[usize::from(color[2])] * w,
+    ]
+}
+
+/// The byte `d` under the light `l` at a pixel of Bayer index `m`, by the
+/// encode rule of `docs/srgb.md`.
+pub fn enc(d: u8, l: f32, m: u32) -> u8 {
+    let table = srgb();
+    let v = table[usize::from(d)] + l;
+    let mut lo = 0usize;
+    for step in [128, 64, 32, 16, 8, 4, 2, 1] {
+        if table[lo + step] <= v {
+            lo += step;
+        }
+    }
+    if lo == 255 {
+        return 255;
+    }
+    let t = (table[lo + 1] - table[lo]) * ((127 - 2 * m) as f32 / 128.0);
+    if v - table[lo] >= t {
+        lo as u8 + 1
+    } else {
+        lo as u8
+    }
+}
+
+/// `min`, `max`, `abs` and the limit to 0..1 of a light draw's coverage,
+/// on comparisons and bits.
+fn s_min(x: f32, y: f32) -> f32 {
+    if s_lt(y, x) { y } else { x }
+}
+
+fn s_max(x: f32, y: f32) -> f32 {
+    if s_lt(x, y) { y } else { x }
+}
+
+fn s_abs(x: f32) -> f32 {
+    f32::from_bits(x.to_bits() & 0x7fff_ffff)
+}
+
+fn s_unit(x: f32) -> f32 {
+    s_min(s_max(x, 0.0), 1.0)
+}
+
+fn s_len(x: f32, y: f32) -> f32 {
+    s_sqrt(s_add(s_mul(x, x), s_mul(y, y)))
+}
+
+/// The area of the triangle `q0 q1 q2` inside the square of a pixel, by
+/// the steps of the smoothed triangle under the strict rules.
+fn s_tri_box_cov(q0: (f32, f32), q1: (f32, f32), q2: (f32, f32)) -> f32 {
+    let mut poly = vec![q0, q1, q2];
+    // Each plane: the axis (0 for x, 1 for y), its bound, and whether the
+    // inside is above it.
+    for (axis, bound, above) in [
+        (0, -0.5f32, true),
+        (0, 0.5, false),
+        (1, -0.5, true),
+        (1, 0.5, false),
+    ] {
+        let inside = |p: (f32, f32)| {
+            let c = if axis == 0 { p.0 } else { p.1 };
+            if above { c >= bound } else { c <= bound }
+        };
+        let mut out = Vec::with_capacity(8);
+        for i in 0..poly.len() {
+            let a = poly[i];
+            let b = poly[(i + 1) % poly.len()];
+            if inside(a) != inside(b) {
+                if axis == 0 {
+                    let t = s_div(s_sub(bound, a.0), s_sub(b.0, a.0));
+                    out.push((bound, s_add(a.1, s_mul(s_sub(b.1, a.1), t))));
+                } else {
+                    let t = s_div(s_sub(bound, a.1), s_sub(b.1, a.1));
+                    out.push((s_add(a.0, s_mul(s_sub(b.0, a.0), t)), bound));
+                }
+            }
+            if inside(b) {
+                out.push(b);
+            }
+        }
+        if out.len() < 3 {
+            return 0.0;
+        }
+        poly = out;
+    }
+    let mut area2 = 0.0f32;
+    for i in 0..poly.len() {
+        let a = poly[i];
+        let b = poly[(i + 1) % poly.len()];
+        area2 = s_add(area2, s_sub(s_mul(a.0, b.1), s_mul(b.0, a.1)));
+    }
+    let area = s_abs(s_mul(0.5, area2));
+    if area.is_nan() { 0.0 } else { s_unit(area) }
+}
+
+/// The coverage of a light draw at the pixel center `p` (in pixels), whose
+/// point in the draw's coordinates is `c`, under `Filter::Pixel` and
+/// `Filter::Smooth`: the formulas of the smoothed shapes with every step
+/// one 32-bit operation under the strict rules, as the light pipelines
+/// compute them.
+fn light_smooth_cov(draw: &Draw, u: &Uniform2D, p: (f32, f32), c: (f32, f32)) -> f32 {
+    let n = draw.n;
+    let fwd = |x: f32, y: f32| u.s_fwd_pt(x, y);
+    let s_px = s_mul(0.5, s_add(u.fwd_px.0, u.fwd_px.1));
+    let turned = |angle: Option<f32>| match rotation(angle) {
+        Rotation::Turned(s, cos) => Some((cos, s)),
+        _ => None,
+    };
+    let v_cs = match draw.shape {
+        Shape::Rect | Shape::Ellipse => turned(draw.angle),
+        _ => None,
+    };
+    let (vcx, vcy) = v_cs.unwrap_or((1.0, 0.0));
+    let net_cs = (
+        s_add(s_mul(vcx, u.cs.0), s_mul(vcy, u.cs.1)),
+        s_sub(s_mul(vcy, u.cs.0), s_mul(vcx, u.cs.1)),
+    );
+    let sx = s_len(s_mul(net_cs.0, u.fwd_px.0), s_mul(net_cs.1, u.fwd_px.1));
+    let sy = s_len(s_mul(-net_cs.1, u.fwd_px.0), s_mul(net_cs.0, u.fwd_px.1));
+    let band = |r: f32, d: f32| s_unit(s_add(s_min(0.5, s_sub(r, d)), s_min(0.5, s_add(r, d))));
+    match draw.shape {
+        Shape::Rect => {
+            if v_cs.is_none() && !u.rotated {
+                let x1 = s_add(n[0], n[2]);
+                let y1 = s_add(n[1], n[3]);
+                if x1.is_nan() || y1.is_nan() {
+                    return 0.0;
+                }
+                let lo = fwd(n[0], n[1]);
+                let hi = fwd(x1, y1);
+                let cx = s_unit(s_add(
+                    s_min(0.5, s_sub(hi.0, p.0)),
+                    s_min(0.5, s_sub(p.0, lo.0)),
+                ));
+                let cy = s_unit(s_add(
+                    s_min(0.5, s_sub(hi.1, p.1)),
+                    s_min(0.5, s_sub(p.1, lo.1)),
+                ));
+                s_mul(cx, cy)
+            } else {
+                let off = (
+                    s_sub(c.0, s_add(n[0], s_mul(n[2], 0.5))),
+                    s_sub(c.1, s_add(n[1], s_mul(n[3], 0.5))),
+                );
+                let (dx, dy) = match v_cs {
+                    Some((cos, s)) => (
+                        s_add(s_mul(off.0, cos), s_mul(off.1, s)),
+                        s_sub(s_mul(off.1, cos), s_mul(off.0, s)),
+                    ),
+                    None => off,
+                };
+                let (lx, ly) = (s_mul(dx, sx), s_mul(dy, sy));
+                let hx = s_mul(s_mul(n[2], 0.5), sx);
+                let hy = s_mul(s_mul(n[3], 0.5), sy);
+                s_mul(band(hx, lx), band(hy, ly))
+            }
+        }
+        Shape::Circle => {
+            let center = fwd(n[0], n[1]);
+            let r_px = s_mul(n[2], s_px);
+            let dist = s_len(s_sub(p.0, center.0), s_sub(p.1, center.1));
+            s_mul(band(r_px, dist), s_min(1.0, s_mul(2.0, r_px)))
+        }
+        Shape::Line => {
+            let a = fwd(n[0], n[1]);
+            let b = fwd(n[2], n[3]);
+            let r_px = s_mul(s_mul(n[4], 0.5), s_px);
+            let ba = (s_sub(b.0, a.0), s_sub(b.1, a.1));
+            let pa = (s_sub(p.0, a.0), s_sub(p.1, a.1));
+            let l2 = s_add(s_mul(ba.0, ba.0), s_mul(ba.1, ba.1));
+            let h = if l2 != 0.0 {
+                s_unit(s_div(s_add(s_mul(pa.0, ba.0), s_mul(pa.1, ba.1)), l2))
+            } else {
+                0.0
+            };
+            let sd = s_len(s_sub(pa.0, s_mul(ba.0, h)), s_sub(pa.1, s_mul(ba.1, h)));
+            band(r_px, sd)
+        }
+        Shape::Triangle => {
+            let v0 = fwd(n[0], n[1]);
+            let v1 = fwd(n[2], n[3]);
+            let v2 = fwd(n[4], n[5]);
+            let q0 = (s_sub(v0.0, p.0), s_sub(v0.1, p.1));
+            let q1 = (s_sub(v1.0, p.0), s_sub(v1.1, p.1));
+            let q2 = (s_sub(v2.0, p.0), s_sub(v2.1, p.1));
+            let w = s_sub(
+                s_mul(s_sub(q1.0, q0.0), s_sub(q2.1, q0.1)),
+                s_mul(s_sub(q1.1, q0.1), s_sub(q2.0, q0.0)),
+            );
+            if s_abs(w) != 0.0 {
+                s_tri_box_cov(q0, q1, q2)
+            } else {
+                0.0
+            }
+        }
+        Shape::Ellipse => {
+            let off = (s_sub(c.0, n[0]), s_sub(c.1, n[1]));
+            let (dx, dy) = match v_cs {
+                Some((cos, s)) => (
+                    s_add(s_mul(off.0, cos), s_mul(off.1, s)),
+                    s_sub(s_mul(off.1, cos), s_mul(off.0, s)),
+                ),
+                None => off,
+            };
+            let (lx, ly) = (s_mul(dx, sx), s_mul(dy, sy));
+            let (ax, ay) = (s_mul(n[2], sx), s_mul(n[3], sy));
+            let (eu, ev) = (s_div(lx, ax), s_div(ly, ay));
+            let f = s_sub(s_add(s_mul(eu, eu), s_mul(ev, ev)), 1.0);
+            let (gu, gv) = (s_div(eu, ax), s_div(ev, ay));
+            let grad = s_mul(2.0, s_sqrt(s_add(s_mul(gu, gu), s_mul(gv, gv))));
+            let g = s_max(
+                s_div(f, s_max(grad, f32::MIN_POSITIVE)),
+                s_max(s_sub(s_abs(lx), ax), s_sub(s_abs(ly), ay)),
+            );
+            s_mul(s_unit(s_sub(0.5, g)), s_min(1.0, s_mul(2.0, s_min(ax, ay))))
+        }
+        Shape::TaperedLine => {
+            let a = fwd(n[0], n[1]);
+            let b = fwd(n[2], n[3]);
+            let r1 = s_mul(s_mul(n[4], 0.5), s_px);
+            let r2 = s_mul(s_mul(n[5], 0.5), s_px);
+            let span = (s_sub(b.0, a.0), s_sub(b.1, a.1));
+            let h = s_len(span.0, span.1);
+            let pa = (s_sub(p.0, a.0), s_sub(p.1, a.1));
+            let (g, r) = if h <= s_abs(s_sub(r1, r2)) {
+                (
+                    s_min(
+                        s_sub(s_len(pa.0, pa.1), r1),
+                        s_sub(s_len(s_sub(p.0, b.0), s_sub(p.1, b.1)), r2),
+                    ),
+                    s_max(r1, r2),
+                )
+            } else {
+                let tu = (s_div(span.0, h), s_div(span.1, h));
+                let lx = s_abs(s_add(s_mul(pa.0, -tu.1), s_mul(pa.1, tu.0)));
+                let ly = s_add(s_mul(pa.0, tu.0), s_mul(pa.1, tu.1));
+                let m = s_div(s_sub(r1, r2), h);
+                let k = s_sqrt(s_sub(1.0, s_mul(m, m)));
+                let e = s_sub(s_mul(ly, k), s_mul(lx, m));
+                let g = if e < 0.0 {
+                    s_sub(s_len(lx, ly), r1)
+                } else if e > s_mul(k, h) {
+                    s_sub(s_len(lx, s_sub(ly, h)), r2)
+                } else {
+                    s_sub(s_add(s_mul(lx, k), s_mul(ly, m)), r1)
+                };
+                (g, s_add(r1, s_mul(s_unit(s_div(ly, h)), s_sub(r2, r1))))
+            };
+            s_unit(s_add(s_min(0.5, -g), s_min(0.5, s_add(g, s_mul(2.0, r)))))
+        }
+        Shape::Text | Shape::Image => 0.0,
+    }
+}
+
+/// The light of a layer as it adds up: for each pixel, the sum of what its
+/// light draws add on each of red, green and blue, in 64 bits, and the
+/// number of light draws that cover it.
+struct LayerLight {
+    sums: Vec<[f64; 3]>,
+    covering: Vec<u32>,
+}
+
+impl LayerLight {
+    fn new(count: usize) -> LayerLight {
+        LayerLight {
+            sums: vec![[0.0; 3]; count],
+            covering: vec![0; count],
+        }
+    }
+
+    fn add(&mut self, at: usize, light: [f32; 3]) {
+        for (sum, value) in self.sums[at].iter_mut().zip(light) {
+            *sum += f64::from(value);
+        }
+        self.covering[at] += 1;
+    }
+
+    /// Lays the light onto `picture` at the end of its layer: each sum
+    /// rounded to the nearest 32-bit float, the bytes of a pixel with light
+    /// by the encode rule, and one unit of tolerance for each light draw
+    /// that covers it.
+    fn lay(self, picture: &mut Picture) {
+        for (at, (sum, covering)) in self.sums.iter().zip(&self.covering).enumerate() {
+            if *covering == 0 {
+                continue;
+            }
+            picture.layers[at] += covering;
+            let light = sum.map(|s| s as f32);
+            if light.iter().all(|&l| l == 0.0) {
+                continue;
+            }
+            let i = (at % picture.width as usize) as u32;
+            let j = (at / picture.width as usize) as u32;
+            let m = bayer(i, j);
+            for (k, l) in light.into_iter().enumerate() {
+                let byte = &mut picture.rgba[at * 4 + k];
+                *byte = enc(*byte, l, m);
+            }
+        }
+    }
+}
+
 /// A frame's pixels: four bytes each, rows from the top, and for each
 /// pixel the number of draws with an alpha from 1 to 254 that cover it
 /// since the last draw with an alpha of 255 did.
@@ -1683,6 +2042,26 @@ impl Uniform2D {
         (
             self.origin_px.0 + rx * self.fwd_px.0,
             self.origin_px.1 + ry * self.fwd_px.1,
+        )
+    }
+
+    /// `fwd_pt` with every step under the strict rules, as a light draw's
+    /// coverage computes it.
+    fn s_fwd_pt(&self, x: f32, y: f32) -> (f32, f32) {
+        let (mut rx, mut ry) = (x, y);
+        if self.has_camera {
+            rx = s_sub(x, self.cam_pos.0);
+            ry = s_sub(y, self.cam_pos.1);
+            if self.rotated {
+                (rx, ry) = (
+                    s_add(s_mul(rx, self.cs.0), s_mul(ry, self.cs.1)),
+                    s_add(s_mul(-rx, self.cs.1), s_mul(ry, self.cs.0)),
+                );
+            }
+        }
+        (
+            s_add(self.origin_px.0, s_mul(rx, self.fwd_px.0)),
+            s_add(self.origin_px.1, s_mul(ry, self.fwd_px.1)),
         )
     }
 
@@ -2393,9 +2772,19 @@ pub fn render_with_images(
         }
     };
 
+    // The light of the layer being drawn, laid onto the frame when the
+    // layer ends.
+    let mut light: Option<(i64, LayerLight)> = None;
     for draw in &frame.draws {
         if draw.z.is_some_and(f32::is_nan) {
             continue;
+        }
+        if light
+            .as_ref()
+            .is_some_and(|(layer, _)| *layer != draw.state.layer)
+        {
+            let (_, ended) = light.take().expect("a layer's light");
+            ended.lay(&mut picture);
         }
         let a = draw.color[3];
         if a == 0 && draw.gradient.is_none_or(|gradient| gradient.to[3] == 0) {
@@ -2403,6 +2792,34 @@ pub fn render_with_images(
         }
         let u = Uniform2D::new(frame, pixel_width, pixel_height, &vp, &draw.state);
         if u.degenerate_cam {
+            continue;
+        }
+        if draw.state.light {
+            if matches!(draw.shape, Shape::Text | Shape::Image) || !shape_valid(draw) {
+                continue;
+            }
+            let layer = &mut light
+                .get_or_insert_with(|| (draw.state.layer, LayerLight::new(count)))
+                .1;
+            let (columns, rows) =
+                projected_pixel_span(bounds(draw), &u, sc_x0..sc_x1, sc_y0..sc_y1);
+            for j in rows {
+                let py = j as f32 + 0.5;
+                for i in columns.clone() {
+                    let px = i as f32 + 0.5;
+                    let (cx, cy) = u.inv_pt_crisp(px, py);
+                    let cov = if u.filter == FilterMode::Crisp {
+                        if covers(draw, cx, cy) { 1.0 } else { 0.0 }
+                    } else {
+                        light_smooth_cov(draw, &u, (px, py), (cx, cy))
+                    };
+                    if cov <= 0.0 || cov.is_nan() {
+                        continue;
+                    }
+                    let at = j as usize * pixel_width as usize + i as usize;
+                    layer.add(at, light_of(paint(draw, cx, cy, i, j), cov));
+                }
+            }
             continue;
         }
         if draw.shape == Shape::Image {
@@ -2496,6 +2913,9 @@ pub fn render_with_images(
                 }
             }
         }
+    }
+    if let Some((_, ended)) = light {
+        ended.lay(&mut picture);
     }
     picture
 }
@@ -4658,6 +5078,7 @@ midnight: drive:   Draw.line(0.0, 0.0, 10.0, 10.0, 1.0, Color(0, 0, 255, 255), z
                     angle: 0.25,
                 }),
                 filter: FilterMode::Pixel,
+                light: false,
             }
         );
         assert_eq!(frame.draws[0].angle, Some(0.5));
@@ -4668,6 +5089,7 @@ midnight: drive:   Draw.line(0.0, 0.0, 10.0, 10.0, 1.0, Color(0, 0, 255, 255), z
                 layer: 10,
                 camera: None,
                 filter: FilterMode::Crisp,
+                light: false,
             }
         );
         assert!(frame.draws[1].z.unwrap().is_nan());
@@ -4678,6 +5100,7 @@ midnight: drive:   Draw.line(0.0, 0.0, 10.0, 10.0, 1.0, Color(0, 0, 255, 255), z
                 layer: 0,
                 camera: None,
                 filter: FilterMode::Pixel,
+                light: false,
             }
         );
         assert_eq!(frame.draws[2].z, Some(5.0));
@@ -5334,6 +5757,209 @@ midnight: drive:   Draw.line(0.0, 0.0, 10.0, 10.0, 1.0, Color(0, 0, 255, 255), z
         let picture = render(&frame, 8, 4);
         assert!(picture.layers[..16].iter().all(|&layers| layers == 0));
         assert!(picture.layers[16..].iter().all(|&layers| layers >= 1));
+    }
+
+    /// `docs/srgb.md` holds, for each byte, the 32-bit float nearest to the
+    /// sRGB transfer function computed at 64 bits, each above the last.
+    #[test]
+    fn the_decode_table_is_the_formula() {
+        let table = srgb();
+        for (k, &d) in table.iter().enumerate() {
+            let s = k as f64 / 255.0;
+            let linear = if s <= 0.04045 {
+                s / 12.92
+            } else {
+                ((s + 0.055) / 1.055).powf(2.4)
+            };
+            assert_eq!(d.to_bits(), (linear as f32).to_bits(), "D[{k}]");
+            if k > 0 {
+                assert!(table[k - 1] < d, "D[{k}]");
+            }
+        }
+        assert_eq!((table[0], table[255]), (0.0, 1.0));
+        assert!(read_srgb("  0 0x00000000 0\n").is_err());
+        assert!(
+            read_srgb(
+                &include_str!("../../docs/srgb.md").replace("0x3f800000 1", "0x3f800000 0.5")
+            )
+            .is_err()
+        );
+    }
+
+    /// The encode rule: no light keeps every byte, a light of 1 or more
+    /// gives 255, and half a byte step of light over a solid byte gives the
+    /// higher byte at exactly 32 pixels of each 8 by 8 block.
+    #[test]
+    fn the_encode_rule_by_hand() {
+        let table = srgb();
+        for d in 0..=255u8 {
+            for m in 0..64 {
+                assert_eq!(enc(d, 0.0, m), d, "{d} at {m}");
+                assert_eq!(enc(d, 1.0, m), 255);
+                assert_eq!(enc(d, 2.5, m), 255);
+            }
+        }
+        for d in [0u8, 1, 17, 100, 128, 200, 254] {
+            let step = table[usize::from(d) + 1] - table[usize::from(d)];
+            let half = step * 0.5;
+            for (bx, by) in [(0, 0), (8, 16)] {
+                let higher = (by..by + 8)
+                    .flat_map(|j| (bx..bx + 8).map(move |i| (i, j)))
+                    .filter(|&(i, j)| enc(d, half, bayer(i, j)) == d + 1)
+                    .count();
+                assert_eq!(higher, 32, "{d}");
+            }
+            // Every byte is d or d + 1.
+            assert!((0..64).all(|m| enc(d, half, m) == d || enc(d, half, m) == d + 1));
+        }
+        // A quarter of white over black is the byte whose light is
+        // nearest above or below it.
+        let quarter = (0..64).map(|m| enc(0, 0.25, m)).collect::<Vec<_>>();
+        assert!(quarter.iter().all(|&b| b == 136 || b == 137), "{quarter:?}");
+    }
+
+    /// What a light draw adds, by hand: `D[r] * ((a * cov) * (1 / 255))`.
+    #[test]
+    fn the_light_of_a_draw_by_hand() {
+        let d = srgb();
+        assert_eq!(light_of([255, 255, 255, 255], 1.0), [1.0, 1.0, 1.0]);
+        assert_eq!(light_of([255, 0, 128, 0], 1.0), [0.0, 0.0, 0.0]);
+        let w = (128.0f32 * 0.5) * (1.0f32 / 255.0);
+        assert_eq!(
+            light_of([10, 20, 30, 128], 0.5),
+            [d[10] * w, d[20] * w, d[30] * w]
+        );
+        assert_eq!((1.0f32 / 255.0).to_bits(), 0x3b80_8081);
+    }
+
+    /// A light draw changes no pixel it does not cover and adds no
+    /// tolerance there; where it covers, its light lands at the end of its
+    /// layer, on the draws after it in the layer, with one unit of
+    /// tolerance, and an opaque draw of a later layer resets it.
+    #[test]
+    fn light_lands_at_the_end_of_its_layer() {
+        let lit = ViewState {
+            light: true,
+            ..ViewState::default()
+        };
+        let mut lamp = draw(Shape::Rect, &[0.0, 0.0, 4.0, 2.0]).with([255, 255, 255, 64]);
+        lamp.state = lit;
+        let mut later = draw(Shape::Rect, &[2.0, 0.0, 2.0, 4.0]).with([10, 20, 30, 255]);
+        later.state.layer = 0;
+        let mut top = draw(Shape::Rect, &[3.0, 0.0, 1.0, 4.0]).with([200, 0, 0, 255]);
+        top.state.layer = 1;
+        let frame = Frame {
+            width: 4,
+            height: 4,
+            background: [0, 0, 0, 255],
+            view: ViewConfig::default(),
+            draws: vec![lamp, later, top],
+        };
+        let picture = render(&frame, 4, 4);
+        let at = |i: usize, j: usize| &picture.rgba[(j * 4 + i) * 4..(j * 4 + i) * 4 + 3];
+        let tol = |i: usize, j: usize| picture.layers[j * 4 + i];
+        // Lit black at (0, 0): a quarter of white, about byte 137.
+        assert!(
+            at(0, 0).iter().all(|b| (136..=138).contains(b)),
+            "{:?}",
+            at(0, 0)
+        );
+        assert_eq!(tol(0, 0), 1);
+        // The opaque draw after the light in the same layer is lit too.
+        assert!(at(2, 0).iter().zip([10, 20, 30]).all(|(&b, c)| b > c));
+        assert_eq!(tol(2, 0), 1);
+        // Below the light: the opaque draw, exactly, no tolerance.
+        assert_eq!(at(2, 3), [10, 20, 30]);
+        assert_eq!(tol(2, 3), 0);
+        assert_eq!(at(0, 3), [0, 0, 0]);
+        assert_eq!(tol(0, 3), 0);
+        // The opaque draw of the next layer lies on the light.
+        assert_eq!(at(3, 0), [200, 0, 0]);
+        assert_eq!(tol(3, 0), 0);
+    }
+
+    /// The strict coverage of a light draw is the coverage of the same
+    /// shape laid over: the same formulas, rounded on their own.
+    #[test]
+    fn strict_light_coverage_is_the_smoothed_coverage() {
+        let frame = Frame {
+            width: 64,
+            height: 48,
+            ..Frame::default()
+        };
+        let turned = ViewState {
+            camera: Some(Camera {
+                x: 30.0,
+                y: 20.0,
+                zoom: 1.3,
+                angle: 0.4,
+            }),
+            filter: FilterMode::Smooth,
+            ..ViewState::default()
+        };
+        let flat = ViewState {
+            filter: FilterMode::Smooth,
+            ..ViewState::default()
+        };
+        let shapes = [
+            draw(Shape::Rect, &[3.25, 4.5, 20.0, 11.0]),
+            draw(Shape::Rect, &[30.0, 10.0, 16.0, 9.0]).with_angle(0.6),
+            draw(Shape::Circle, &[20.0, 30.0, 9.5]),
+            draw(Shape::Line, &[2.0, 40.0, 60.0, 30.0, 3.5]),
+            draw(Shape::Triangle, &[40.0, 40.0, 60.0, 20.0, 50.0, 46.0]),
+            draw(Shape::Ellipse, &[44.0, 12.0, 12.0, 5.0]).with_angle(-0.9),
+            draw(Shape::Ellipse, &[10.0, 12.0, 0.3, 7.0]),
+            draw(Shape::TaperedLine, &[5.0, 5.0, 55.0, 44.0, 9.0, 2.0]),
+            draw(Shape::TaperedLine, &[30.0, 24.0, 31.0, 25.0, 12.0, 3.0]),
+        ];
+        let vp = compute_viewport(ViewMode::Window, 64, 48, 80, 60);
+        for state in [flat, turned] {
+            let u = Uniform2D::new(&frame, 80, 60, &vp, &state);
+            for shape in &shapes {
+                for j in 0..60 {
+                    for i in 0..80 {
+                        let p = (i as f32 + 0.5, j as f32 + 0.5);
+                        let c = u.inv_pt_crisp(p.0, p.1);
+                        let strict = light_smooth_cov(shape, &u, p, c);
+                        let plain = smooth_shape_cov(shape, &u, p, u.inv_pt_smooth(p.0, p.1));
+                        assert!(
+                            (strict - plain).abs() <= 1e-5,
+                            "{:?} at {i}, {j}: {strict} and {plain}",
+                            shape.shape
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn light_states_are_read() {
+        let answer = "draws: 1 tick, 64x48, 3 draws
+  Window.background = Color(0, 0, 0, 255)
+  View.filter = Filter::Smooth
+  View.state(layer: 1, blend: Blend::Add)
+  Draw.circle(1.0, 2.0, 3.0, Color(1, 2, 3, 4))
+  View.state(layer: 1, filter: Filter::Crisp, blend: Blend::Add)
+  Draw.circle(1.0, 2.0, 3.0, Color(1, 2, 3, 4))
+  View.state(layer: 2, filter: Filter::Smooth, blend: Blend::Over)
+  Draw.circle(1.0, 2.0, 3.0, Color(1, 2, 3, 4))
+";
+        let frame = parse(answer).unwrap();
+        let states: Vec<(i64, FilterMode, bool)> = frame
+            .draws
+            .iter()
+            .map(|d| (d.state.layer, d.state.filter, d.state.light))
+            .collect();
+        assert_eq!(
+            states,
+            [
+                (1, FilterMode::Smooth, true),
+                (1, FilterMode::Crisp, true),
+                (2, FilterMode::Smooth, false)
+            ]
+        );
+        assert!(parse(&answer.replace("Blend::Over", "Blend::Multiply")).is_err());
     }
 
     impl Draw {

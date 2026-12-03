@@ -714,6 +714,7 @@ fn answer_text(line: &Value) -> Result<Vec<String>, String> {
                 layer: i64,
                 camera: Option<[String; 4]>,
                 filter: String,
+                light: bool,
             }
             let mut parsed_states: Vec<ViewStateText> = Vec::new();
             if let Some(states) = line.get("states") {
@@ -730,6 +731,9 @@ fn answer_text(line: &Value) -> Result<Vec<String>, String> {
                     }
                     if st.get("filter").is_some() {
                         expected_skeys.push("filter");
+                    }
+                    if st.get("blend").is_some() {
+                        expected_skeys.push("blend");
                     }
                     if skeys != expected_skeys {
                         return Err(format!("unexpected members in state: {}", st.text()));
@@ -764,13 +768,21 @@ fn answer_text(line: &Value) -> Result<Vec<String>, String> {
                     } else {
                         default_filter.to_string()
                     };
-                    if layer == 0 && camera.is_none() && filter == default_filter {
+                    let light = match st.get("blend") {
+                        Some(blend) => match blend.as_str() {
+                            Some("Add") => true,
+                            _ => return Err(format!("`blend` other than \"Add\": {}", st.text())),
+                        },
+                        None => false,
+                    };
+                    if layer == 0 && camera.is_none() && filter == default_filter && !light {
                         return Err("default state must not appear in `states`".to_string());
                     }
                     parsed_states.push(ViewStateText {
                         layer,
                         camera,
                         filter,
+                        light,
                     });
                 }
             }
@@ -778,6 +790,7 @@ fn answer_text(line: &Value) -> Result<Vec<String>, String> {
                 layer: 0,
                 camera: None,
                 filter: default_filter.to_string(),
+                light: false,
             };
             let mut cur_state = default_state.clone();
             let mut next_new_state = 0usize;
@@ -857,6 +870,10 @@ fn answer_text(line: &Value) -> Result<Vec<String>, String> {
                     }
                     if target_state.filter != default_filter || cur_state.filter != default_filter {
                         st_parts.push(format!("filter: Filter::{}", target_state.filter));
+                    }
+                    if target_state.light || cur_state.light {
+                        let blend = if target_state.light { "Add" } else { "Over" };
+                        st_parts.push(format!("blend: Blend::{blend}"));
                     }
                     lines.push(format!("  View.state({})", st_parts.join(", ")));
                     cur_state = target_state.clone();
@@ -1751,6 +1768,43 @@ mod tests {
         ] {
             let answer = format!(
                 r#"{{"kind":"answer","name":"draws","command":"draws","line":2,"tick":1,"frame_tick":1,"width":320,"height":200,"background":[0,0,0,255],"count":1,"from":0,"draws":[{bad}]}}"#
+            );
+            assert!(
+                runtime_text(&[parse_line(&answer).unwrap()]).is_err(),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn draws_light_states_in_runtime_text() {
+        let line = parse_line(
+            r#"{"kind":"answer","name":"draws","command":"draws","line":2,"tick":1,"frame_tick":1,"width":320,"height":200,"background":[0,0,0,255],"view":{"mode":"window","filter":"Smooth"},"states":[{"layer":1,"blend":"Add"},{"layer":1,"filter":"Crisp","blend":"Add"},{"layer":2}],"count":4,"from":0,"draws":[{"shape":"circle","x":1.0,"y":2.0,"radius":3.0,"color":[1,2,3,4],"state":0},{"shape":"circle","x":1.0,"y":2.0,"radius":3.0,"color":[1,2,3,4],"state":1},{"shape":"circle","x":1.0,"y":2.0,"radius":3.0,"color":[1,2,3,4],"state":2},{"shape":"circle","x":1.0,"y":2.0,"radius":3.0,"color":[1,2,3,4],"state":0}]}"#,
+        )
+        .unwrap();
+        let expected = concat!(
+            "midnight: drive: draws: 1 tick, 320x200, 4 draws\n",
+            "midnight: drive:   Window.background = Color(0, 0, 0, 255)\n",
+            "midnight: drive:   View.filter = Filter::Smooth\n",
+            "midnight: drive:   View.state(layer: 1, blend: Blend::Add)\n",
+            "midnight: drive:   Draw.circle(1.0, 2.0, 3.0, Color(1, 2, 3, 4))\n",
+            "midnight: drive:   View.state(layer: 1, filter: Filter::Crisp, blend: Blend::Add)\n",
+            "midnight: drive:   Draw.circle(1.0, 2.0, 3.0, Color(1, 2, 3, 4))\n",
+            "midnight: drive:   View.state(layer: 2, filter: Filter::Smooth, blend: Blend::Over)\n",
+            "midnight: drive:   Draw.circle(1.0, 2.0, 3.0, Color(1, 2, 3, 4))\n",
+            "midnight: drive:   View.state(layer: 1, blend: Blend::Add)\n",
+            "midnight: drive:   Draw.circle(1.0, 2.0, 3.0, Color(1, 2, 3, 4))\n",
+        );
+        assert_eq!(runtime_text(&[line]).unwrap(), expected);
+
+        for bad in [
+            r#"{"layer":1,"blend":"Over"}"#,
+            r#"{"layer":1,"blend":"add"}"#,
+            r#"{"layer":1,"blend":"Add","filter":"Crisp"}"#,
+            r#"{"layer":0,"blend":1}"#,
+        ] {
+            let answer = format!(
+                r#"{{"kind":"answer","name":"draws","command":"draws","line":2,"tick":1,"frame_tick":1,"width":320,"height":200,"background":[0,0,0,255],"states":[{bad}],"count":1,"from":0,"draws":[{{"shape":"circle","x":1.0,"y":2.0,"radius":3.0,"color":[1,2,3,4],"state":0}}]}}"#
             );
             assert!(
                 runtime_text(&[parse_line(&answer).unwrap()]).is_err(),

@@ -1,0 +1,24 @@
+# A light system in a layer where other systems draw with `z:`: `draws`
+# lists the light draws in painter's order at `z: 0.0`, like any draw
+# without `z:`, and their light lands at the end of the layer, on every
+# draw of it.
+
+render system things, layer: 0
+  Draw.rect(10.0, 10.0, 40.0, 40.0, Color(200, 0, 0), z: 1.0)
+  Draw.rect(30.0, 30.0, 40.0, 40.0, Color(0, 200, 0), z: -1.0)
+  Draw.rect(50.0, 20.0, 40.0, 40.0, Color(0, 0, 200))
+end
+
+render system lamp, layer: 0, blend: Blend::Add
+  Draw.circle(50.0, 40.0, 30.0, Color(255, 255, 200, 150))
+  Draw.rect(0.0, 62.0, 100.0, 6.0, Color(255, 255, 255, 60))
+end
+
+render system more, layer: 0
+  Draw.rect(5.0, 60.0, 90.0, 10.0, Color(250, 250, 250), z: 2.0)
+  Draw.rect(5.0, 75.0, 90.0, 10.0, Color(20, 20, 20), z: -2.0)
+end
+
+Window.open("Light z", 100, 90)
+World.run
+puts "done"
