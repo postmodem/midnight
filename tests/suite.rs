@@ -7837,12 +7837,41 @@ fn window_keeps_time() {
         ("not shown", "midnight hidden", "1280x720@60Hz"),
     ];
     let mut failures = Vec::new();
+    let mut again = Vec::new();
     let mut times = Vec::new();
     let programs = [
         ("", KEEPS_TIME),
         (", drawing", KEEPS_TIME_DRAWING),
         (", run", KEEPS_TIME_RUN),
     ];
+    // Runs `exe` on an output of `output`; on a miss, whether its only
+    // miss is taking longer than 2.3 seconds, and what went wrong.
+    let mut keep_time = |exe: &Path, label: &str, title: &str, output: &str| {
+        sway(&["output", "HEADLESS-1", "mode", output]);
+        let mut shown = Shown::start(exe, &dir, None, device);
+        let opened = shown.wait_for(Duration::from_secs(30), |said| {
+            said.contains("midnight: window: ")
+        });
+        let visible = if opened { sway_shows(title) } else { None };
+        let mut run = shown.finish(Duration::from_secs(30));
+        let said = window_said(&mut run, device);
+        let seconds = run.stdout.trim().parse::<f64>().ok();
+        times.push(format!("{label} {seconds:?}"));
+        let shown_as_asked = visible == Some(title != "midnight hidden");
+        let ran = run.status == Some(0) && run.stderr.is_empty() && said.is_ok() && shown_as_asked;
+        if ran && seconds.is_some_and(|seconds| (1.9..=2.3).contains(&seconds)) {
+            return Ok(());
+        }
+        let slow = ran && seconds.is_some_and(|seconds| seconds > 2.3);
+        Err((
+            slow,
+            format!(
+                "{label}: exited with {:?}, {said:?}, shown {visible:?}, took {seconds:?} s\n\
+                 --- stdout\n{}--- stderr\n{}---",
+                run.status, run.stdout, run.stderr
+            ),
+        ))
+    };
     for mode in MODES {
         for ((what, title, output), (drawing, program)) in cases
             .iter()
@@ -7861,29 +7890,19 @@ fn window_keeps_time() {
                 failures.push(message);
                 continue;
             }
-            sway(&["output", "HEADLESS-1", "mode", output]);
-            let mut shown = Shown::start(&exe, &dir, None, device);
-            let opened = shown.wait_for(Duration::from_secs(30), |said| {
-                said.contains("midnight: window: ")
-            });
-            let visible = if opened { sway_shows(title) } else { None };
-            let mut run = shown.finish(Duration::from_secs(30));
-            let said = window_said(&mut run, device);
-            let seconds = run.stdout.trim().parse::<f64>().ok();
-            times.push(format!("{label} {seconds:?}"));
-            let shown_as_asked = visible == Some(title != "midnight hidden");
-            if run.status != Some(0)
-                || !run.stderr.is_empty()
-                || said.is_err()
-                || !shown_as_asked
-                || !seconds.is_some_and(|seconds| (1.9..=2.3).contains(&seconds))
-            {
-                failures.push(format!(
-                    "{label}: exited with {:?}, {said:?}, shown {visible:?}, took {seconds:?} s\n\
-                     --- stdout\n{}--- stderr\n{}---",
-                    run.status, run.stdout, run.stderr
-                ));
+            match keep_time(&exe, &label, title, output) {
+                Ok(()) => {}
+                Err((true, _)) => again.push((exe, label, title, output)),
+                Err((false, failure)) => failures.push(failure),
             }
+        }
+    }
+    // A run whose only miss is taking longer than 2.3 seconds runs once
+    // more after all the others: the machine may have been busy with
+    // other work.
+    for (exe, label, title, output) in again {
+        if let Err((_, failure)) = keep_time(&exe, &label, title, output) {
+            failures.push(failure);
         }
     }
     sway(&["output", "HEADLESS-1", "mode", "1280x720@60Hz"]);

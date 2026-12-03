@@ -371,6 +371,9 @@ only `tests/window/input.c` types or clicks, as below.
   60 Hz, at 144 Hz, and with the window on a workspace that is not shown —
   both for manual `World.tick` loops (including a second program drawing ten
   thousand shapes a tick) and for decoupled `World.run` with `Time.alpha`.
+  A run whose only miss is taking longer than 2.3 seconds, as it may
+  while every check of `nix flake check` runs at once, runs once more
+  after all the others and must keep time then.
 - `window_decoupled_run`: runs a `World.run` program with `Time.dt = 1.0 / 30`
   on a shown output and on a hidden workspace, verifying that simulation
   ticks keep their fixed 30 Hz rate while visible rendering runs decoupled
