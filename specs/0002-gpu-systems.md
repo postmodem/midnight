@@ -321,7 +321,7 @@ once, or a column larger than the device's largest binding.
 
 ### Measured in planning
 
-On an RTX 5090 (driver 595.71.05) and a Ryzen 9 9950X3D, NixOS 26.05, with
+On a discrete GPU and a sixteen-core CPU, with
 `wgpu-native` 27.0.4.0 and hand-written shaders of the shape the emitter
 will produce:
 
@@ -353,8 +353,8 @@ will produce:
   stays there, and at no size when a CPU system reads the result every
   tick. A transfer costs about 0.05 to 0.07 ms per megabyte in either
   direction.
-- **Limits.** The 5090 and `llvmpipe` each bind about a million storage
-  buffers per shader; the largest binding is 2 GB on the 5090 and 128 MB on
+- **Limits.** The discrete GPU and `llvmpipe` each bind about a million storage
+  buffers per shader; the largest binding is 2 GB on the discrete GPU and 128 MB on
   `llvmpipe`.
 
 ### Open questions for planning
@@ -364,7 +364,7 @@ will produce:
   them is a later spec's work unless the cost is far above the 0.03 ms of a
   single dispatch.
 - **The error word.** Recording the earliest failing line needs an atomic
-  minimum in WGSL. The first runtime slice must show it on the 5090 and on
+  minimum in WGSL. The first runtime slice must show it on the discrete GPU and on
   `llvmpipe`.
 - **The numbers above, from the compiler.** The reference's cost section
   gets the crossover and the transfer cost as measured with generated
@@ -408,8 +408,7 @@ All run on x86_64-linux. Criteria 2, 6, 7 and 8 need a hardware GPU.
 ## Outcome
 
 Implemented as specified, with the differences listed under "Differences
-from the design". All ten criteria pass on x86_64-linux: an RTX 5090 (driver
-595.71.05) beside a Ryzen 9 9950X3D, `wgpu-native` 27.0.4.0, clang 21.1.8,
+from the design". All ten criteria pass on x86_64-linux: a discrete GPU beside a sixteen-core CPU, `wgpu-native` 27.0.4.0, clang 21.1.8,
 and Mesa's `llvmpipe` for software Vulkan.
 
 ### Acceptance criteria
@@ -417,7 +416,7 @@ and Mesa's `llvmpipe` for software Vulkan.
 | #  | Result |
 | -- | ------ |
 | 1  | `nix flake check` passes. The package's check phase runs `cargo test`: 306 unit tests and the suite, with every GPU system on its CPU implementation, in both build modes. `checks.gpu` ran 98 runs of 49 programs on `llvmpipe` inside the sandbox (33 of `tests/run`, 15 of `tests/panic` and `examples/nbody.12am`, each in release and debug). `nix flake check --no-build --all-systems` passes. |
-| 2  | `MIDNIGHT_GPU=info midnight run examples/nbody.12am` prints `midnight: gpu: NVIDIA GeForce RTX 5090 (Vulkan)`. Against the `MIDNIGHT_GPU=off` run, 2 of the 32 printed numbers differ, by 0.00001, which is 6.0e-6 × max(1, \|position\|). Over all 256 bodies, unrounded, the largest difference is 9.5e-6 (7.8e-6 on `llvmpipe`). |
+| 2  | `MIDNIGHT_GPU=info midnight run examples/nbody.12am` prints `midnight: gpu: DEVICE (Vulkan)`. Against the `MIDNIGHT_GPU=off` run, 2 of the 32 printed numbers differ, by 0.00001, which is 6.0e-6 × max(1, \|position\|). Over all 256 bodies, unrounded, the largest difference is 9.5e-6 (7.8e-6 on `llvmpipe`). |
 | 3  | Two `MIDNIGHT_GPU=off` runs and one with `--debug` print the same bytes, those of `examples/nbody.out`. |
 | 4  | 90 `tests/fail/gpu_*` cases. For the rules the criterion lists: `gpu_output_puts`, `gpu_spawn` (and `gpu_despawn`, `gpu_add`, `gpu_remove`), `gpu_emit`, `gpu_index_component`, `gpu_term_string_field`, `gpu_term_float_field` and `gpu_term_int_field`, `gpu_uint32_read_term_field`, `gpu_write_resource`, `gpu_write_nested_param`, `gpu_each_two_deep`, `gpu_break`, `gpu_return`, `gpu_recursion_direct` and `gpu_recursion_mutual`, `gpu_function_each`, `gpu_int_literal_too_big`, `gpu_statement_outside_each`. |
 | 5  | 15 `tests/panic/gpu_*` cases: `/` and `%` by zero, a negative exponent, `rand(n)` with `n` not positive, a store that does not fit each of the four compact types, the earliest of several failures, a failure in a called function, a failure that stops the tick, and four for an `Int` from outside that does not fit in 32 bits. Each stops with its message and status 1 with `MIDNIGHT_GPU=off` in both build modes, and in `checks.gpu`. |
@@ -428,12 +427,12 @@ and Mesa's `llvmpipe` for software Vulkan.
 | 10 | Every command in the README was run as written. |
 
 `MIDNIGHT_TEST_GPU=hardware cargo test` and `nix run .#gpu-test` ran the 49
-programs on the RTX 5090 as release and as debug builds, 98 runs. Every output is exact except
+programs on the discrete GPU as release and as debug builds, 98 runs. Every output is exact except
 `examples/nbody.12am`, which is within its tolerance on both devices.
 
 ### Measured with generated shaders
 
-On the RTX 5090, with nothing else running. Times are ms per tick, the
+On the discrete GPU, with nothing else running. Times are ms per tick, the
 fastest of 5 runs; the slowest was within 10 % of it up to a million
 entities.
 
@@ -473,7 +472,7 @@ The reference's "What a GPU system costs" carries these figures.
   further table. A block has one uniform buffer, written once, and each
   table is bound to its own range of it. Dispatches are not batched.
 - **The error word.** `atomicMin` on an `atomic<u32>` reports the earliest
-  line on the 5090, `llvmpipe` and RADV. `tests/panic/gpu_earliest_failure`
+  line on the discrete GPU, `llvmpipe` and RADV. `tests/panic/gpu_earliest_failure`
   covers it.
 - **The numbers from the compiler** are in the section above.
 
@@ -578,7 +577,7 @@ The reference's "What a GPU system costs" carries these figures.
 - `llvmpipe` binds at most 128 MB per buffer. A block with a larger column
   runs on the CPU there and `info` says so; five million entities with a
   32-byte component did.
-- Creating the device adds about 0.15 s to a run on the 5090.
+- Creating the device adds about 0.15 s to a run on the discrete GPU.
 - Nothing has run on macOS or on aarch64; the flake evaluates there.
 
 ### Noticed, not changed

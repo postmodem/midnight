@@ -3677,7 +3677,7 @@ Things to know when writing one:
   same bits.
 - Numbers below about 1.18e-38 are zero in strict code. Scale quantities so
   that they stay well above that.
-- It costs time. On an RTX 5090, gravity among 16,384 bodies takes 7.2 ms
+- It costs time. On a discrete GPU, gravity among 16,384 bodies takes 7.2 ms
   per tick as a strict GPU system and 0.83 ms as an ordinary one. Most of
   the difference is `/` and `Math.sqrt`, which strict code computes as
   integer arithmetic; a system that only adds and multiplies costs much
@@ -4379,7 +4379,7 @@ Three kinds of work are worth that:
 A light system whose components ordinary code also uses in every tick is
 not: moving the data costs more than the arithmetic saves.
 
-Measured on an RTX 5090 beside a Ryzen 9 9950X3D:
+Measured on a discrete GPU beside a sixteen-core CPU:
 
 - A GPU block costs about 0.02 ms each time it runs, whatever the number of
   entities up to a million, and each further block before ordinary code
@@ -4528,7 +4528,7 @@ thirty-one runs that each visit a million rows of a nested `every` is split
 too, into thirty-one pieces. These numbers are fixed, not measured when the
 program runs: a program makes the same pieces on every machine.
 
-Measured on a Ryzen 9 9950X3D, sixteen cores, per tick:
+Measured on a sixteen-core CPU, per tick:
 
 | Loop                                                           | One thread | Sixteen cores |
 | -------------------------------------------------------------- | ---------- | ------------- |
@@ -4540,7 +4540,7 @@ Measured on a Ryzen 9 9950X3D, sixteen cores, per tick:
 | A million entities age and a thousand of them are despawned    | 0.25 ms    | 0.066 ms      |
 | `move` over 6,400 entities in 64 tables, which is not split    | 0.0020 ms  | 0.0020 ms     |
 
-An RTX 5090 takes 0.84 ms for the gravity of the first row.
+A discrete GPU takes 0.84 ms for the gravity of the first row.
 `nix run .#bench-cores` measures these on the machine it runs on.
 
 What follows from this:
@@ -4568,7 +4568,7 @@ What follows from this:
   arrays larger than the processor's cache runs at the speed of memory on
   one core, and on sixteen.
 - **A GPU is still far ahead where it applies.** Gravity among 16,384
-  bodies on sixteen cores takes about 30 times as long as on an RTX 5090.
+  bodies on sixteen cores takes about 30 times as long as on a discrete GPU.
 
 ### What a draw costs
 
@@ -4628,11 +4628,11 @@ What follows from this:
   take the device longer than a tick runs slow, as one whose systems do. `World.tick` returns without waiting for its own
   frame: a program that times its ticks with `clock` does not measure it.
 
-Measured beside a Ryzen 9 9950X3D, what a frame of 1920 by 1080 pixels
+Measured beside a sixteen-core CPU, what a frame of 1920 by 1080 pixels
 with shapes of about 16 by 16 pixels, the four kinds in turn, drawn by an
 `every` of a `render system`, adds to a tick:
 
-| Shapes    | RTX 5090 | Integrated Radeon | `llvmpipe`, 32 threads |
+| Shapes    | Discrete GPU | Integrated GPU | `llvmpipe`, 32 threads |
 | --------- | -------- | ----------------- | ---------------------- |
 | none      | 0.15 ms  | 0.19 ms           | 0.86 ms                |
 | 10,000    | 0.19 ms  | 1.4 ms            | 5.4 ms                 |
@@ -4643,15 +4643,15 @@ Making the list of a million draws takes the CPU about 2.6 ms of that
 with its loop on every core, and about 1.6 ms on one thread; a tick that
 makes no frame runs no render system and spends nothing on it. The same
 shapes drawn by a `gpu render system` with four draw statements, one of
-which each run reaches, cost the RTX 5090 the same up to 100,000 and less
+which each run reaches, cost the discrete GPU the same up to 100,000 and less
 than half at a million (no list is made, and the records never travel
-from the CPU), the Radeon about 15% more and `llvmpipe` 50% to 70% more:
+from the CPU), the integrated GPU about 15% more and `llvmpipe` 50% to 70% more:
 the three records left unused are handed to the device too.
 
 Text at 24 points, in lines of 40 characters of which 34 show a glyph,
 drawn by a `render system`, adds to a tick:
 
-| Characters | RTX 5090 | Integrated Radeon | `llvmpipe`, 32 threads |
+| Characters | Discrete GPU | Integrated GPU | `llvmpipe`, 32 threads |
 | ---------- | -------- | ----------------- | ---------------------- |
 | none       | 0.15 ms  | 0.20 ms           | 0.87 ms                |
 | 10,000     | 0.18 ms  | 1.8 ms            | 5.6 ms                 |
@@ -4664,7 +4664,7 @@ a frame for 100,000 characters.
 Opaque images of 16 by 16 pixels, drawn by an `every` of a
 `render system`, add to a tick:
 
-| Images                          | RTX 5090 | Integrated Radeon | `llvmpipe`, 32 threads |
+| Images                          | Discrete GPU | Integrated GPU | `llvmpipe`, 32 threads |
 | ------------------------------- | -------- | ----------------- | ---------------------- |
 | none                            | 0.15 ms  | 0.20 ms           | 0.87 ms                |
 | 10,000                          | 0.21 ms  | 4.2 ms            | 7.1 ms                 |
@@ -4674,15 +4674,15 @@ Opaque images of 16 by 16 pixels, drawn by an `every` of a
 
 Making the list of a million image draws takes the CPU about 1.8 ms of
 that. Drawn by a `gpu render system` with one draw statement, a million
-16 by 16 images take 3.2 ms on the RTX 5090 (no list is made, and the
+16 by 16 images take 3.2 ms on the discrete GPU (no list is made, and the
 records never travel from the CPU) and the same as a `render system` on
-the Radeon and `llvmpipe`.
+the integrated GPU and `llvmpipe`.
 
 Rotated 16 by 16 rectangles and rotated 16 by 16 opaque images (across a
 range of angles), drawn by an `every` of a `render system`, add to a
 tick:
 
-| Rotated draws (16 by 16) | RTX 5090 | Integrated Radeon | `llvmpipe`, 32 threads |
+| Rotated draws (16 by 16) | Discrete GPU | Integrated GPU | `llvmpipe`, 32 threads |
 | ------------------------ | -------- | ----------------- | ---------------------- |
 | 10,000 rectangles        | 0.19 ms  | 1.8 ms            | 6.5 ms                 |
 | 100,000 rectangles       | 0.39 ms  | 15 ms             | 51 ms                  |

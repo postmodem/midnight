@@ -35,8 +35,7 @@ end
 A strict GPU system gives the same bits on every device it runs on and on
 the CPU. It costs more on the GPU; the default stays as it is.
 
-Measurements on three drivers (an RTX 5090, Mesa's RADV on an RDNA 2
-iGPU, and llvmpipe), summarized under "Measured in planning", showed that
+Measurements on three drivers (a discrete GPU, Mesa's RADV on an integrated GPU, and llvmpipe), summarized under "Measured in planning", showed that
 this can be done with ordinary shader code.
 
 ## Scope
@@ -249,13 +248,13 @@ for the tests.
 
 - `+`, `-` and `*` alone agree bit for bit on all three GPUs, and with the
   CPU once it flushes subnormals.
-- All three GPUs rewrite arithmetic: the 5090 and RADV fuse multiply-add
+- All three GPUs rewrite arithmetic: the discrete GPU and RADV fuse multiply-add
   (choosing different products in `a * a + b * b`), and all three factor
   `a * b + b * c`. An xor with a zero read from a storage buffer at run
   time stopped both on every driver. A zero from a uniform also worked, but
   lavapipe can inline uniforms (Mesa MR 17722); a storage buffer is out of
   reach of that.
-- `/` and `sqrt` are up to 2 ULP off on the 5090 and RADV, which disagree
+- `/` and `sqrt` are up to 2 ULP off on the discrete GPU and RADV, which disagree
   with each other on 15 to 25 % of rows, and both give 0 for divisors at or
   above 2 ** 126. A correction from the hardware result with exact Dekker
   residuals matched the CPU on every row it handled; the integer residual
@@ -264,7 +263,7 @@ for the tests.
 
 The subnormal boundary: 64 products of two normal numbers whose exact
 value lies in [2 ** -126 (1 - 2 ** -25), 2 ** -126), which rounds to
-2 ** -126 at 24 bits. The 5090, llvmpipe, RADV and the Ryzen 9950X3D with
+2 ** -126 at 24 bits. The discrete GPU, llvmpipe, RADV and the CPU with
 FTZ and DAZ set all give 2 ** -126 with the sign on every row: they flush
 after rounding, the rule the language adopts. A product with a subnormal
 operand is zero on all four. Intel CPUs were not tried.
@@ -279,8 +278,8 @@ per tick, fastest of up to 60:
 
 | Device, bodies     | Default | Barriers only | Strict | × default |
 | ------------------ | ------- | ------------- | ------ | --------- |
-| RTX 5090, 16,384   | 1.068   | 1.320         | 6.849  | 6.4       |
-| RTX 5090, 4,096    | 0.285   | 0.351         | 1.721  | 6.0       |
+| Discrete GPU, 16,384   | 1.068   | 1.320         | 6.849  | 6.4       |
+| Discrete GPU, 4,096    | 0.285   | 0.351         | 1.721  | 6.0       |
 | RADV iGPU, 4,096   | 0.869   | 1.963         | 14.470 | 16.7      |
 | llvmpipe, 4,096    | 0.421   | 0.689         | 7.375  | 17.5      |
 
@@ -289,7 +288,7 @@ ticks on all three devices, and the strict `/` and `sqrt` matched `divss`
 and `sqrtss` on 2 ** 20 rows of edges and random bit patterns on all
 three, also with the estimate spoiled by a factor of 1.0005. `/` and
 `sqrt` are the cost, about half each; the barriers alone cost 1.24 × on
-the 5090. Strict gravity on the 5090 is still about 50 times the speed of
+the discrete GPU. Strict gravity on the discrete GPU is still about 50 times the speed of
 the CPU path (355 ms per tick).
 
 ### Tests
@@ -326,9 +325,9 @@ the CPU path (355 ms per tick).
 ### Slices
 
 1. **Probe the cost.** Hand-written WGSL of strict gravity (barriers,
-   integer `/` and `sqrt`, both forms) on the 5090 and llvmpipe, timed
+   integer `/` and `sqrt`, both forms) on the discrete GPU and llvmpipe, timed
    beside the default. If strict gravity is more than ten times the
-   default on the 5090, stop and report before going on.
+   default on the discrete GPU, stop and report before going on.
 2. Front end: `strict`, diagnostics, `tir`, `plan`.
 3. Lowering per mode, `Opaque`, the bit helpers, no folding; C pragma and
    `mn_strict_enter`/`leave`. Strict run tests pass on the CPU path.
@@ -339,8 +338,8 @@ the CPU path (355 ms per tick).
 
 ## Acceptance criteria
 
-All run on x86_64-linux. "The three devices" are the RTX 5090, llvmpipe
-and RADV on the Ryzen's iGPU (`VK_DRIVER_FILES` set to Mesa's
+All run on x86_64-linux. "The three devices" are the discrete GPU, llvmpipe
+and RADV on an integrated GPU (`VK_DRIVER_FILES` set to Mesa's
 `radeon_icd.x86_64.json` from the dev shell).
 
 1. `nix flake check` passes, and `nix run .#gpu-test` passes on the
@@ -352,16 +351,16 @@ and RADV on the Ryzen's iGPU (`VK_DRIVER_FILES` set to Mesa's
    exactly its expected output on each of the three devices, in release and
    debug, as it is and with `MIDNIGHT_GPU=rows`, and with
    `MIDNIGHT_GPU=off`.
-4. `gpu_strict_div_sqrt` passes at full size on the 5090 and on RADV,
+4. `gpu_strict_div_sqrt` passes at full size on the discrete GPU and on RADV,
    and at its software size on llvmpipe.
 5. The start-up check passes on each of the three devices (`info` shows no
    strict block on the CPU). With `MIDNIGHT_GPU=strict-cpu`, every strict
    program prints the same output and `info` names the reason.
 6. A strict program that multiplies two literals whose product is
    subnormal prints `0.0` (with its sign) in release and debug builds.
-7. `bench/gpu_gravity_strict.12am` prints the same checksum on the 5090,
+7. `bench/gpu_gravity_strict.12am` prints the same checksum on the discrete GPU,
    llvmpipe, RADV and the CPU. The Outcome records its time per tick on
-   the 5090 and on the CPU beside `gpu_gravity`'s, fastest of 5 on a quiet
+   the discrete GPU and on the CPU beside `gpu_gravity`'s, fastest of 5 on a quiet
    machine.
 8. `nix run .#bench-gpu` and `nix run .#bench` show no row of 0.3.1's
    output more than 10 % slower.
@@ -396,21 +395,20 @@ and RADV on the Ryzen's iGPU (`VK_DRIVER_FILES` set to Mesa's
 ## Outcome
 
 Implemented as specified, with the differences listed under "Differences
-from the design". All eleven criteria pass on x86_64-linux: an RTX 5090
-(driver 595.71.05) beside a Ryzen 9 9950X3D, RADV on its RDNA 2 iGPU and
+from the design". All eleven criteria pass on x86_64-linux: a discrete GPU beside a sixteen-core CPU, RADV on an integrated GPU and
 `llvmpipe` from Mesa 26.1.8, `wgpu-native` 27.0.4.0, clang 21.1.8.
 
 ### Acceptance criteria
 
 | #  | Result |
 | -- | ------ |
-| 1  | `nix flake check` passes; `checks.gpu` runs the five GPU tests on `llvmpipe` in the sandbox, `gpu_strict_div_sqrt` at its software size. `nix run .#gpu-test` passes them on the RTX 5090. |
+| 1  | `nix flake check` passes; `checks.gpu` runs the five GPU tests on `llvmpipe` in the sandbox, `gpu_strict_div_sqrt` at its software size. `nix run .#gpu-test` passes them on the discrete GPU. |
 | 2  | Against `cbbf36c` (0.3.1), `midnight emit-c` (release and debug) and `midnight emit-wgsl` print the same bytes for all 381 programs of `tests/run`, `tests/panic`, `tests/plan`, `examples` and `bench` that 0.3.1 has, and none of their `.out`, `.err`, `.plan` or `.stats` files differs. |
-| 3  | `gpu_programs` passes on the 5090, on RADV (`VK_DRIVER_FILES` set to `radeon_icd.x86_64.json`) and on `llvmpipe`: every strict program exact, release and debug, as it is, with `rows` and with `strict-cpu`. The suite without a device runs them with `MIDNIGHT_GPU=off`. |
-| 4  | `gpu_strict_div_sqrt`: `sqrt` of all 2^32 patterns and `/` of 2^28 pairs plus 1,600 edge pairs, 0 wrong, on the 5090 and on RADV; 2^24 of each on `llvmpipe`, 0 wrong. |
+| 3  | `gpu_programs` passes on the discrete GPU, on RADV (`VK_DRIVER_FILES` set to `radeon_icd.x86_64.json`) and on `llvmpipe`: every strict program exact, release and debug, as it is, with `rows` and with `strict-cpu`. The suite without a device runs them with `MIDNIGHT_GPU=off`. |
+| 4  | `gpu_strict_div_sqrt`: `sqrt` of all 2^32 patterns and `/` of 2^28 pairs plus 1,600 edge pairs, 0 wrong, on the discrete GPU and on RADV; 2^24 of each on `llvmpipe`, 0 wrong. |
 | 5  | Every strict program reports `strict check passed` on all three devices; `gpu_programs` requires it. With `strict-cpu` each prints the same output and `info` prints `strict blocks run on the CPU: MIDNIGHT_GPU has strict-cpu`. |
 | 6  | `strict_subnormals` prints `0.0` and `-0.0` for `1.0e-30 * 1.0e-10` and its negation, in release and debug, on the CPU and on all three devices. |
-| 7  | `bench/gpu_gravity_strict.12am` prints the checksum 1074603.7585074664 on the 5090, RADV, `llvmpipe` and the CPU. Times below. |
+| 7  | `bench/gpu_gravity_strict.12am` prints the checksum 1074603.7585074664 on the discrete GPU, RADV, `llvmpipe` and the CPU. Times below. |
 | 8  | No row of `nix run .#bench-gpu` is more than 10 % slower than 0.3.1 (largest: 65,536 bodies, 3.671 to 3.734 ms, 1.7 %). In `nix run .#bench`, churn's `remove` came out 10.7 % slower in the first run; over three more runs of each version its best was 57.6 million per second on 0.3.1 and 54.5 million on 0.4.0, with runs from 47.7 to 57.6 million on both. Its generated C is the same; `midnight_rt.c` differs only by code that a program without a GPU system does not compile, and a global. |
 | 9  | Each diagnostic has a `tests/fail` program: `strict_system_not_gpu`, `strict_math_*` for the six functions, `strict_pow`, `strict_function_math` and `syntax_strict_reserved`. `tests/COVERAGE.md` maps the rules, including the device tests. |
 | 10 | `ldd` on the release build of `examples/hello.12am` lists `libm.so.6`, `libc.so.6` and the loader, as on 0.3.1. |
@@ -439,7 +437,7 @@ running; 0.3.1 built from `cbbf36c`, run just before in the same session.
 | `gpu_rare_write` | 0.5803 | 0.5802 | 0.2876 | 0.2872 |
 | `gpu_overwrite` | 0.0675 | 0.0656 | 0.1612 | 0.1591 |
 
-Strict gravity on the 5090 is 8.6 times the default, against 6.4 for the
+Strict gravity on the discrete GPU is 8.6 times the default, against 6.4 for the
 hand-written WGSL of the cost probe; it is 79 times the speed of the strict
 CPU path. Unquiet single runs on the other devices: 224 ms per tick on RADV
 and 151 ms on `llvmpipe`.
@@ -450,11 +448,11 @@ runs after.
 
 The start-up check, timed as the start of `strict_div_sqrt` with and
 without `strict-cpu` (which also skips building the strict block's
-pipeline), adds at most 1 ms on the 5090, 6 ms on RADV and 8 ms on
+pipeline), adds at most 1 ms on the discrete GPU, 6 ms on RADV and 8 ms on
 `llvmpipe`.
 
 The check was tried with its barrier removed (`^ mn_z[i]` replaced by
-`^ 0u` in the generated shader): all three devices failed it, the 5090 and
+`^ 0u` in the generated shader): all three devices failed it, the discrete GPU and
 RADV on `a * b + c` (fused, 2^-46 where the CPU gives 0) and `llvmpipe` on
 `a * b + b * c` (factored).
 

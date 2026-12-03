@@ -926,8 +926,8 @@ below reads them.
 
 ### Measured in planning
 
-On a Ryzen 9 9950X3D: an RTX 5090 with NVIDIA's driver 595.71.05, the
-processor's integrated Radeon with RADV, and `llvmpipe`, both of Mesa
+On a sixteen-core CPU: a discrete GPU with NVIDIA's driver, the
+processor's integrated GPU with RADV, and `llvmpipe`, both of Mesa
 26.1.8, through `wgpu-native` 27.0.4.0. Hand-written programs drew each
 case into a texture with no window and compared the bytes read back, at
 256 by 256 and at 250 by 200 pixels, 21 pictures of each case of
@@ -962,12 +962,11 @@ many translucent.
   scenes where many triangles cross the edge of the target, `llvmpipe`
   differed from the two others on about 1 pixel for every 1,000
   triangles. Lines drawn as the device's own lines differed on a few to
-  tens of pixels between the 5090 and `llvmpipe`, and on 800 to 2,100
+  tens of pixels between the discrete GPU and `llvmpipe`, and on 800 to 2,100
   between RADV and each of them. A multisampled frame differed on 421 to
   9,424 pixels.
 - **Blending by the device** on an `RGBA8Unorm` target: the three
-  devices differed from one another in every translucent picture. The
-  5090 gave the rounded value of the rule on every one of 80 million
+  devices differed from one another in every translucent picture. The discrete GPU gave the rounded value of the rule on every one of 80 million
   translucent pixels; RADV differed from the rule on 8 to 16% of them,
   by 2 at most, and `llvmpipe` on 7% of those under one translucent draw
   and most of those under more, by 4 at most. No pixel differed from the
@@ -985,7 +984,7 @@ many translucent.
   copy to such a surface and through an sRGB view of the frame to an
   sRGB surface.
 - **Smoothed edges** from a distance, blended: every two devices
-  differed on thousands of edge pixels, the 5090 from each of the others
+  differed on thousands of edge pixels, the discrete GPU from each of the others
   by up to 6 and those two from each other by up to 3.
 - **A compute pass that writes records and a render pass that draws
   them as its instances**, in one submission and across two: accepted
@@ -996,17 +995,17 @@ many translucent.
   by a shader with the tests of this spec, from handing the frame over
   to the device having finished it:
 
-  | N         | RTX 5090 | Integrated Radeon | `llvmpipe`, 32 threads |
+  | N         | Discrete GPU | Integrated GPU | `llvmpipe`, 32 threads |
   | --------- | -------- | ----------------- | ---------------------- |
   | 10,000    | 0.05 ms  | 0.95 ms           | 4.6 ms                 |
   | 100,000   | 0.13 ms  | 9.2 ms            | 38 ms                  |
   | 1,000,000 | 0.96 ms  | 92 ms             | 363 ms                 |
 
   Against the same tests with no barrier and each triangle computing its
-  own edges, this cost nothing measurable on the 5090 and on `llvmpipe`;
-  on the Radeon nothing for circles and a third more for the kinds
+  own edges, this cost nothing measurable on the discrete GPU and on `llvmpipe`;
+  on the integrated GPU nothing for circles and a third more for the kinds
   mixed. Sending records from the CPU took 1.2 to 1.6 ms for a million
-  on each device. Among circles, a record of kind 0 cost the 5090 a
+  on each device. Among circles, a record of kind 0 cost the discrete GPU a
   ninth of a shape and `llvmpipe` a third. One opaque rectangle over the
   whole frame and 100 translucent ones over half of it: 0.23 ms, 10.7 ms
   and 13 ms. Reading back a frame of that size took about half a
@@ -1303,8 +1302,8 @@ All run on x86_64-linux, on the development machine.
 ## Outcome
 
 Implemented, with the differences listed under "Differences from the
-design". All eleven criteria pass on x86_64-linux: a Ryzen 9 9950X3D
-beside an RTX 5090 (NVIDIA 595.71.05), its integrated Radeon through
+design". All eleven criteria pass on x86_64-linux: a sixteen-core CPU
+beside a discrete GPU, its integrated GPU through
 RADV and `llvmpipe`, both of Mesa 26.1.8, `wgpu-native` 27.0.4.0, SDL
 3.4.10, sway 1.12, clang 21.1.8, Claude Code 2.1.327 for the evals.
 
@@ -1312,16 +1311,16 @@ RADV and `llvmpipe`, both of Mesa 26.1.8, `wgpu-native` 27.0.4.0, SDL
 
 | # | Result |
 | - | ------ |
-| 1 | `nix flake check` passes, with `checks.gpu`, `checks.window` (`window_drawn` among the tests in the sandbox, 56 captures on `llvmpipe`) and `checks.tsan`. `nix run .#gpu-test` and `nix run .#window-test` pass on the RTX 5090. |
+| 1 | `nix flake check` passes, with `checks.gpu`, `checks.window` (`window_drawn` among the tests in the sandbox, 56 captures on `llvmpipe`) and `checks.tsan`. `nix run .#gpu-test` and `nix run .#window-test` pass on the discrete GPU. |
 | 2 | No `.out`, `.err`, `.plan`, `.loops`, `.split`, `.stats` or `.frames` file of 0.7.0 (`d6001fc`) has changed. `emit-c` and the generated shaders of the 969 programs of `tests/`, `examples/` and `bench/` that 0.7.0 has are the bytes 0.7.0 gives; `src/` and `Cargo.toml` have not changed since that check. |
 | 3 | `draws_match_expected` gives every `.draws` file headless with `MIDNIGHT_GPU=off` in both build modes, and `thread_programs` gives the same answers for each of its six settings. |
-| 4 | `window_drawn` passes on `llvmpipe` in the sandbox, and on the RTX 5090 and RADV, in both build modes, as given and at scales of 1.25, 1.5 and 2. The opaque programs `draw_many` and `draw_huge` have `.frames` files, whose CRCs `window_frames` holds on all three devices. |
-| 5 | `examples/flock.12am` on the RTX 5090: its `.stats` file, which `gpu_stats_match_expected` holds, has one upload in the first tick and nothing up or down until `draws`, which brings back one download. `window_drawn` passes for it (80 captures with the other programs). |
+| 4 | `window_drawn` passes on `llvmpipe` in the sandbox, and on the discrete GPU and RADV, in both build modes, as given and at scales of 1.25, 1.5 and 2. The opaque programs `draw_many` and `draw_huge` have `.frames` files, whose CRCs `window_frames` holds on all three devices. |
+| 5 | `examples/flock.12am` on the discrete GPU: its `.stats` file, which `gpu_stats_match_expected` holds, has one upload in the first tick and nothing up or down until `draws`, which brings back one download. `window_drawn` passes for it (80 captures with the other programs). |
 | 6 | Every statement, command, diagnostic and command error has a test: the `tests/run/draw_*` programs, eight `tests/fail/draw_*` programs, `loops/cores_draws`, `drive_errors`, `a_variant_named_like_a_built_in_gives_no_window`, and the reference renderer's unit tests. `tests/COVERAGE.md` maps them under "Drawing". |
 | 7 | No sanitizer report from any debug run of a program that draws: in the suite, in `window_drawn` and in `window_shown` inside the compositor of the window tests. |
 | 8 | Every window test runs headless or inside `tests/window/compositor.sh`; the draw benchmark runs inside it too. |
 | 9 | Both forms ran the four tasks before slice 3, and the thirteen ran before and after; see "The evals" below. The audits of the failed runs found no correct program rejected and no answer reached from outside a run's directory. |
-| 10 | Run by hand at the development machine's desktop (Wayland, the RTX 5090), release and debug: `examples/shapes.12am` shows its scene and redraws it to fit when the window is resized, `examples/flock.12am` winds its spiral at the display's pace, and both print their last line and end with status 0 when the window is closed, the debug builds with no sanitizer report. |
+| 10 | Run by hand at the development machine's desktop (Wayland, the discrete GPU), release and debug: `examples/shapes.12am` shows its scene and redraws it to fit when the window is resized, `examples/flock.12am` winds its spiral at the display's pace, and both print their last line and end with status 0 when the window is closed, the debug builds with no sanitizer report. |
 | 11 | The reference says 0.8 and `midnight --version` prints `midnight 0.8.0`. "What a draw costs" has the costs measured on the implementation. The README's commands work as written. `tests/COVERAGE.md` has "Drawing". |
 
 ### Measured
@@ -1330,7 +1329,7 @@ What a frame of 1920 by 1080 pixels with shapes of about 16 by 16, the
 four kinds in turn, adds to a tick (`bench/draws.sh`: the window shown
 in the compositor of the window tests, minus the same run headless):
 
-| Shapes    | RTX 5090 | Integrated Radeon | `llvmpipe` |
+| Shapes    | Discrete GPU | Integrated GPU | `llvmpipe` |
 | --------- | -------- | ----------------- | ---------- |
 | none      | 0.15 ms  | 0.19 ms           | 0.87 ms    |
 | 10,000    | 0.15 ms  | 1.3 ms            | 4.9 ms     |
@@ -1338,10 +1337,10 @@ in the compositor of the window tests, minus the same run headless):
 | 1,000,000 | 2.1 ms   | 98 ms             | 336 ms     |
 
 These are shapes from an ordinary `each`. From a GPU block with four draw
-statements of which each run reaches one, the RTX 5090 takes the same,
-the Radeon about 6% more and `llvmpipe` about 65% more: unused records
+statements of which each run reaches one, the discrete GPU takes the same,
+the integrated GPU about 6% more and `llvmpipe` about 65% more: unused records
 are drawn as instances too. The planning probe measured 0.96 ms for a
-million on the RTX 5090 from handing the frame over to the device having
+million on the discrete GPU from handing the frame over to the device having
 finished it; the number here is what the frame adds to a tick, showing
 it in the compositor included. A million draws in an ordinary `each`
 take about 2 ms of a tick on the CPU.

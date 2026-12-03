@@ -647,13 +647,11 @@ window while a session waits.
 
 ## Measured in planning
 
-From the planning probe and audit, on the development machine (RTX
-5090, `llvmpipe`), Midnight 0.10.0 driven over a pipe:
+From the planning probe and audit, on the development machine (a discrete GPU, `llvmpipe`), Midnight 0.10.0 driven over a pipe:
 
 - A `tick` or a `query` of a small program takes about 0.01 ms; a tick
   of `flock` (100,000 points) 0.04 ms and a query 0.45 ms.
-- The first headless `capture` opens the device: 140 to 230 ms on the
-  5090, 26 ms on `llvmpipe`; later ones 1 to 6 ms (`flock` 30 ms on
+- The first headless `capture` opens the device: 140 to 230 ms on the discrete GPU, 26 ms on `llvmpipe`; later ones 1 to 6 ms (`flock` 30 ms on
   `llvmpipe`). `catch`'s PNG is 3.6 KB, `flock`'s 232 KB.
 - A release build takes 0.6 s for a small program, 1.3 s with a window,
   1.5 s for `flock` and `catch`; a debug build of `flock` 0.6 s; `check`
@@ -671,8 +669,8 @@ From the planning probe and audit, on the development machine (RTX
 ## Outcome
 
 Implemented, with the differences listed under "Differences from the
-design". Every criterion passes on x86_64-linux: a Ryzen 9 9950X3D beside
-an RTX 5090 and `llvmpipe` of Mesa 26.1.8, `wgpu-native` 27.0.4.0, SDL
+design". Every criterion passes on x86_64-linux: a sixteen-core CPU beside
+a discrete GPU and `llvmpipe` of Mesa 26.1.8, `wgpu-native` 27.0.4.0, SDL
 3.4.10, sway 1.12, clang 21.1.8, Claude Code 2.1.327 for the gate and the
 spike.
 
@@ -685,7 +683,7 @@ spike.
 | 3 | `session_live` passes: each command's output is the bytes its `ready` counts, and every answer comes before its `ready`. |
 | 4 | `session_end_of_input` passes, windowless and with a headless window (status 0 within a second, nothing of a fourth tick); in `session_commands` the program of a holder killed with `SIGKILL` has ended within a second. |
 | 5 | `quit_world_run` (a file), `session/quit_before_end` (status 0) and `session/quit_after_end` (the status of `exit(3)`). |
-| 6 | `draws_from` and `draws_pages` (also on the device, through `gpu_programs`) pass; `window_drawn` and `window_shown` list `flock` and `draw_many` in pages and pass on the RTX 5090 and on `llvmpipe`, in the build sandbox too; only `draw_many.draws` changed among the `.draws` files. |
+| 6 | `draws_from` and `draws_pages` (also on the device, through `gpu_programs`) pass; `window_drawn` and `window_shown` list `flock` and `draw_many` in pages and pass on the discrete GPU and on `llvmpipe`, in the build sandbox too; only `draw_many.draws` changed among the `.draws` files. |
 | 7 | `session_commands` passes; the gate passed before any of `src/session.rs` was written (below). |
 | 8 | `session_programs` runs every program of `tests/session` in debug, `session/refusals` with refusals of every kind and then the end of input after its last statement: no sanitizer report, no live buffer. |
 | 9 | Of the expected files of 0.10.0, only `draw_many.draws`, the `query` and `resource` errors of `query_errors`, the `draws` error of `drive_errors` and the ten `.json` files changed, the last in their first line and, in `json/drive_window` and `json/run_text`, by the `count` and `from` that a `draws` answer gains in `format` 2. `emit-c` and `emit-wgsl` of all 901 programs of 0.10.0 give 0.10.0's output but for the version string. |
@@ -713,10 +711,10 @@ Unix socket) before `src/session.rs`:
 
 ### Measured
 
-On the RTX 5090, `flock` driven by its `.drive` file without the capture:
+On the discrete GPU, `flock` driven by its `.drive` file without the capture:
 0.23 s in release with one page of `draws`, 1.3 s with all 1,000 pages of
 its 100,000 draws; 1.5 s and 4.3 s in debug. `window_drawn` with `flock`
-and `draw_many` in pages takes 35 s on the RTX 5090 and 16 s on
+and `draw_many` in pages takes 35 s on the discrete GPU and 16 s on
 `llvmpipe`, in both build modes and at four scales.
 
 ### The spike

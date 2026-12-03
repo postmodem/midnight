@@ -425,7 +425,7 @@ commands has no input.
 
 ### Measured in planning
 
-On a Ryzen 9 9950X3D with an RTX 5090, NixOS 26.05, SDL 3.4.10 and sway
+On a sixteen-core CPU with a discrete GPU, SDL 3.4.10 and sway
 1.12, with a hand-written program that logs SDL's events, polled every
 16.7 ms as ticks are. Every window and every source of input was inside a
 headless sway on a socket of its own; nothing created a kernel input
@@ -618,21 +618,20 @@ All run on x86_64-linux, on the development machine.
 ## Outcome
 
 Implemented, with the differences listed under "Differences from the
-design". All nine criteria pass on x86_64-linux: a Ryzen 9 9950X3D beside an
-RTX 5090, `llvmpipe` from Mesa 26.1.8, SDL 3.4.10, `wgpu-native`
+design". All nine criteria pass on x86_64-linux: a sixteen-core CPU beside a discrete GPU, `llvmpipe` from Mesa 26.1.8, SDL 3.4.10, `wgpu-native`
 27.0.4.0, sway 1.12, clang 21.1.8.
 
 ### Acceptance criteria
 
 | # | Result |
 | - | ------ |
-| 1 | `nix flake check` passes, with `checks.window` (the smoke program and the seven window tests in the sandbox, `window_input` among them) and `checks.tsan`. `nix run .#gpu-test` and `nix run .#window-test` pass on the RTX 5090. |
+| 1 | `nix flake check` passes, with `checks.window` (the smoke program and the seven window tests in the sandbox, `window_input` among them) and `checks.tsan`. `nix run .#gpu-test` and `nix run .#window-test` pass on the discrete GPU. |
 | 2 | Against `65bd4ec` (0.6.1) no `.out`, `.err`, `.plan`, `.loops`, `.split`, `.stats` or `.frames` file has changed; the new ones are added. The 447 programs of `tests/`, `examples/` and `bench/` that 0.6.1 has without a window give the same `emit-c` bytes, shaders included. |
 | 3 | The seven programs that read input (`input_keys`, `input_mouse`, `input_focus`, `input_gpu`, `input_cores`, `input_events`, `examples/input`) print their expected output headless in both build modes with `MIDNIGHT_GPU=off`, no display variable and an empty runtime directory: in the suite, and 10 runs of each in each mode, all the same. `input_gpu` and `input_cores` run in `thread_programs` under the six thread settings. |
 | 4 | Every command, diagnostic and command error has a test: the `tests/run` programs above, seven `tests/fail/input_*` programs, `drive_errors` (37 cases of the keyboard and the mouse), `loops/cores_input`, `a_variant_named_like_a_built_in_gives_no_window`. `tests/COVERAGE.md` lists them under "Keyboard and mouse". |
 | 5 | No sanitizer report from any debug run of a program that reads input, in the suite, in the runs of criterion 3 and in `window_input`. |
 | 6 | Every window test runs inside `tests/window/compositor.sh`. `tests/window/input.c` opens only the socket it is given and sends nothing to a compositor with an output not named `HEADLESS-`; `input_client_refuses_a_desktop` holds it to that. |
-| 7 | `window_input` passes 20 runs in each build mode in the sandbox (sway with pixman, `llvmpipe`) and on the 5090. |
+| 7 | `window_input` passes 20 runs in each build mode in the sandbox (sway with pixman, `llvmpipe`) and on the discrete GPU. |
 | 8 | Run by hand at the development machine's desktop, release and debug: keys and clicks reach the program, a key held while the focus moves to another window is released, Escape ends it, and the debug build ends with no sanitizer report. |
 | 9 | The reference says 0.7 and `midnight --version` prints `midnight 0.7.0`. The README's commands were run as written: those that write files in a scratch copy, the two windows inside `tests/window/compositor.sh`, closed through sway. `tests/COVERAGE.md` has "Keyboard and mouse". |
 

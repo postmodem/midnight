@@ -14,7 +14,7 @@ many cores sit idle.
 After this spec two kinds of loop run on several cores:
 
 - **A GPU block on the CPU.** Gravity among 16,384 bodies, 355 ms per tick
-  on one core of a Ryzen 9 9950X3D, takes about 24 ms on its sixteen.
+  on one core of a sixteen-core CPU, takes about 24 ms on its sixteen.
 - **An ordinary `each` whose runs cannot affect one another.** The compiler
   decides which loops those are:
 
@@ -289,7 +289,7 @@ Outcome and what follows from them:
   arrays larger than the processor's cache runs at the speed of memory on
   one core, and on sixteen.
 - **A GPU is still far ahead where it applies.** Gravity among 16,384
-  bodies on sixteen cores takes about 30 times as long as on an RTX 5090.
+  bodies on sixteen cores takes about 30 times as long as on a discrete GPU.
 
 **Other sections.**
 
@@ -501,9 +501,9 @@ other piece writes.
 
 ### Measured in planning
 
-On the development machine: a Ryzen 9 9950X3D, 16 cores and 32 hardware
-threads in two groups of eight cores with separate caches (96 MiB and
-32 MiB), Linux 6.18, clang 21, glibc 2.42. Hand-written C in the layout
+On the development machine: a CPU of 16 cores and 32 hardware threads in
+two groups of eight cores with separate caches, Linux 6.18, clang 21,
+glibc 2.42. Hand-written C in the layout
 Midnight emits, built with the flags of a release build.
 
 **A loop of heavy runs.** Gravity among 16,384 bodies, the block of
@@ -522,7 +522,7 @@ core adds nothing. With as many pieces as threads, sixteen threads take
 34 to 36 ms, since the loop then waits for its slowest thread; with four
 other busy threads in the process, 44.7 ms against 32.8 for pieces of 64
 rows. 4,096 bodies: 22.3 ms on one thread, 1.48 on sixteen; 65,536:
-5,691 and 385. The RTX 5090 takes 0.84 ms for 16,384.
+5,691 and 385. The discrete GPU takes 0.84 ms for 16,384.
 
 **A loop of light runs.** `pos.x += vel.dx * Time.dt` and the same for
 `y`, as an ordinary `each` emits it (64-bit arithmetic on `Float32`
@@ -775,8 +775,7 @@ All run on x86_64-linux, on the development machine.
 ## Outcome
 
 Implemented, with the differences listed under "Differences from the
-design". Eleven of the twelve criteria pass on x86_64-linux: a Ryzen 9
-9950X3D (sixteen cores) beside an RTX 5090, `llvmpipe` from Mesa 26.1.8,
+design". Eleven of the twelve criteria pass on x86_64-linux: a sixteen-core CPU beside a discrete GPU, `llvmpipe` from Mesa 26.1.8,
 clang 21.1.8, glibc 2.42. Criterion 6 passes for two of its three programs:
 `cores_age` gains 3.6 to 4.0 times where it asks for six.
 
@@ -784,9 +783,9 @@ clang 21.1.8, glibc 2.42. Criterion 6 passes for two of its three programs:
 
 | #  | Result |
 | -- | ------ |
-| 1  | `nix flake check` passes: the package's suite in the sandbox, `checks.gpu` on `llvmpipe` and `checks.tsan` (`tsan_pool_stress` and `tsan_programs`). `nix run .#gpu-test` passes on the RTX 5090. |
+| 1  | `nix flake check` passes: the package's suite in the sandbox, `checks.gpu` on `llvmpipe` and `checks.tsan` (`tsan_pool_stress` and `tsan_programs`). `nix run .#gpu-test` passes on the discrete GPU. |
 | 2  | Against `5287dcd` (0.4.0): none of its `.out`, `.err`, `.plan` and `.stats` files and none of its programs differs. `midnight emit-wgsl` prints the same bytes for all 394 programs of `tests/run`, `tests/panic`, `tests/plan`, `examples` and `bench` that 0.4.0 has, and `midnight emit-c` for the 257 of them with no GPU system and no independent `each`. |
-| 3  | `thread_programs`: 119 programs, release and debug, each of the six settings. `splits_match_expected`: the eight new run programs. `gpu_programs`, `gpu_stats_match_plan` and `gpu_stats_match_expected` pass with `MIDNIGHT_THREADS=4,small` on the 5090 and on `llvmpipe`. |
+| 3  | `thread_programs`: 119 programs, release and debug, each of the six settings. `splits_match_expected`: the eight new run programs. `gpu_programs`, `gpu_stats_match_plan` and `gpu_stats_match_expected` pass with `MIDNIGHT_THREADS=4,small` on the discrete GPU and on `llvmpipe`. |
 | 4  | No report: the pool's stress test and 119 programs with `4,small` and `7,small,reverse`, on this machine and in the sandbox. |
 | 5  | `gpu_gravity` and `gpu_gravity_strict` with `MIDNIGHT_GPU=off` print 1074603.7585074664 for 1, 2, 16 and 32 threads. On sixteen threads a tick takes a 14.8th and a 14.4th of what it takes on one. |
 | 6  | The three programs print the same checksum on one thread and on sixteen. `cores_flee` runs 14.5 to 14.7 times as fast and `examples/bench.12am` 9.0 to 10.2 times. **`cores_age` runs 3.6 to 4.0 times as fast, not six**: see "Measured". |

@@ -685,7 +685,7 @@ it: `.draws`, `.queries` and `.frames` each hold their own.
    `Window.open` and after a close included.
 8. `query` and `resource` give the answers of every `.queries` file, in
    release and debug, for every `MIDNIGHT_THREADS` setting of
-   `thread_programs`, and in GPU mode on the 5090, RADV and llvmpipe:
+   `thread_programs`, and in GPU mode on the discrete GPU, RADV and llvmpipe:
    exactly, or within the program's tolerance.
 9. `float32_text_round_trips` passes with `MIDNIGHT_TEST_FLOAT32=1`.
 10. Every suite, the GPU and window modes and `nix flake check` pass.
@@ -735,8 +735,8 @@ it: `.draws`, `.queries` and `.frames` each hold their own.
 ## Outcome
 
 Implemented, with the differences listed under "Differences from the
-design". All twelve criteria pass on x86_64-linux: a Ryzen 9 9950X3D
-beside an RTX 5090, its integrated Radeon through RADV and `llvmpipe`,
+design". All twelve criteria pass on x86_64-linux: a sixteen-core CPU
+beside a discrete GPU, its integrated GPU through RADV and `llvmpipe`,
 both of Mesa 26.1.8, `wgpu-native` 27.0.4.0, SDL 3.4.10, sway 1.12, clang
 21.1.8.
 
@@ -751,7 +751,7 @@ both of Mesa 26.1.8, `wgpu-native` 27.0.4.0, SDL 3.4.10, sway 1.12, clang
 | 5 | `run_both_forms` holds the answers of every `.draws`, `.queries` and `.split` program, every case of `drive_errors`, `drive_answers` and `query_errors`, every run-time error of `tests/panic`, and in GPU mode the `.stats` and `.frames` programs, to their text form. |
 | 6 | `a_program_without_a_window_is_driven`: ticks, the end of the commands and of the program, a pending `tick`, and every command of the window as an error. |
 | 7 | The tick rule: `input_keys` and `input_focus` take `tick` lines before `Window.open` and between their windows, with their `.out` unchanged; `drive_errors` has a program waiting for commands after its `World.run`. |
-| 8 | `queries_match_expected` gives the three `.queries` files in release and debug; `thread_programs` gives them for its six settings; `gpu_programs` gives them exactly on the RTX 5090, RADV and `llvmpipe`, and `gpu_stats_match_expected` holds `query_gpu.stats`, whose ticks before each answer count its download. |
+| 8 | `queries_match_expected` gives the three `.queries` files in release and debug; `thread_programs` gives them for its six settings; `gpu_programs` gives them exactly on the discrete GPU, RADV and `llvmpipe`, and `gpu_stats_match_expected` holds `query_gpu.stats`, whose ticks before each answer count its download. |
 | 9 | `float32_text_round_trips` with `MIDNIGHT_TEST_FLOAT32=1`: all 4,294,967,296 patterns in 561 s on 32 threads. |
 | 10 | Every suite, the GPU modes on all three devices, ThreadSanitizer, the window tests (`window_shown_takes_no_resize` among them) and `nix flake check` pass. |
 | 11 | The build cost below is within the bound: the formatters stay generated. |

@@ -1609,7 +1609,7 @@ Things to know when writing one:
   same bits.
 - Numbers below about 1.18e-38 are zero in strict code. Scale quantities so
   that they stay well above that.
-- It costs time. On an RTX 5090, gravity among 16,384 bodies takes 7.2 ms
+- It costs time. On a discrete GPU, gravity among 16,384 bodies takes 7.2 ms
   per tick as a strict GPU system and 0.83 ms as an ordinary one. Most of
   the difference is `/` and `Math.sqrt`, which strict code computes as
   integer arithmetic; a system that only adds and multiplies costs much
@@ -2238,7 +2238,7 @@ Three kinds of work are worth that:
 A light system whose components ordinary code also uses in every tick is
 not: moving the data costs more than the arithmetic saves.
 
-Measured on an RTX 5090 beside a Ryzen 9 9950X3D:
+Measured on a discrete GPU beside a sixteen-core CPU:
 
 - A GPU block costs about 0.02 ms each time it runs, whatever the number of
   entities up to a million, and each further block before ordinary code
@@ -2374,7 +2374,7 @@ thirty-one runs that each visit a million rows of a nested `each` is split
 too, into thirty-one pieces. These numbers are fixed, not measured when the
 program runs: a program makes the same pieces on every machine.
 
-Measured on a Ryzen 9 9950X3D, sixteen cores, per tick:
+Measured on a sixteen-core CPU, per tick:
 
 | Loop                                                           | One thread | Sixteen cores |
 | -------------------------------------------------------------- | ---------- | ------------- |
@@ -2386,7 +2386,7 @@ Measured on a Ryzen 9 9950X3D, sixteen cores, per tick:
 | A million entities age and a thousand of them are despawned    | 0.25 ms    | 0.066 ms      |
 | `move` over 6,400 entities in 64 tables, which is not split    | 0.0020 ms  | 0.0020 ms     |
 
-An RTX 5090 takes 0.84 ms for the gravity of the first row.
+A discrete GPU takes 0.84 ms for the gravity of the first row.
 `nix run .#bench-cores` measures these on the machine it runs on.
 
 What follows from this:
@@ -2414,7 +2414,7 @@ What follows from this:
   arrays larger than the processor's cache runs at the speed of memory on
   one core, and on sixteen.
 - **A GPU is still far ahead where it applies.** Gravity among 16,384
-  bodies on sixteen cores takes about 30 times as long as on an RTX 5090.
+  bodies on sixteen cores takes about 30 times as long as on a discrete GPU.
 
 ## Errors
 

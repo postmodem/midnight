@@ -30,7 +30,7 @@ for the other small things ordinary code does to GPU data, and the GPU
 blocks of a tick are handed over together.
 
 Nothing a program computes or prints changes. What changes is what moves
-and how often the program waits for the GPU. On an RTX 5090, ms per tick,
+and how often the program waits for the GPU. On a discrete GPU, ms per tick,
 with the estimate the planning probe gives:
 
 | Program (`bench/`)                                         | 0.2.7  | Estimate |
@@ -452,14 +452,14 @@ column it overwrites.
 
 ### Measured in planning
 
-On an RTX 5090 (driver 595.71.05) beside a Ryzen 9 9950X3D, `wgpu-native`
+On a discrete GPU beside a sixteen-core CPU, `wgpu-native`
 27.0.4.0, with a hand-written probe and nothing else running. Times are ms,
 the fastest mean of 5.
 
 **How `wgpu-native` behaves.**
 
 - A queue write made after a copy was recorded takes effect before that
-  copy when the encoder is submitted, on the 5090 and on `llvmpipe`. wgpu
+  copy when the encoder is submitted, on the discrete GPU and on `llvmpipe`. wgpu
   documents it: writes "begin GPU execution only on the next call to
   `Queue::submit()`, just before the explicitly submitted commands"
   (https://docs.rs/wgpu/latest/wgpu/struct.Queue.html).
@@ -575,7 +575,7 @@ All run on x86_64-linux. Criteria 3, 4 and 9 need a hardware GPU.
    | `gpu_rare_write`  | 0       | 1         | 0       | 0         | 2           | 1     |
    | `gpu_overwrite`   | 0       | 0         | 0       | 0         | 1           | 1     |
 
-4. `nix run .#bench-gpu` on a quiet machine, fastest of 5, on the RTX 5090:
+4. `nix run .#bench-gpu` on a quiet machine, fastest of 5, on the discrete GPU:
    `gpu_spawn`, `gpu_despawn` and `gpu_poke` under 0.1 ms per tick,
    `gpu_tag` under 0.15, `gpu_overwrite` under 0.2, `gpu_read_tables`
    under 0.3, `gpu_blocks8` under 0.06, `gpu_rare_write` under 0.95. No
@@ -602,7 +602,7 @@ All run on x86_64-linux. Criteria 3, 4 and 9 need a hardware GPU.
 
 Implemented as specified, in the seven slices, with the differences listed
 under "Differences from the design". All eleven criteria pass on
-x86_64-linux: an RTX 5090 (driver 595.71.05) beside a Ryzen 9 9950X3D,
+x86_64-linux: a discrete GPU beside a sixteen-core CPU,
 `wgpu-native` 27.0.4.0, clang 21.1.8, and Mesa's `llvmpipe` for software
 Vulkan.
 
@@ -610,7 +610,7 @@ Vulkan.
 
 | #  | Result |
 | -- | ------ |
-| 1  | `nix flake check` passes; `checks.gpu` runs `gpu_programs` (74 programs, release and debug, each as it is and with `rows`), `gpu_stats_match_plan`, `gpu_stats_match_expected` and `gpu_driver_finds_its_parts` on `llvmpipe` in the sandbox. `nix run .#gpu-test` passes the same four on the RTX 5090. |
+| 1  | `nix flake check` passes; `checks.gpu` runs `gpu_programs` (74 programs, release and debug, each as it is and with `rows`), `gpu_stats_match_plan`, `gpu_stats_match_expected` and `gpu_driver_finds_its_parts` on `llvmpipe` in the sandbox. `nix run .#gpu-test` passes the same four on the discrete GPU. |
 | 2  | Against `786e399` (0.2.7), no `.out` or `.err` file of `tests/` or `examples/` differs; eleven new ones were added. `gpu_transfers.12am` now assigns in every tick (`pos.x -= pos.x > 20 ? 20 : 0`) and prints what it printed. |
 | 3  | Every count of the table, in every tick but the first three and the last of each program. `nix run .#bench-gpu` now checks this itself and fails otherwise. `gpu_tag` makes 2 submissions a tick. |
 | 4  | See the table below. Every target is met, and no other row is more than 10 % slower than 0.2.7; the largest drift is the move on the CPU, 0.097 to 0.103. |

@@ -374,23 +374,21 @@ ends with no sanitizer report.
 
 ### Measured in planning
 
-On a Ryzen 9 9950X3D with an RTX 5090 (driver 595) and the Ryzen's own
-GPU (RADV), NixOS 26.05, SDL 3.4.10, `wgpu-native` 27.0.4.0, Mesa 26.1.8
+On a sixteen-core CPU with a discrete GPU and its integrated GPU (RADV), SDL 3.4.10, `wgpu-native` 27.0.4.0, Mesa 26.1.8
 and sway 1.12, with a hand-written program that opens a window, presents a
 changing clear color and runs a compute pass on the same device. Every
 window was inside a headless sway on a socket of its own.
 
 - **One device serves both.** Compute and frames went through one device
   and one submission in every run, and 1,024 counters matched the frame
-  count. Opening the device and the surface took 140 to 150 ms on the
-  5090 and 29 ms on llvmpipe; the SDL window 1.4 ms.
+  count. Opening the device and the surface took 140 to 150 ms on the discrete GPU and 29 ms on llvmpipe; the SDL window 1.4 ms.
 - **FIFO stalls a hidden window.** With the window on a workspace that was
-  not shown for 3 seconds, one present blocked 3,018 ms on the 5090,
+  not shown for 3 seconds, one present blocked 3,018 ms on the discrete GPU,
   3,011 ms on llvmpipe and 3,005 ms on RADV, and SDL reported nothing at
   either end. On X11 the same test ran one frame a second. Mailbox on
   Wayland and immediate on X11 ran on at full rate.
 - **A timer and a present that does not wait give the same pace on every
-  display.** Frames per second on the 5090:
+  display.** Frames per second on the discrete GPU:
 
   | Output | FIFO  | FIFO and a 60/s timer | Mailbox and a 60/s timer |
   | ------ | ----- | --------------------- | ------------------------ |
@@ -404,7 +402,7 @@ window was inside a headless sway on a socket of its own.
 - **What surfaces list.** On Wayland all three drivers listed mailbox,
   FIFO and immediate, and four 8-bit formats, sRGB and not, in an order
   that changed with the driver and with the GPU the compositor drew on. On
-  X11 the 5090 listed FIFO and immediate only.
+  X11 the discrete GPU listed FIFO and immediate only.
 - **Bytes are exact, values between bytes are not.** Each of the 256 byte
   values, cleared as its linear value into an sRGB texture and read back,
   was that byte on all three devices. 4,097 values between bytes gave a
@@ -412,7 +410,7 @@ window was inside a headless sway on a socket of its own.
   file on all three, with a window and without one.
 - **No display is needed.** With no SDL call and no display variable set:
   device, texture, clear, read-back, PNG; 5 frames of 640 by 360 in
-  4.6 ms on the 5090. It runs in the build sandbox on llvmpipe.
+  4.6 ms on the discrete GPU. It runs in the build sandbox on llvmpipe.
 - **A real window runs in the build sandbox.** sway with its software
   renderer and the program on llvmpipe: 60.0 frames a second, an exact
   capture, a matching screenshot of the compositor, in release and
@@ -421,7 +419,7 @@ window was inside a headless sway on a socket of its own.
   close by the compositor.
 - **A compositor that draws in software can only be drawn to by
   llvmpipe.** There the request for an adapter that fits the surface
-  returned llvmpipe with the 5090 present, and nothing with RADV alone.
+  returned llvmpipe with the discrete GPU present, and nothing with RADV alone.
 - **A surface that cannot be configured ends the process.** RADV as an
   X11 client of a compositor drawing on the other GPU was offered as
   fitting, listed its modes and formats, and `wgpu-native` aborted in
@@ -596,20 +594,20 @@ All run on x86_64-linux, on the development machine.
 ## Outcome
 
 Implemented, with the differences listed under "Differences from the
-design". All twelve criteria pass on x86_64-linux: a Ryzen 9 9950X3D
-beside an RTX 5090, `llvmpipe` from Mesa 26.1.8, SDL 3.4.10,
+design". All twelve criteria pass on x86_64-linux: a sixteen-core CPU
+beside a discrete GPU, `llvmpipe` from Mesa 26.1.8, SDL 3.4.10,
 `wgpu-native` 27.0.4.0, sway 1.12, clang 21.1.8.
 
 ### Acceptance criteria
 
 | #  | Result |
 | -- | ------ |
-| 1  | `nix flake check` passes, with `checks.window`: the smoke program and the four window tests in the sandbox, sway drawing with pixman, the programs on `llvmpipe`. `nix run .#gpu-test` and `nix run .#window-test` pass on the RTX 5090. |
+| 1  | `nix flake check` passes, with `checks.window`: the smoke program and the four window tests in the sandbox, sway drawing with pixman, the programs on `llvmpipe`. `nix run .#gpu-test` and `nix run .#window-test` pass on the discrete GPU. |
 | 2  | Against `f813995` (0.5.0) no `.out`, `.err`, `.plan`, `.loops`, `.split` or `.stats` file has changed; the new ones are added. `emit-c` and `emit-wgsl` give the same bytes for every program of `tests/`, `examples/` and `bench/` that 0.5.0 has, 1,576 outputs, except `tests/run/fn_param_types.12am`, whose `enum Color` is now `Hue`, with the same `.out`. |
 | 3  | The nine programs of `tests/run` and `examples` with a window print their expected output headless in both build modes with `MIDNIGHT_GPU=off` and the display variables naming nothing, in `run_programs` and `example_programs`. |
-| 4  | `window_frames` passes on the 5090 and on `llvmpipe` with the same `.frames` files: 524 captures each. The 262 PNG files of `frame_bytes` and `frame_sizes` are byte-identical from the two devices. |
-| 5  | `window_shown` passes in the sandbox and on the 5090, release and debug: the answers are the headless ones, `info` says `wayland, mailbox`, and every pixel of the last capture is in the picture of the compositor. |
-| 6  | `window_keeps_time` passes on the 5090: 120 ticks in 1.9834 to 1.9841 s at 60 Hz, at 144 Hz and on a workspace that is not shown, release and debug. In the sandbox 1.9835 to 1.9870 s. |
+| 4  | `window_frames` passes on the discrete GPU and on `llvmpipe` with the same `.frames` files: 524 captures each. The 262 PNG files of `frame_bytes` and `frame_sizes` are byte-identical from the two devices. |
+| 5  | `window_shown` passes in the sandbox and on the discrete GPU, release and debug: the answers are the headless ones, `info` says `wayland, mailbox`, and every pixel of the last capture is in the picture of the compositor. |
+| 6  | `window_keeps_time` passes on the discrete GPU: 120 ticks in 1.9834 to 1.9841 s at 60 Hz, at 144 Hz and on a workspace that is not shown, release and debug. In the sandbox 1.9835 to 1.9870 s. |
 | 7  | No sanitizer report: every debug run of a program with a window in the suite, headless, and the debug runs of the window tests in the sandbox. |
 | 8  | Every window test runs inside `tests/window/compositor.sh`, which sets `DISPLAY` to an address that can't be connected to and gives sway and a session bus a runtime directory of their own; every other run of a window program in the suite sets `WAYLAND_DISPLAY` and `DISPLAY` to names that can't be connected to and `XDG_RUNTIME_DIR` to an empty directory. |
 | 9  | `ldd` on the release builds of `examples/hello.12am` and of `examples/nbody.12am` lists what it lists on 0.5.0. |

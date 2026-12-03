@@ -551,7 +551,7 @@ with one unit more per covering light draw of the layer.
 | A game that draws text and shapes and reads the keyboard | `examples/catch` |
 | `runtime/font.txt`: its header, 191 glyphs of 6 by 12 in order of code point, the replacement as drawn; the table `midnight_font.h` holds the same bits | `font_file_is_the_font` |
 | Which pixels text covers: characters and lines share their bounds; a size of 12 at a scale of 1 is the font pixel for pixel; sizes that make `u` inexact; the replacement glyph and `ð`; `"\n"` at the start, twice and at the end; a NaN, a size of zero and a negative one; a draw of text read back from `draws` | the renderer's unit tests `characters_and_lines_share_their_bounds`, `a_size_of_twelve_at_a_scale_of_one_is_the_font`, `sizes_that_make_u_inexact`, `the_replacement_glyph_and_eth`, `line_breaks`, `text_that_covers_nothing`, `text_is_read` |
-| Text on devices: sizes 12, 24, 48 and inexact ones, whole, half and other positions, several lines, the replacement glyph, `ð`, translucent text over and under shapes; every size from 5 to 28 points and a sixth more; a game's frames | `text_pixels`, `text_sizes`, `examples/catch` in `window_drawn` (5090, RADV, `llvmpipe`, four scales) and `window_shown` |
+| Text on devices: sizes 12, 24, 48 and inexact ones, whole, half and other positions, several lines, the replacement glyph, `ð`, translucent text over and under shapes; every size from 5 to 28 points and a sixth more; a game's frames | `text_pixels`, `text_sizes`, `examples/catch` in `window_drawn` (discrete GPU, RADV, `llvmpipe`, four scales) and `window_shown` |
 | Rendering a frame with text makes the uploads the frame makes without it | `text_stats` with `text_stats_shapes` |
 
 ### Images

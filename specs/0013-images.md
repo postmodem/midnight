@@ -1177,7 +1177,7 @@ command, with `*.png binary` in `.gitattributes`.
   that can fail, and makes a GPU block wait as any such operation does:
   write the bounded expression inside the brackets.
 - `bench/draws.sh` gains images, and "What a draw costs" their numbers
-  on the RTX 5090, the integrated Radeon and `llvmpipe`: images of 16
+  on the discrete GPU, the integrated GPU and `llvmpipe`: images of 16
   by 16 pixels, up to a million a frame, and ten thousand over an
   image that fills the window.
 
@@ -1422,8 +1422,8 @@ after "Text":
 
 ## Measured in planning
 
-From the planning probes, on the development machine: an RTX 5090
-(NVIDIA's driver), RADV on an integrated Radeon, and `llvmpipe`.
+From the planning probes, on the development machine: a discrete GPU
+(NVIDIA's driver), RADV on an integrated GPU, and `llvmpipe`.
 
 - **The rule.** The probe drew an image to a width and a height: `w /
   W` and `h / H`, divided exactly, stood where `scale` stands in this
@@ -1440,10 +1440,10 @@ From the planning probes, on the development machine: an RTX 5090
   the search is needed, are held to the rule by `window_drawn`.
 - Without the steps after the estimate RADV differed in 316 pictures.
   Finding the texel as `floor((px - x) * W / w)` differed in 233
-  pictures on the 5090 and 354 on RADV, most at whole positions and
+  pictures on the discrete GPU and 354 on RADV, most at whole positions and
   sizes: hence bounds and tests. A size of a texel computed with the
   device's division differed in 31 and 43: hence nothing is divided.
-- Without the barrier the 5090 and RADV fuse a product and a sum. The
+- Without the barrier the discrete GPU and RADV fuse a product and a sum. The
   NVIDIA compiler also regroups a chain of sums that the barrier on
   products does not guard; with the barrier on sums too, the pictures
   are the same and the cost is not measurable.
@@ -1454,12 +1454,12 @@ From the planning probes, on the development machine: an RTX 5090
   hence the search after the steps.
 - Mirrors as index arithmetic, and the color `(t * k + 127) / 255` in
   whole numbers, were identical on the three devices and equal to the
-  CPU. Translucent results kept 0009's allowance, the 5090 exact.
+  CPU. Translucent results kept 0009's allowance, the discrete GPU exact.
 - A record written by a compute shader rendered as the same record
   written by the CPU.
 - Texels in a storage buffer gave the same pictures as texels in a
   texture, at the same cost within a few percent for small images.
-  Over an image that fills the window the 5090 took 0.15 ms from a
+  Over an image that fills the window the discrete GPU took 0.15 ms from a
   storage buffer where it took 0.11 from a texture at 10,000 images,
   and 0.91 against 0.47 at 100,000; the other two devices did not
   differ.
@@ -1472,7 +1472,7 @@ From the planning probes, on the development machine: an RTX 5090
   opaque images of 16 by 16 pixels with a white color, texels in a
   texture:
 
-  | | RTX 5090 | RADV | `llvmpipe` |
+  | | Discrete GPU | RADV | `llvmpipe` |
   |---|---|---|---|
   | 10,000 images | 0.08 ms | 1.7 ms | 6.4 ms |
   | 100,000 images | 0.38 ms | 17 ms | 54 ms |
@@ -1524,15 +1524,15 @@ Implemented across the four slices in Midnight **0.12.0**.
   texels byte for byte.
 - **Pixels across devices:** `window_drawn` (152 runs of 19 programs,
   216 captures across window scales 1, 1.25, 1.5 and 2) passes on all
-  three devices: RTX 5090, RADV (via `VK_DRIVER_FILES`), and `llvmpipe`.
+  three devices: a discrete GPU, RADV (via `VK_DRIVER_FILES`), and `llvmpipe`.
   `image_stats` and `the_limit_of_texels` (33,554,432 texels = 128 MiB)
   pass on all three devices. `window_shown` and debug sanitizer /
   no-live-buffer checks pass inside `tests/window/compositor.sh` on both
   hardware and `llvmpipe`. `tsan_programs` (153 programs) and
   `nix flake check` pass cleanly.
 - **Measured draw costs (`bench/draws.sh`, `bench/draw_image.12am`):**
-  Recorded in `docs/language.md` ("What a draw costs") on RTX 5090,
-  integrated Radeon (RADV), and `llvmpipe` (16 by 16 opaque images up to
+  Recorded in `docs/language.md` ("What a draw costs") on a discrete GPU,
+  integrated GPU (RADV), and `llvmpipe` (16 by 16 opaque images up to
   1,000,000 per frame from both GPU and ordinary systems, plus 10,000
   over a 1920 by 1080 image).
 - **Criterion 15 (unchanged pre-0.12 output):** Across all 525
