@@ -62,9 +62,14 @@ window of 1920 by 1080, from a GPU system and from an ordinary one,
 `draw_text.12am`, which draws 0 to 100,000 characters of text from an
 ordinary system, `draw_image.12am`, which draws 0 to 1,000,000
 images of 16 by 16 pixels and 10,000 over a window-filling image, from a
-GPU system and from an ordinary one, and `draw_rotate.12am`, which draws
+GPU system and from an ordinary one, `draw_rotate.12am`, which draws
 10,000 to 1,000,000 upright and rotated 16 by 16 rectangles and images from a
-GPU system and from an ordinary one, with the window shown in the
+GPU system and from an ordinary one, `draw_lines.12am`, which draws 10,000
+lines of 400 pixels at 45 degrees, `draw_paint.12am`, which draws ellipses,
+tapered lines and gradients of about 16 by 16 pixels (a million gradient
+circles from a GPU system too), and `draw_light.12am`, which draws 1,000
+circles and a frame-filling rectangle laid over and as light, under
+`Filter::Crisp` and `Filter::Smooth`, with the window shown in the
 compositor of the window tests and headless, and prints the time per
 tick of each and their difference: what a frame of those draws adds to a
 tick. `VK_DRIVER_FILES` chooses the device.

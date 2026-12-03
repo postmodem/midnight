@@ -14,7 +14,14 @@
 # bench/draw_rotate.12am runs with 10,000, 100,000 and 1,000,000 upright and
 # rotated 16 by 16 rectangles and images, drawn by its GPU system and by an
 # ordinary one. Then bench/draw_lines.12am runs with 10,000 lines of 400
-# pixels at 45 degrees, 12 pixels wide, drawn by an ordinary system. Each
+# pixels at 45 degrees, 12 pixels wide, drawn by an ordinary system. Then
+# bench/draw_paint.12am runs with 10,000 and 100,000 turned ellipses,
+# tapered lines, and rectangles painted with Gradient.down and with
+# Gradient.out, 10,000 tapered lines painted with Gradient.out (two records
+# each), and 1,000,000 circles painted with Gradient.out, drawn by its GPU
+# system and by an ordinary one. Then bench/draw_light.12am runs with 1,000
+# circles laid over and as light, under Filter::Crisp and Filter::Smooth,
+# and with one rectangle that fills the frame, laid over and as light. Each
 # runs RUNS times (default 3) with its window shown and headless, and the
 # fastest run of each counts. A headless window makes no frame and runs
 # no render system, so "frame" is shown minus headless: the time a frame
@@ -156,5 +163,61 @@ for lines in 10000; do
   headless=$(best "$work/$name" headless)
   frame=$(awk -v a="$shown" -v b="$headless" 'BEGIN { printf "%.3f", a - b }')
   printf '%-18s %-11s %9s ms %9s ms %9s ms\n' "$lines" cpu "$shown" "$headless" "$frame"
+done
+printf '\n%-20s %-11s %12s %12s %12s\n' "paint (16 by 16)" "drawn by" shown headless frame
+for spec in \
+  10000:ellipse:cpu 100000:ellipse:cpu \
+  10000:taper:cpu 100000:taper:cpu \
+  10000:rect-down:cpu 100000:rect-down:cpu \
+  10000:rect-out:cpu 100000:rect-out:cpu \
+  10000:taper-out:cpu \
+  1000000:circle-out:gpu 1000000:circle-out:cpu; do
+  IFS=: read -r count kind side <<< "$spec"
+  case "$kind" in
+    ellipse) draw='Draw.ellipse(s.x + 8, s.y + 8, 8, 5, s.tint, angle: s.angle)' ;;
+    taper) draw='Draw.line(s.x, s.y, s.x + 16, s.y + 16, 4, s.tint, end_width: 1)' ;;
+    rect-down) draw='Draw.rect(s.x, s.y, 16, 16, Gradient.down(s.tint, EDGE))' ;;
+    rect-out) draw='Draw.rect(s.x, s.y, 16, 16, Gradient.out(s.tint, EDGE))' ;;
+    taper-out) draw='Draw.line(s.x, s.y, s.x + 16, s.y + 16, 4, Gradient.out(s.tint, EDGE), end_width: 1)' ;;
+    circle-out) draw='Draw.circle(s.x + 8, s.y + 8, 8, Gradient.out(s.tint, EDGE))' ;;
+  esac
+  name="draw_paint_${side}_${count}_${kind}"
+  header='render system show'
+  if [ "$side" = gpu ]; then
+    header='gpu render system show'
+  fi
+  sed -e "s/^SHAPES = .*/SHAPES = $count/" -e "s/^render system show/$header/" \
+    -e "s/^    Draw\..*/    $draw/" "$here/bench/draw_paint.12am" > "$work/$name.12am"
+  "${midnight[@]}" build "$work/$name.12am" -o "$work/$name"
+  shown=$(best "$work/$name" "")
+  headless=$(best "$work/$name" headless)
+  frame=$(awk -v a="$shown" -v b="$headless" 'BEGIN { printf "%.3f", a - b }')
+  printf '%-20s %-11s %9s ms %9s ms %9s ms\n' "$count:$kind" "$side" "$shown" "$headless" "$frame"
+done
+printf '\n%-20s %-11s %12s %12s %12s\n' light "drawn by" shown headless frame
+for spec in \
+  1000:over:Crisp 1000:add:Crisp \
+  1000:over:Smooth 1000:add:Smooth \
+  full:over:Crisp full:add:Crisp; do
+  IFS=: read -r count blend filter <<< "$spec"
+  full=false
+  lights=$count
+  if [ "$count" = full ]; then
+    full=true
+    lights=0
+  fi
+  mode=Add
+  if [ "$blend" = over ]; then
+    mode=Over
+  fi
+  name="draw_light_${count}_${blend}_${filter}"
+  sed -e "s/^LIGHTS = .*/LIGHTS = $lights/" -e "s/^FULL = .*/FULL = $full/" \
+    -e "s/filter: Filter::Crisp, blend: Blend::Add/filter: Filter::$filter, blend: Blend::$mode/" \
+    "$here/bench/draw_light.12am" > "$work/$name.12am"
+  "${midnight[@]}" build "$work/$name.12am" -o "$work/$name"
+  shown=$(best "$work/$name" "")
+  headless=$(best "$work/$name" headless)
+  frame=$(awk -v a="$shown" -v b="$headless" 'BEGIN { printf "%.3f", a - b }')
+  printf '%-20s %-11s %9s ms %9s ms %9s ms\n' "$count:$blend:$filter" cpu "$shown" "$headless" "$frame"
 done
 echo "device: $device"

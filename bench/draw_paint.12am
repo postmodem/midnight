@@ -1,0 +1,46 @@
+# SHAPES draws of about 16 by 16 points, each the statement in the render
+# system below, drawn by a render system in a window of 1920 by 1080 at a
+# scale of 1, for TICKS ticks with no pause between them. Prints the time
+# per tick.
+#
+# bench/draws.sh runs it with SHAPES set to several numbers and the draw
+# statement replaced by each shape and paint it measures (ellipses, tapered
+# lines, gradients), shown in the compositor of the window tests and
+# headless, and again with the system made a GPU render system.
+
+SHAPES = 10_000
+TICKS = 200
+EDGE = Color(30, 40, 90)
+
+component Spot
+  x: Float32
+  y: Float32
+  angle: Float32
+  tint: Color
+end
+
+render system show
+  every Spot do |s|
+    Draw.ellipse(s.x + 8, s.y + 8, 8, 5, s.tint, angle: s.angle)
+  end
+end
+
+Time.dt = 0.0
+Window.open("Draw paint", 1920, 1080)
+SHAPES.times do |i|
+  spawn Spot((i * 37) % 1904, (i * 101) % 1064, (i % 64) * 0.1, Color(90 + i % 160, 200 - i % 120, 120))
+end
+
+# The first ticks build the pipelines and send the spots.
+10.times do
+  World.tick
+end
+
+start = clock
+TICKS.times do
+  World.tick
+end
+seconds = clock - start
+
+puts "shapes: #{SHAPES}"
+puts "ms_per_tick: #{(seconds * 1000 / TICKS).round(3)}"

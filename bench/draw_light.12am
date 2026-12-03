@@ -1,0 +1,51 @@
+# LIGHTS circles of radius 32 points in a light system of their own layer,
+# over a frame-filling rectangle, in a window of 1920 by 1080 at a scale of
+# 1, for TICKS ticks with no pause between them; with FULL, one light
+# rectangle that fills the frame instead. Prints the time per tick.
+#
+# bench/draws.sh runs it with the light system under Filter::Crisp and
+# Filter::Smooth, and with its blend: made Blend::Over, so the same circles
+# are laid over, shown in the compositor of the window tests and headless.
+
+LIGHTS = 1_000
+FULL = false
+TICKS = 200
+
+component Lamp
+  x: Float32
+  y: Float32
+end
+
+render system ground, layer: 0
+  Draw.rect(0, 0, 1920, 1080, Color(20, 30, 50))
+end
+
+render system lights, layer: 1, filter: Filter::Crisp, blend: Blend::Add
+  if FULL
+    Draw.rect(0, 0, 1920, 1080, Color(255, 220, 160, 60))
+  else
+    every Lamp do |lamp|
+      Draw.circle(lamp.x, lamp.y, 32, Color(255, 200, 120, 60))
+    end
+  end
+end
+
+Time.dt = 0.0
+Window.open("Draw light", 1920, 1080)
+LIGHTS.times do |i|
+  spawn Lamp(32 + (i * 37) % 1856, 32 + (i * 101) % 1016)
+end
+
+# The first ticks build the pipelines and the light target.
+10.times do
+  World.tick
+end
+
+start = clock
+TICKS.times do
+  World.tick
+end
+seconds = clock - start
+
+puts "lights: #{LIGHTS}"
+puts "ms_per_tick: #{(seconds * 1000 / TICKS).round(3)}"
