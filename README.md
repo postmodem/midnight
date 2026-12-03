@@ -122,19 +122,23 @@ on every device and on the CPU, at a cost in speed. `Math.sin`, `Math.cos`,
 logical scaling (`View.fit`, `View.integer`, `View.expand`), letterboxing, and
 filtering (`Filter::Crisp`, `Filter::Pixel`, `Filter::Smooth`), and read-only
 `render system`s draw each frame at the display's refresh rate—with optional
-`when:`, `layer:`, `camera:` (`Camera2D`), and `filter:` header clauses and
-`Time.alpha` interpolation (`Math.lerp`, `Math.lerp_angle`). Six statements
-draw: four shapes (`Draw.rect`, `Draw.circle`, `Draw.line`, `Draw.triangle`),
-`Draw.text` in a built-in pixel font,
+`when:`, `layer:`, `camera:` (`Camera2D`), `filter:` and `blend:` header
+clauses and `Time.alpha` interpolation (`Math.lerp`, `Math.lerp_angle`). Seven
+statements draw: five shapes (`Draw.rect`, `Draw.circle`, `Draw.ellipse`,
+`Draw.line`, which tapers with `end_width:` into a branch with no seam, and
+`Draw.triangle`), `Draw.text` in a built-in pixel font,
 [monogram](https://datagoblin.itch.io/monogram), whose characters all have
 one width so a score is centered with arithmetic, and `Draw.image` for PNG
 images, sprite sheets (`Image`, `Sheet`) and small inline pictures declared
 at the top level and checked when the program is built. Images support
-mirrors and quarter turns (`.turn_cw`, `.turn_ccw`, `.turn_180`), `Draw.image`
-and `Draw.rect` accept an optional `angle:` in radians clockwise around the
-center, and every `Draw.*` statement accepts an optional `z:` sort key on the
-CPU. Shapes and images work in `gpu render system`s too (including `layer:`,
-`camera:`, and `filter:`), where nothing travels back to the CPU.
+mirrors and quarter turns (`.turn_cw`, `.turn_ccw`, `.turn_180`), `Draw.image`,
+`Draw.rect` and `Draw.ellipse` accept an optional `angle:` in radians clockwise
+around the center, and every `Draw.*` statement accepts an optional `z:` sort
+key on the CPU. A shape can be painted with a `Gradient` instead of a `Color`
+(a sky with no bands, a branch shaded round), exactly and dithered, and a
+system with `blend: Blend::Add` adds light, so a sun glows without rings.
+Shapes and images work in `gpu render system`s too (including `layer:`,
+`camera:`, `filter:` and `blend:`), where nothing travels back to the CPU.
 
 ```ruby
 render system show
@@ -192,13 +196,15 @@ nix run . -- run examples/nbody.12am
 # Windows: 100,000 points moved and drawn on the GPU, a mode-gated spark
 # fountain using `when:` guards, a window whose color follows the pointer,
 # moths drawn toward a lamp following the mouse, cars drifting around a course
-# with turned tiles and angled skid marks, and a game: catch falling stars with
-# the arrow keys (Escape ends each)
+# with turned tiles and angled skid marks, a tree swaying in the wind under a
+# glowing sun, and a game: catch falling stars with the arrow keys (Escape
+# ends each)
 nix run . -- run examples/flock.12am
 nix run . -- run examples/sparks.12am
 nix run . -- run examples/input.12am
 nix run . -- run examples/moths.12am
 nix run . -- run examples/drift.12am
+nix run . -- run examples/tree.12am
 nix run . -- run examples/catch.12am
 
 # The same kind of program headless: each frame printed as the
@@ -299,12 +305,12 @@ run them.
 
 ## Status
 
-Midnight is at 0.18 and young. Until 1.0 a better syntax is worth a
+Midnight is at 0.19 and young. Until 1.0 a better syntax is worth a
 breaking change, and every spec that changes the language raises the
 minor version.
 
 There is no sound or 3D yet, and no files or command-line arguments.
-[Not in 0.18](docs/language.md#not-in-018) lists everything the language
+[Not in 0.19](docs/language.md#not-in-019) lists everything the language
 leaves out.
 
 It is tested on `x86_64-linux`: GPU systems on an NVIDIA device, on an AMD

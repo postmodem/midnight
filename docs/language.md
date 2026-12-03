@@ -1,6 +1,6 @@
 # The Midnight language
 
-This is Midnight 0.18.
+This is Midnight 0.19.
 
 Midnight is a compiled, statically typed language for games and
 simulations, built around the entity-component-system (ECS) pattern. Its
@@ -15,7 +15,7 @@ compiler and this document disagree, one of them has a bug.
 - [Entities](#entities) · [Queries](#queries) · [Structural changes inside `every`](#structural-changes-inside-every) · [Systems and ticks](#systems-and-ticks) · [Events](#events) · [Built-ins](#built-ins) · [Programs and files](#programs-and-files)
 - [Driving](#driving) · [The window](#the-window) · [The view](#the-view) · [Drawing](#drawing) · [Keyboard and mouse](#keyboard-and-mouse)
 - [GPU systems](#gpu-systems) · [Several cores](#several-cores) · [What things cost](#what-things-cost)
-- [Errors](#errors) · [Grammar](#grammar) · [Not in 0.18](#not-in-018) · [Specs](#specs)
+- [Errors](#errors) · [Grammar](#grammar) · [Not in 0.19](#not-in-019) · [Specs](#specs)
 
 ## A first program
 
@@ -472,9 +472,10 @@ be left out: by name in the keyword form, or from the end in the positional
 form. `Vec2()` uses every default.
 
 **Defaults** are constant expressions: literals, constants, enum variants,
-operators, constructors, `Color.hex(…)`, list literals, `Entity.none`,
-`Image()`, constant expressions of images and sheets, and `Math` functions and
-constants.
+operators, constructors, `Color.hex(…)`, the color helpers `c.scale(f)`,
+`Color.lerp(a, b, t)` and `c.with_alpha(a)`, `Gradient.down`, `Gradient.right`
+and `Gradient.out`, list literals, `Entity.none`, `Image()`, constant
+expressions of images and sheets, and `Math` functions and constants.
 
 **Methods.** Inside a method, the fields of the receiver are in scope by name
 and `self` is the whole value. Methods cannot modify the receiver; a method
@@ -565,8 +566,10 @@ three image and sheet declaration forms: `Image(path)`,
 (see [Images](#images)). Those three forms stand as the whole value of a
 top-level constant and nowhere else.
 
-Constant expressions also include `Color.hex(…)`, `Image()`, an image
-constant, `SHEET[i]` with a constant-expression index, `SHEET.first` and
+Constant expressions also include `Color.hex(…)`, the color helpers
+(`c.scale(f)`, `Color.lerp(a, b, t)` and `c.with_alpha(a)`) and the
+constructors of a `Gradient` (`Gradient.down(a, b)`, `right`, `out`) when
+their arguments are constant expressions, `Image()`, an image constant, `SHEET[i]` with a constant-expression index, `SHEET.first` and
 `SHEET.last`, mirrors (`.flip_x`, `.flip_y`) and quarter turns (`.turn_cw`,
 `.turn_ccw`, `.turn_180`) of any of these, a sheet's `frames`, `columns` and
 `rows`, and `width` or `height` of any of them. Indexing a list constant is
@@ -724,7 +727,7 @@ read-only and are the only place `Draw.*` statements and `Time.alpha` may be
 used (directly or through helper `def`s reachable only from render systems);
 see [Drawing](#drawing).
 
-### System header clauses (`when:`, `layer:`, `camera:`, `filter:`)
+### System header clauses (`when:`, `layer:`, `camera:`, `filter:`, `blend:`)
 
 Any system declaration—simulation or render, CPU or GPU—may carry optional
 comma-separated clauses after the system name:
@@ -743,14 +746,37 @@ end
 render system draw_world, layer: 0, camera: world_cam, filter: Filter::Pixel
   Draw.circle(0, 0, 12, Color(255, 220, 80))
 end
+
+render system sun_glow, layer: 1, blend: Blend::Add
+  Draw.circle(380, 60, 90, Gradient.out(Color(255, 236, 190, 150), Color(255, 236, 190, 0)))
+end
 ```
 
 - **Simulation systems** accept `, when: EXPR` (`Bool`) only. Writing `layer:`,
-  `camera:`, or `filter:` on a simulation system is a compile error.
+  `camera:`, `filter:` or `blend:` on a simulation system is a compile error.
 - **Render systems** (`render system`, `gpu render system`,
   `strict gpu render system`) accept any subset of `, when: EXPR` (`Bool`),
-  `, layer: EXPR` (`Int`), `, camera: EXPR` (`Camera2D`), and `, filter: EXPR`
-  (`Filter`), in any order, at most one of each.
+  `, layer: EXPR` (`Int`), `, camera: EXPR` (`Camera2D`), `, filter: EXPR`
+  (`Filter`) and `, blend: EXPR` (`Blend`), in any order, at most one of each.
+- **`blend:`** takes a constant expression of the built-in enum `Blend`:
+  `Blend::Add`, `Blend::Over`, or a constant that holds one; anything else,
+  a call or a variable included, is the error `` `blend:` takes a constant ``. It is
+  not evaluated while the program runs: the system has its blend before its
+  `when:` runs. `blend: Blend::Over` means what leaving the clause out
+  means, and compiles to the same code. A system whose blend is `Add` is a
+  **light system** and each of its draws a **light draw**: it adds light at
+  the end of its layer (see [Light](#light)). `blend` is a clause name only
+  where `:` follows, so a variable or field named `blend` still compiles.
+- **A light system draws shapes, without `z:`.** In a light system, and in
+  a render-only helper `def` while a light system calls it (directly or
+  through other `def`s), a draw with `z:`, `Draw.text` and `Draw.image` are
+  compile errors at the draw, with a note naming the light system and the
+  call that reaches the `def`: a light adds after every draw of its layer,
+  so it has no place among them to sort into. A `def` that a light system
+  and a system without light both call is an error for the light system's
+  calls only. A light system may use `when:`, `layer:`, `camera:` and
+  `filter:`, every shape statement with a `Color` or a `Gradient`, `angle:`
+  and `end_width:`, and `every` loops on several cores or on the GPU.
 - Every clause begins with a comma after the system name (and between clauses)
   on the system header line; a clause's expression may span lines inside
   parentheses or after a binary operator, as everywhere.
@@ -762,7 +788,8 @@ end
   downloads and leaving pending events untouched. When `when:` is `true` (or
   absent), any `layer:`, `camera:`, and `filter:` clauses evaluate left to right
   in source order before the body runs; omitted clauses reset to their defaults
-  (`layer: 0`, screen/view space, `View.filter`) on every render system.
+  (`layer: 0`, screen/view space, `View.filter`, `Blend::Over`) on every
+  render system.
 - Every header clause runs on the CPU in 64-bit ordinary Midnight, even on
   `gpu system`, `strict gpu system`, `gpu render system`, and `strict gpu
   render system`—so `World.count`, `Keyboard.*`, `Mouse.*`, `Window.*`,
@@ -1058,12 +1085,13 @@ it was resized or closed, and show a frame at the end of every tick. A
 frame is the window's background color with the shapes, text and images the
 tick drew over it: see [Drawing](#drawing).
 
-The names `Window`, `View`, `Camera2D`, `Filter`, `Color`, `Image`, `Sheet`,
-`WindowResized` and `WindowClosed` are built in and can't be declared by a
-program. A program that names `Window`, `View`, one of the two events, `Draw`,
-or something of the [keyboard and the mouse](#keyboard-and-mouse) other than
-the enums `Key` and `MouseButton` **has a window**. `Color`, `Camera2D`, and
-`Filter` alone are plain value types (as `Key` and `MouseButton` are), and
+The names `Window`, `View`, `Camera2D`, `Filter`, `Color`, `Gradient`,
+`Blend`, `Image`, `Sheet`, `WindowResized` and `WindowClosed` are built in
+and can't be declared by a program. A program that names `Window`, `View`,
+one of the two events, `Draw`, or something of the
+[keyboard and the mouse](#keyboard-and-mouse) other than the enums `Key` and
+`MouseButton` **has a window**. `Color`, `Gradient`, `Camera2D`, `Filter`
+and `Blend` alone are plain value types (as `Key` and `MouseButton` are), and
 `Image` and `Sheet` alone do not give a program a window either; a `Draw.image`
 statement does, as every draw does. A name counts where it stands for the
 built-in: an enum variant spelled the same, declared in an `enum` or written
@@ -1100,6 +1128,81 @@ time, so it is a constant expression and works everywhere `Color(…)`
 works: standalone programs without a window, constants, field defaults,
 written picture palettes, split loops on several cores, and GPU systems
 (strict and non-strict).
+
+**Color helpers** make a color from colors:
+
+| Expression | Type | Meaning |
+| --- | --- | --- |
+| `c.scale(f)` | `Color` | `r`, `g` and `b` each multiplied by `f` (`Float`), rounded and limited to 0..255; `a` kept. |
+| `Color.lerp(a, b, t)` | `Color` | Each of `r`, `g`, `b` and `a` is `Math.lerp` of the two colors' bytes (as `Float`s) by `t` (`Float`), rounded and limited to 0..255. |
+| `c.with_alpha(a)` | `Color` | `c` with its `a` set to `a` (`Int`) limited to 0..255. |
+
+- "Rounded" is `x.round`: to the nearest whole number, halves away from
+  zero. "Limited" is a clamp to 0..255. A product or an interpolation that
+  is NaN gives 0. So `Color(10, 20, 30, 40).scale(0.5)` is
+  `Color(5, 10, 15, 40)`, `Color(255, 0, 0).scale(2.0)` is
+  `Color(255, 0, 0, 255)`, and
+  `Color.lerp(Color(0, 0, 0), Color(255, 255, 255), 0.5)` is
+  `Color(128, 128, 128, 255)` (127.5 rounds up).
+- `t` is not limited before `Math.lerp`: `Color.lerp(a, b, 1.5)`
+  extrapolates, then each byte is limited.
+- The arithmetic is that of the code they stand in: 64-bit in ordinary
+  code and constants, 32-bit in a GPU block, under the strict rules in a
+  strict GPU system. None of the three can fail, so in a GPU block they
+  never make the block wait, unlike a `Color(…)` built from numbers the
+  compiler cannot bound.
+- All three are constant expressions when their arguments are, and work in
+  split loops on several cores, header clauses, render systems and GPU
+  blocks. `c.with_alpha` takes an `Int`: alpha is a byte from 0 to 255.
+- `c.scale(0.7)` darkens and keeps alpha;
+  `Color.lerp(c, Color(255, 255, 255, c.a), 0.3)` lightens and keeps alpha.
+
+**`Gradient`** is a plain value that paints a shape with two colors, made
+only by its three constructors, which cannot fail:
+
+```ruby
+SKY = Gradient.down(Color(70, 110, 180), Color(220, 220, 230))
+GLOW = Gradient.out(Color(255, 236, 190, 150), Color(255, 236, 190, 0))
+FADE = Gradient.right(Color(0, 0, 0, 200), Color(0, 0, 0, 0))
+```
+
+| Constructor | First color | Second color |
+| --- | --- | --- |
+| `Gradient.down(top, bottom)` | at the top of the shape's box | at the bottom |
+| `Gradient.right(left, right)` | at the left of the box | at the right |
+| `Gradient.out(center, edge)` | at the center of the box | at its edge |
+
+- A `Gradient` may be a constant, a local, a field of a struct, component,
+  resource or event, a list element, a parameter or a result, and in a GPU
+  block it follows the rules of `Color` (built, held in locals, read from a
+  component, a constant or a resource field).
+- `==` and `!=` compare both colors and the direction. `to_s` writes the
+  constructor with each color as `to_s` writes a `Color`:
+  `Gradient.down(Color(r: 70, g: 110, b: 180, a: 255), Color(r: 220, g: 220, b: 230, a: 255))`.
+- Its fields cannot be read by name (``unknown field `from` for `Gradient` ``:
+  keep the colors it is made from in constants), and `Gradient(…)` is an
+  error naming the three constructors. All-zero bytes are
+  `Gradient.down(Color(0, 0, 0, 0), Color(0, 0, 0, 0))`, which paints
+  nothing.
+- A `Gradient` stands only as the color of `Draw.rect`, `Draw.circle`,
+  `Draw.ellipse`, `Draw.line` and `Draw.triangle`. `Draw.text`,
+  `Draw.image`, `Window.background` and `View.letterbox` take a `Color`.
+  How a shape is painted with one is in [Gradients](#gradients).
+
+**`Blend`** is the built-in enum of the `blend:` header clause of a render
+system, as if declared
+
+```ruby
+enum Blend
+  Over
+  Add
+end
+```
+
+`Over`, the default and the value of all-zero bytes, lays each draw over
+what is under it; `Add` makes the system's draws add light (see
+[Light](#light)). `Gradient` and `Blend` are put into a program only when
+its source names them (or, for `Blend`, writes a `blend:` clause).
 
 **`Window`** is a resource with one instance, like `Time`:
 
@@ -1469,35 +1572,49 @@ World.run
 
 A program draws with statements inside `render system` (and `gpu render system`
 / `strict gpu render system`). Render systems may carry comma-separated header
-clauses `when:`, `layer:`, `camera:`, and `filter:` (see
-[System header clauses (`when:`, `layer:`, `camera:`, `filter:`)](#system-header-clauses-when-layer-camera-filter));
+clauses `when:`, `layer:`, `camera:`, `filter:` and `blend:` (see
+[System header clauses (`when:`, `layer:`, `camera:`, `filter:`, `blend:`)](#system-header-clauses-when-layer-camera-filter-blend));
 any render system header clause may read `Time.alpha` (which prevents decoupled
 `World.run` from skipping 0-tick frames) but may not call `Draw.*`. `Draw.rect`,
-`Draw.circle`, `Draw.line`, `Draw.triangle`, `Draw.text` and `Draw.image` each
-add one shape, text or image to the current render pass's frame. Nothing is
-drawn that the source does not draw, and each render system starts with its own
-explicit or default `(layer, camera, filter)` state rather than inheriting
-state from an earlier system.
+`Draw.circle`, `Draw.ellipse`, `Draw.line`, `Draw.triangle`, `Draw.text` and
+`Draw.image` each add one shape, text or image to the current render pass's
+frame. Nothing is drawn that the source does not draw, and each render system
+starts with its own explicit or default `(layer, camera, filter, blend)` state
+rather than inheriting state from an earlier system.
 
 `Draw` is a built-in name and can't be declared by a program. A program
 that names it has a window (see [The window](#the-window)). `Draw` is not
-a value and has no fields. Its members are six statements:
+a value and has no fields. Its members are seven statements:
 
 | Statement | Draws |
 | --------- | ----- |
 | `Draw.rect(x, y, width, height, color)` | The rectangle whose top left corner is at `x`, `y`, `width` wide and `height` high; takes optional trailing `angle: a` and/or `z: key`. |
 | `Draw.circle(x, y, radius, color)` | The disc around `x`, `y`; takes optional trailing `z: key`. |
-| `Draw.line(x1, y1, x2, y2, width, color)` | The line from `x1`, `y1` to `x2`, `y2`, `width` thick, with round ends; takes optional trailing `z: key`. |
+| `Draw.ellipse(x, y, rx, ry, color)` | The ellipse centered at `x`, `y`, `rx` across and `ry` down from its center; takes optional trailing `angle: a` (around its center) and/or `z: key`. |
+| `Draw.line(x1, y1, x2, y2, width, color)` | The line from `x1`, `y1` to `x2`, `y2`, `width` thick, with round ends; takes optional trailing `end_width: w` and/or `z: key`. |
 | `Draw.triangle(x1, y1, x2, y2, x3, y3, color)` | The triangle with those corners, in either direction; takes optional trailing `z: key`. |
 | `Draw.text(x, y, text, size, color)` | The text whose first character's cell has its top left corner at `x`, `y`, in lines `size` high; takes optional trailing `z: key` (see [Text](#text)). |
 | `Draw.image(x, y, image, scale, color)` | The image whose top left corner is at `x`, `y`, each texel `scale` square, multiplied by `color`; takes optional trailing `angle: a` and/or `z: key` (see [Images](#images)). |
 
 - Every positional argument of a shape but the last is a `Float`; `Draw.text`
   takes a `String` third, and `Draw.image` takes an `Image` third. `color` is
-  a `Color`. All six statements accept an optional trailing named `z:` (`Float`,
-  stored as 32-bit `Float` for sorting within the draw's layer; CPU render
-  systems only), and `Draw.rect` and `Draw.image` also accept `angle:` (`Float`,
-  in either order with `z:`). An `Int` converts to `Float` as everywhere.
+  a `Color`, or, for the five shapes, a `Gradient` (see
+  [Gradients](#gradients)). All seven statements accept an optional trailing
+  named `z:` (`Float`, stored as 32-bit `Float` for sorting within the draw's
+  layer; CPU render systems without `blend: Blend::Add` only); `Draw.rect`,
+  `Draw.ellipse` and `Draw.image` also accept `angle:` (`Float`), and
+  `Draw.line` accepts `end_width:` (`Float`), each in either order with `z:`.
+  An `Int` converts to `Float` as everywhere.
+- **The tapered line.** `Draw.line(x1, y1, x2, y2, width, color, end_width: w)`
+  draws a disc of diameter `width` around the first end, a disc of diameter
+  `w` around the second, and everything between the lines that touch both,
+  as one shape with one coverage test, so a branch drawn with it has no
+  seam. An end whose width is 0 ends in a point. It is a shape of its own
+  even when `w` equals `width`; the line without `end_width:` is the line
+  of 0.18 exactly.
+- **The ellipse.** `Draw.ellipse` with `rx` equal to `ry` is an ellipse,
+  tested by the ellipse's formula; it may differ from `Draw.circle` at a
+  pixel whose center lies within a rounding step of the rim.
 - Positions and sizes are in **view coordinates** (or world coordinates inside
   a render system with `, camera:`), `x` to the right and `y` down: the space
   of `Mouse.x`, `Mouse.y`, `View.width` and `View.height`. A shape or image
@@ -1505,23 +1622,29 @@ a value and has no fields. Its members are six statements:
   viewport rectangle.
 - Each is a statement: it has no value. It is written with its
   parentheses and every positional argument by position; only `angle:` (on
-  `Draw.rect` and `Draw.image`) and `z:` (on all six) are given by name after
-  the positional arguments, evaluated strictly in written order.
+  `Draw.rect`, `Draw.ellipse` and `Draw.image`), `end_width:` (on
+  `Draw.line`) and `z:` (on all seven) are given by name after the
+  positional arguments, each at most once, evaluated strictly in written
+  order.
 - A `width`, a `height`, a `radius`, a `size` or a `scale` that is not
-  greater than zero draws nothing, and so do the empty image, a draw
-  with a NaN among its numbers, a `Draw.rect` or `Draw.image` whose
-  `angle` is `NaN`, `Infinity` or `-Infinity`, and a draw whose `z:` is `NaN`.
+  greater than zero draws nothing, and so do an ellipse whose `rx` or `ry`
+  is not greater than zero, a tapered line whose `width` or `end_width` is
+  below zero or both of them zero, the empty image, a draw
+  with a NaN among its numbers, a `Draw.rect`, `Draw.ellipse` or
+  `Draw.image` whose `angle` is `NaN`, `Infinity` or `-Infinity`, and a draw
+  whose `z:` is `NaN`.
   None is an error while the program runs; a `scale` written as a number
   literal below zero is a compile error that says to mirror with `flip_x` or
   `flip_y`.
-- The numbers of a draw, `angle` and `z` included, are kept as 32-bit `Float`s,
-  each rounded to the nearest when the statement runs.
+- The numbers of a draw, `angle`, `end_width` and `z` included, are kept as
+  32-bit `Float`s, each rounded to the nearest when the statement runs.
 
-**Rotation.** `Draw.rect` and `Draw.image` take an optional trailing named
-argument `angle:`:
+**Rotation.** `Draw.rect`, `Draw.ellipse` and `Draw.image` take an optional
+trailing named argument `angle:`:
 
 ```ruby
 Draw.rect(x, y, width, height, color, angle: a)
+Draw.ellipse(x, y, rx, ry, color, angle: a)
 Draw.image(x, y, image, scale, color, angle: a)
 ```
 
@@ -1536,21 +1659,22 @@ Draw.image(x, y, image, scale, color, angle: a)
   `(x + image.width * scale * 0.5, y + image.height * scale * 0.5)` for
   `Draw.image`. An entity stored by its center subtracts half the box size:
   `Draw.image(e.x - img.width * scale * 0.5, e.y - img.height * scale * 0.5, img, scale, WHITE, angle: e.angle)`.
+  An ellipse is centered already and turns around `(x, y)`.
 - Quarter turns and `angle:` are orthogonal: `Draw.image(x, y, BAR.turn_cw, 2, WHITE, angle: a)`
   places the turned box (`BAR.height * 2` wide by `BAR.width * 2` high) at
   `(x, y)` and rotates that box around its center.
 - Arguments evaluate left to right: the five positional arguments first, then
   `angle`. A runtime error in an earlier argument (such as an out-of-range
   sheet index in `image`) stops the program before `angle` is evaluated.
-- Rotated `Draw.rect` and `Draw.image` are allowed everywhere the upright
-  statements are: `render system`s, render-only helper `def`s, independent
-  loops on several cores inside `render system`s, and `gpu render system`s
-  (strict and non-strict).
-- `angle: 0` draws identically to the upright statement. A non-finite `angle`
-  (`NaN`, `Infinity` or `-Infinity`) covers no pixels and is not a runtime
-  error.
+- Rotated `Draw.rect`, `Draw.ellipse` and `Draw.image`, and tapered lines,
+  are allowed everywhere the other draws are: `render system`s, render-only
+  helper `def`s, independent loops on several cores inside `render system`s,
+  and `gpu render system`s (strict and non-strict).
+- `angle: 0`, `angle: -0.0` and a subnormal `angle` draw identically to the
+  upright statement. A non-finite `angle` (`NaN`, `Infinity` or `-Infinity`)
+  covers no pixels and is not a runtime error.
 - `Draw.circle`, `Draw.line`, `Draw.triangle` and `Draw.text` take no
-  `angle:` (a compile error).
+  `angle:` (a compile error), and only `Draw.line` takes `end_width:`.
 
 **Where and read-only rules.** `Draw.*` statements and `Time.alpha` may appear
 only inside a render system (`render system`, `gpu render system`,
@@ -1612,9 +1736,13 @@ order**:
 4. **Split loops:** CPU `every` loops drawing with `z:` remain independent and
    run on several cores (`cores` in `midnight loops`), producing bit-identical
    order to one thread.
+5. **Light:** the draws of a light system take their place in this order like
+   any draw (at `z: 0.0` in a layer where a draw has `z:`), but their light is
+   laid onto the frame at the end of their layer, after every other draw of
+   it (see [Light](#light)).
 
 A draw is added when its arguments have been evaluated (strictly left to right
-in written order, including `angle:` and `z:`): in `Draw.rect(f, 0, 8, 8, c)`,
+in written order, including `angle:`, `end_width:` and `z:`): in `Draw.rect(f, 0, 8, 8, c)`,
 what `f` draws comes before the rectangle.
 
 The visiting order of a query is deterministic and not specified (see
@@ -1646,17 +1774,24 @@ error: nothing opens a window for `Draw.rect` to draw in
 ```
 
 The compiler knows the names other toolkits give these calls. `Draw.rectangle`,
-`Draw.ellipse`, `Draw.sprite`, `Draw.rect_rotated`, `Draw.rotated_rect`,
-`Draw.rect_pro`, `Draw.image_rotated`, `Draw.rotated_image`,
-`Draw.sprite_rotated`, `Draw.image_ex`, `Draw.texture_pro`, `draw_circle`,
-`fill_rect`, `load_image`, and a `Circle` or `Sprite` that is constructed or
-spawned are errors that name the statement or declaration to write (see
-[Text](#text) and [Images](#images) for the rest). So are passing a sixth
-positional argument for the angle instead of `angle:`, putting a named option
-before a positional argument, writing options such as `rotation:`, `rot:`,
+`Draw.oval`, `Draw.ellipse_rotated`, `Draw.sprite`, `Draw.rect_rotated`,
+`Draw.rotated_rect`, `Draw.rect_pro`, `Draw.image_rotated`,
+`Draw.rotated_image`, `Draw.sprite_rotated`, `Draw.image_ex`,
+`Draw.texture_pro`, `Draw.polygon`, `Draw.poly`, `Draw.quad`, `Draw.path`,
+`Draw.curve`, `Draw.bezier`, `Draw.spline`, `Draw.arc`, `Draw.capsule`,
+`Draw.taper`, `Draw.stroke`, `Draw.gradient` and its kin, `Draw.light`,
+`Draw.glow`, `Draw.blend` and its kin, `draw_circle`, `fill_rect`,
+`load_image`, and a `Circle` or `Sprite` that is constructed or spawned are
+errors that name the statement, value or clause to write (see [Text](#text)
+and [Images](#images) for the rest). So are passing a sixth positional
+argument for the angle instead of `angle:`, putting a named option before a
+positional argument, writing options such as `rotation:`, `rot:`,
 `degrees:`, `deg:`, `pivot:`, `origin:`, `center:`, `anchor:` or `flip_x:`,
-giving `angle:` on `Draw.circle`, `Draw.line`, `Draw.triangle` or `Draw.text`,
-and giving a color first, which says the color goes last:
+giving `angle:` on `Draw.circle`, `Draw.line`, `Draw.triangle` or
+`Draw.text`, giving `end_width:` on any draw but `Draw.line`, writing a
+second width as `taper:`, `width2:`, `tip_width:`, `to_width:`, `end:`,
+`w2:` or `width_end:`, writing `blend:` on a draw, and giving a color first,
+which says the color goes last:
 
 ```
 error: `Draw.circle` takes its color last
@@ -1683,8 +1818,9 @@ render system with `, camera:`, world coordinates map through the camera's
 - **Under `Filter::Pixel` and `Filter::Smooth`:** Shapes compute pixel-space
   analytic coverage in `[0, 1]` directly from the physical pixel center (box
   area for upright and rotated rectangles, radial coverage for circles and
-  capsule lines, exact Sutherland-Hodgman polygon area for triangles), and
-  composite via premultiplied alpha-over. Images sample a 2×2 premultiplied
+  capsule lines, exact Sutherland-Hodgman polygon area for triangles, and
+  the forms of [Smoothed ellipses and tapered lines](#smoothed-ellipses-and-tapered-lines)),
+  and composite via premultiplied alpha-over. Images sample a 2×2 premultiplied
   neighborhood clamped strictly to the image or sheet cell (preventing sprite
   sheet bleed and dark transparent halos) with sharp-bilinear weights under
   `Filter::Pixel` and bilinear weights under `Filter::Smooth`, multiplied by
@@ -1712,6 +1848,15 @@ render system with `, camera:`, world coordinates map through the camera's
   edges counting for the left or the top one of the two, and the pixels of
   a circle of radius `width / 2` around each end. A line whose ends are
   the same point is that circle.
+- **Ellipse.** Inside when the center, taken relative to `x`, `y` and,
+  with `angle:`, turned back by `angle`, lies inside the ellipse of
+  semi-axes `rx` and `ry`.
+- **Tapered line.** Inside when the center is in the disc of diameter
+  `width` around the first end, in the disc of diameter `end_width` around
+  the second, or between them: in the union of the discs around the points
+  of the line, each point's radius going evenly from the first to the
+  second. When one disc holds the other the larger disc alone is the shape,
+  and a tapered line whose ends are the same point is the larger disc.
 
 So at a scale of 1 `Draw.rect(10, 20, 30, 5, c)` covers exactly columns 10
 to 39 of rows 20 to 24. Two rectangles of which the second's `x` is the
@@ -1724,12 +1869,14 @@ row 9, whose centers lie at 9.5 on the upper of its two long edges.
 on its own, on the numbers as the draw keeps them. `(px, py)` is the
 center.
 
-- **Nothing.** A draw covers no pixel when one of its numbers is a NaN;
-  when a rotated `Draw.rect` or `Draw.image` has an `angle` that is `NaN`,
-  `Infinity` or `-Infinity`; when a rectangle's `width` or `height`, a
-  circle's `radius`, a line's `width`, a text's `size` or an image's `scale`
-  is not greater than zero; when a triangle's `w`, below, is zero; when a
-  text is empty; and when an image is empty. Which pixels the characters of
+- **Nothing.** A draw covers no pixel when one of its numbers is a NaN (a
+  gradient's colors are bytes, not numbers); when a rotated `Draw.rect`,
+  `Draw.ellipse` or `Draw.image` has an `angle` that is `NaN`, `Infinity` or
+  `-Infinity`; when a rectangle's `width` or `height`, a circle's `radius`,
+  an ellipse's `rx` or `ry`, a line's `width`, a text's `size` or an image's
+  `scale` is not greater than zero; when a tapered line's `width` or
+  `end_width` is below zero, or both are zero; when a triangle's `w`, below,
+  is zero; when a text is empty; and when an image is empty. Which pixels the characters of
   a text cover is in [Text](#text), and which pixels an image covers is in
   [Images](#images). The tests that follow are for the others.
 - **Rectangle:** `x <= px`, `px < x + width`, `y <= py` and
@@ -1779,6 +1926,49 @@ center.
   `d` pointing down or level to the left (`d.y > 0`, or `d.y == 0` and
   `d.x < 0`). It is in an end when, with `h = width * 0.5` and `e` the
   vector from that end to the center, `e.x * e.x + e.y * e.y < h * h`.
+- **Ellipse:** with `dx = px - x` and `dy = py - y`: when there is no
+  `angle:`, or `angle` is zero or subnormal, `ex = dx` and `ey = dy`;
+  otherwise, with `(s, c) = sincos_f32(angle)`,
+  `ex = (dx * c) + (dy * s)` and `ey = (dy * c) - (dx * s)`. Then with
+  `a = ex * ry`, `b = ey * rx` and `k = rx * ry`, the center is inside when
+  `(a * a) + (b * b) < k * k`.
+- **Tapered line:** with `r1 = width * 0.5`, `r2 = end_width * 0.5`,
+  `dx = x2 - x1`, `dy = y2 - y1`, `qx = px - x1`, `qy = py - y1`,
+  `ex = px - x2`, `ey = py - y2` and `w = r2 - r1`:
+
+  ```
+  A = ((dx * dx) + (dy * dy)) - (w * w)
+  B = ((qx * dx) + (qy * dy)) + (r1 * w)
+  C = ((qx * qx) + (qy * qy)) - (r1 * r1)
+  ```
+
+  The center is inside when `(qx * qx) + (qy * qy) < r1 * r1` (the first
+  disc), or `(ex * ex) + (ey * ey) < r2 * r2` (the second), or `A > 0`,
+  `B > 0`, `B < A` and `A * C < B * B` (between them). `B / A` is where
+  along the line the disc nearest to the center lies; when `A` is not above
+  zero, one disc holds the other and the two disc tests alone decide.
+
+#### Smoothed ellipses and tapered lines
+
+Under `Filter::Pixel` and `Filter::Smooth` a tapered line's coverage is
+`clamp(min(0.5, -g) + min(0.5, g + 2 * r), 0, 1)`, with `g` the signed
+distance in pixels from the pixel center to the edge of the hull of its two
+discs and `r` the half width in pixels at the pixel's place along it: the
+box filter across a band, as for the line, so a twig thinner than a pixel
+fades in proportion to its width and a pixel deep inside is covered
+exactly 1. An ellipse's is `clamp(0.5 - g, 0, 1) * min(1, 2 * min(ax, ay))`,
+with `ax`, `ay` its semi-axes in pixels and `g` its implicit function over
+its gradient (`(U * U + V * V - 1) / (2 * sqrt((U / ax)^2 + (V / ay)^2))`
+with `U`, `V` the pixel's offsets over the semi-axes), never less than the
+signed distance to the ellipse's own box: coverage is zero more than half a
+pixel outside the box, and an ellipse thinner than a pixel fades as a
+circle does. Shapes laid over compute these in plain 32-bit arithmetic,
+light draws under the strict rules (see [Light](#light)).
+
+A tapered line is one shape, so a branch drawn with it has no seam. Drawn
+with overlapping round ends, an opaque chain of tapered lines has no seam
+through its interior either: inside a joint one of the two shapes covers
+each pixel fully.
 
 ### Color
 
@@ -1811,6 +2001,185 @@ center.
 - A frame stays opaque: `capture` writes an alpha of 255 for every pixel.
   The `a` of `Window.background` changes nothing.
 
+#### Gradients
+
+A shape whose color is a [`Gradient`](#the-window) is painted, at each
+pixel it covers, with a color computed from a number `t`, from 0 (the first
+color) to 1 (the second). `t` comes from the pixel center's point
+`(px, py)` in the draw's own coordinates, computed exactly as the
+`Filter::Crisp` test computes it, under every filter: the gradient turns
+with the shape's `angle:` and moves with the system's camera.
+
+A rectangle, a rotated rectangle, a circle, an ellipse and a triangle each
+define a box by its half sizes `hx`, `hy` and the pixel's offsets
+`(lx, ly)` from its center along its own axes:
+
+| Shape | `hx`, `hy` | `lx`, `ly` |
+| --- | --- | --- |
+| `Draw.rect`, `angle:` absent, zero or subnormal | `width * 0.5`, `height * 0.5` | `px - (x + hx)`, `py - (y + hy)` |
+| `Draw.rect` with a non-zero finite `angle:` | `width * 0.5`, `height * 0.5` | `rx`, `ry` of the rotated rectangle's test |
+| `Draw.circle` | `radius`, `radius` | `px - x`, `py - y` |
+| `Draw.ellipse`, `angle:` absent, zero or subnormal | `rx`, `ry` | `px - x`, `py - y` |
+| `Draw.ellipse` with a non-zero finite `angle:` | `rx`, `ry` | `ex`, `ey` of the ellipse's test |
+| `Draw.triangle` | `(xmax - xmin) * 0.5`, `(ymax - ymin) * 0.5` | `px - (xmin + hx)`, `py - (ymin + hy)` |
+
+where `xmin`, `xmax`, `ymin`, `ymax` are the least and greatest of the
+triangle's three `x`s and `y`s. Then, with `ix = 1 / hx` and `iy = 1 / hy`
+computed once for the draw:
+
+```
+U = lx * ix
+V = ly * iy
+down:   t = (V + 1) * 0.5
+right:  t = (U + 1) * 0.5
+out:    t = sqrt((U * U) + (V * V))
+```
+
+So `down` and `right` run edge to edge of the box, and `out` runs from the
+center to the ellipse that touches the middle of each side: the rim of an
+ellipse or a circle, the inscribed ellipse of a rectangle, whose corners
+take the second color.
+
+A line, with or without `end_width:`, has the box of the line drawn
+pointing right from its first end: `right` runs along it from the first
+end to the second, `down` across it from its left side to its right, and
+`out` from its center line to both sides, which shades a branch round:
+
+```
+dx = x2 - x1          qx = px - x1
+dy = y2 - y1          qy = py - y1
+l  = (dx * dx) + (dy * dy)
+h1 = width * 0.5
+h2 = end_width * 0.5          (h1 for a line without end_width:)
+il = 1 / l                    once for the draw
+iL = 1 / sqrt(l)              once for the draw
+a  = lim(((qx * dx) + (qy * dy)) * il)
+r  = h1 + (a * (h2 - h1))
+right:  t = a
+down:   e = ((qy * dx) - (qx * dy)) * iL
+        t = ((e / r) + 1) * 0.5
+out:    fx = qx - (a * dx)
+        fy = qy - (a * dy)
+        t = sqrt((fx * fx) + (fy * fy)) / r
+```
+
+`a` is the position along the line, limited to 0..1, so a round end takes
+the color of its end; `r` is the half width there and `e` the signed
+distance from the line through the two ends. A line whose `l` counts as
+zero takes the circle's rule around `(x1, y1)` with the radius
+`max(h1, h2)`.
+
+Every step is one 32-bit operation under the rules of
+[Strict GPU systems](#strict-gpu-systems): an operand or result below
+2 ** -126 in magnitude counts as zero; `+`, `-` and `*` are rounded on
+their own, never fused or rearranged; `/` and `sqrt` are correctly rounded.
+`lim(v)` is `v` limited to 0..1, and 0 for a NaN. A box whose half size
+counts as zero gives a `t` that is NaN or infinite, and paints the first or
+the second color.
+
+From `t` and the two colors `(r0, g0, b0, a0)` and `(r1, g1, b1, a1)`, the
+paint is four bytes, exactly:
+
+1. **Quantize.** `tq = floor(lim(t) * 65536)`, from 0 to 65536.
+2. **Interpolate premultiplied**, in unsigned 32-bit integers, which no
+   step overflows: `A = a0 * (65536 - tq) + a1 * tq` and
+   `Pr = (r0 * a0) * (65536 - tq) + (r1 * a1) * tq`, and `Pg`, `Pb`
+   likewise.
+3. **Unpremultiply to 16 fraction bits.** When `A` is 0 every byte is 0.
+   Otherwise, for each `P`: `q0 = P / A`, `s0 = P % A`,
+   `q1 = (s0 * 256) / A`, `s1 = (s0 * 256) % A`, `q2 = (s1 * 256) / A` and
+   `V = q0 * 65536 + q1 * 256 + q2`, which is `floor(P * 65536 / A)`.
+4. **Store to 8 bits** with the pixel's threshold `T` (below):
+   `red = (V + T) >> 16` for each of red, green and blue, and
+   `alpha = (A + T) >> 16`.
+
+The draw then lays that color down by the rules above, exactly as a draw
+of that solid color would; under `Filter::Pixel` and `Filter::Smooth` its
+alpha is multiplied by the coverage. So an opaque gradient's bytes are
+exact, equal stops paint exactly their color, a stop whose `a` is 0 adds no
+color (`Gradient.out(c, c.with_alpha(0))` and
+`Gradient.out(c, Color(0, 0, 0, 0))` paint the same), and at `tq` 0 and
+65536 the bytes are the stop's own.
+
+#### Storing a color to 8 bits
+
+A pixel at column `i` and row `j` of the frame (physical pixels from 0 at
+its top left, letterbox bars included) has the threshold
+
+```
+x = i & 7
+y = j & 7
+u = x ^ y
+M = ((u & 1) << 5) | ((y & 1) << 4) | ((u & 2) << 2) | ((y & 2) << 1) | ((u & 4) >> 1) | ((y & 4) >> 2)
+T = M * 1024 + 512
+```
+
+`M` is the 8×8 Bayer matrix, each of 0 to 63 once in every 8×8 block (its
+first row is 0 32 8 40 2 34 10 42), and `T` runs from 512 to 65,024, on
+average rounding to nearest. Storing to 8 bits happens in exactly two
+places, both with `T`: the paint of a gradient (step 4 above, all four
+bytes) and the light step's encode (red, green and blue). Nothing else is
+dithered: a solid color, an image, text, a smoothed edge's coverage and
+the device's blending are not. Because `T` depends only on `(i, j)`, a
+dithered byte is as exact as any other.
+
+### Light
+
+```ruby
+render system sun_glow, layer: 1, blend: Blend::Add
+  Draw.circle(380, 60, 90, Gradient.out(Color(255, 236, 190, 150), Color(255, 236, 190, 0)))
+end
+```
+
+The draws of a light system (a render system with `, blend: Blend::Add`)
+add light instead of being laid over. For each layer that has at least one
+light draw in the frame:
+
+1. The layer's light draws add into a **light target** of 16-bit floats
+   the size of the frame, cleared to zero for the layer. A light draw
+   covering a pixel with paint bytes `(r, g, b, a)` (its color, or its
+   gradient's bytes at the pixel) and coverage `cov` (1 under
+   `Filter::Crisp`) adds, on each of red, green and blue,
+   `D[r] * ((a * cov) * (1 / 255))`, each product one 32-bit operation,
+   where `D` is the decode table of [`docs/srgb.md`](srgb.md), the linear
+   light of each sRGB byte, and `1 / 255` the 32-bit float nearest to it.
+   Under `Filter::Pixel` and `Filter::Smooth` a light draw's coverage is
+   the shape's smoothed coverage with every step under the strict rules
+   (`length(v)` as `sqrt((v.x * v.x) + (v.y * v.y))`, `/` and `sqrt`
+   correctly rounded, `min`, `max`, `abs` and `clamp` on the bits), so the
+   value it adds is the same 32-bit number on every device that keeps the
+   strict rules. The device rounds it to a half float and adds it with its
+   own rounding. Light is never clamped while it adds up.
+2. Every other draw of the layer is laid on the frame as usual, in
+   painter's order, whatever its place among the light draws.
+3. At the end of the layer, before any draw of a higher layer, each frame
+   pixel `d` (a byte, red, green and blue on their own) with light `L`
+   becomes `enc(d, L)` by the rule of [`docs/srgb.md`](srgb.md):
+
+   ```
+   v  = D[d] + L                       one 32-bit addition
+   lo = the largest k in 0..255 with D[k] <= v
+   if lo == 255: the byte is 255
+   else:         the byte is lo + 1 when (v - D[lo]) >= (D[lo + 1] - D[lo]) * ((127 - 2 * M) / 128),
+                 and lo otherwise
+   ```
+
+   with `M` the pixel's Bayer index of
+   [Storing a color to 8 bits](#storing-a-color-to-8-bits), each step one
+   32-bit operation, never fused. A sum of 1 or more gives 255; a channel
+   whose `L` is zero keeps its byte, and a pixel whose light is zero in all
+   three is not written.
+4. Pixels outside the viewport (letterbox bars) receive no light.
+
+So light commutes: the light draws of a layer add up to the same sum in
+any order, apart from half-float rounding. Light lands at the end of its
+layer: a light drawn in layer 1 lies on everything of layer 1, even what a
+later system of layer 1 drew, and under everything of layer 2, so a light
+that must lie under something gets a `layer:` of its own. Light is linear:
+two lights that each add a quarter of full white add half, and a faint
+light spread over many draws adds up instead of rounding away. Where a
+layer's light is zero, no byte changes.
+
 ### Draws in a GPU system
 
 ```ruby
@@ -1839,12 +2208,15 @@ error: a draw can't stand in a loop inside a GPU block
 ```
 
 - The arguments are computed by the rules of the block: 32-bit, and under
-  the strict rules in a strict GPU system. `Color` and `Image` are plain,
-  and may be built or read from a component, a constant or a resource
-  field; a block may index a sheet or take its `first` or `last`, mirror or
-  quarter-turn an image, compare two, assign an `Image` to a field of its
-  own components, and draw `Draw.rect` and `Draw.image` with `angle:` in
-  both plain and strict GPU systems. Indexing a sheet is an operation that
+  the strict rules in a strict GPU system. `Color`, `Gradient` and `Image`
+  are plain, and may be built or read from a component, a constant or a
+  resource field; a block may index a sheet or take its `first` or `last`,
+  mirror or quarter-turn an image, compare two, assign an `Image` to a field
+  of its own components, use the color helpers, and draw `Draw.ellipse`,
+  tapered lines, gradients, and `Draw.rect`, `Draw.ellipse` and
+  `Draw.image` with `angle:`, in both plain and strict GPU systems; neither
+  a gradient nor a color helper makes the block wait. A block may be a
+  light system. Indexing a sheet is an operation that
   can fail unless the compiler can bound the index within `-frames` to
   `frames - 1` (see [Images](#images) and
   [Runtime errors in a GPU system](#runtime-errors-in-a-gpu-system)).
@@ -2377,10 +2749,11 @@ name.
 
 ### Draws on several cores
 
-A draw of a shape or an image (upright or rotated) gives an `every` no reason
-to stay on one core: it is one of the queued changes, events and draws of
-rule 5 of [Independent loops](#several-cores). `Image` is a plain value under
-rule 1; indexing a sheet, `first`, `last`, mirrors, quarter turns and `width`
+A draw of a shape or an image (upright or rotated, solid or with a
+gradient, laid over or as light) gives an `every` no reason to stay on one
+core: it is one of the queued changes, events and draws of rule 5 of
+[Independent loops](#several-cores). `Image` and `Gradient` are plain
+values under rule 1, and the color helpers run on several cores; indexing a sheet, `first`, `last`, mirrors, quarter turns and `width`
 or `height` of an image all run on several cores, and `midnight loops` has no
 reason for an image or a draw (a list constant of frames keeps its `every` on
 one core as any list does). The draws of a loop that is split are collected
@@ -2417,10 +2790,24 @@ labels for a few entities, or from a loop over a component the CPU keeps.
   and for a text with a line of more than 2,796,202 characters or more
   than 1,398,101 lines. For an image the same holds of each texel's
   rectangle, with the same allowance for infinite, subnormal or overflowing
-  values. Rotated rectangles and rotated images require no further
-  pixel-difference allowance beyond this rule: `sincos_f32(angle)` is
-  bit-exact on every device and every step of the inverse rotation is
-  rounded on its own.
+  values. Rotated rectangles, rotated images and rotated ellipses require
+  no further pixel-difference allowance beyond this rule:
+  `sincos_f32(angle)` is bit-exact on every device and every step of the
+  inverse rotation is rounded on its own. The products of degree four in
+  the tests of the ellipse and the tapered line overflow for coordinates
+  beyond about 10^9. The tapered line's test between its two discs loses
+  precision along a long line: more than about `3000 * sqrt(2 * r + 1)`
+  draw units from its first end (`r` its half width there), a pixel more
+  than a pixel outside the shape can test inside, and a device may differ
+  at such pixels.
+- **A gradient's paint** is exact: a draw of a gradient falls under the
+  rules below for a draw of the color it paints at that pixel. A device may
+  differ only for a draw with a number that is infinite or subnormal, for
+  one any of whose steps of `t` overflows or has an operand or result
+  below 2 ** -126 in magnitude, and on a device that fails the start-up
+  check of [Strict GPU systems](#strict-gpu-systems), which the renderer
+  does not run. The same allowance holds for a light draw's strict
+  coverage.
 - **A color with an `a` of 255** (for an image under `Filter::Crisp`, a
   covering texel whose multiplied color `m` has an `a` of 255; under
   `Filter::Pixel` / `Filter::Smooth`, a fully opaque interior pixel with
@@ -2434,6 +2821,15 @@ labels for a few entities, or from a loop over a component the CPU keeps.
   image/text sample) may differ from the reference formula by at most **`±2`
   per draw** on each of R, G, B. Uncovered exterior pixels (`cov == 0.0`)
   change nothing (`±0`).
+- **Light** is added in linear light and laid onto the frame by the table
+  and the rule of [`docs/srgb.md`](srgb.md). A pixel may differ from the
+  reference by at most **`±1` per light draw** that covers it, on each of
+  R, G and B, since the last opaque draw over it. The light draws of a
+  layer count at the end of the layer, where their light is laid down, so
+  an opaque draw later in the same layer does not reset them. The light
+  step adds nothing to the tolerance of a pixel that no light draw covers,
+  and changes none of its bytes. The allowance comes from the half-float
+  target alone, whose additions devices round differently.
 - **A program cannot read a frame.** What is drawn never reaches what a
   program computes, so a difference between two devices' pictures is never
   a difference in a program's output.
@@ -2483,10 +2879,15 @@ midnight: drive:   Draw.circle(197.0, 96.0, 4.0, Color(255, 200, 0, 255))
 - Draws are printed in final painter's order (ascending `layer:`, then stably
   sorted ascending `z:` within `z:`-active layers) with coordinates in their
   authored space. Each page starts from the frame's default state
-  `(layer: 0, screen, View.filter)` and prints a `  View.state(layer: L[, camera: …][, filter: …])`
+  `(layer: 0, screen, View.filter, Blend::Over)` and prints a
+  `  View.state(layer: L[, camera: …][, filter: …][, blend: …])`
   line whenever a listed draw's state differs from the current page state
-  (with `camera: screen` when returning from a camera to view space, and
-  omitting zero-draw spans).
+  (with `camera: screen` when returning from a camera to view space,
+  `blend: Blend::Add` before the draws of a light system and
+  `blend: Blend::Over` when returning from one, and omitting zero-draw
+  spans). Light draws are listed in painter's order like every draw, at
+  `z: 0.0` in a layer where a draw has `z:`, though their light lands at
+  the end of the layer.
 - A draw is printed as the statement that made it, with the numbers it
   keeps: each with the fewest digits that read back as the same 32-bit
   value, read either as a 32-bit or as a 64-bit number rounded to 32
@@ -2499,14 +2900,22 @@ midnight: drive:   Draw.circle(197.0, 96.0, 4.0, Color(255, 200, 0, 255))
   `Draw.text(8.0, 8.0, "SCORE 00040\nLIVES 3", 24.0, Color(255, 255, 255, 255))`.
   An image is printed with its canonical `to_s` (including quarter turns):
   `Draw.image(40.0, 52.5, ROAD.turn_cw, 2.0, Color(255, 255, 255, 255))`.
-  A `Draw.rect` or `Draw.image` written with `angle:` prints `, angle: ` and
-  its 32-bit `Float` text form after `Color(...)`, whenever `angle:` was
-  written (even `0.0`, `-0.0`, `NaN`, `Infinity` or `-Infinity`):
+  A gradient is printed as its constructor, each color with its four
+  bytes, in the place of the color (its value, not the name of a constant
+  that holds it):
+  `Draw.rect(0.0, 0.0, 480.0, 236.0, Gradient.down(Color(70, 110, 180, 255), Color(220, 220, 230, 255)))`.
+  A `Draw.rect`, `Draw.ellipse` or `Draw.image` written with `angle:`
+  prints `, angle: ` and its 32-bit `Float` text form after the color,
+  whenever `angle:` was written (even `0.0`, `-0.0`, `NaN`, `Infinity` or
+  `-Infinity`):
   `Draw.rect(120.0, 80.0, 8.0, 3.0, Color(24, 24, 30, 140), angle: 0.5)` and
   `Draw.image(40.0, 52.5, CAR.flip_x.turn_cw, 2.0, Color(255, 255, 255, 255), angle: -0.25)`.
+  A tapered line prints `, end_width: ` and its 32-bit `Float` after the
+  color:
+  `Draw.line(240.0, 236.0, 240.0, 190.0, 14.0, Color(78, 56, 40, 255), end_width: 8.68)`.
   Any draw written with `z:` appends `, z: ` and its 32-bit `Float` text form
-  after `Color(...)` (and after `, angle: …` when both were written). Draws
-  written without `angle:` or `z:` print unchanged.
+  after the color (and after `, angle: …` or `, end_width: …`). Draws
+  written without these print unchanged.
   A draw that covers nothing is printed like any other. `draws`
   prints the 32-bit number; `puts` of a `Float32` field holding the same
   value prints it as the 64-bit `Float` it is read as.
@@ -3761,6 +4170,10 @@ A string inside a struct or list is shown quoted, with escapes.
 | `v.clamp(lo, hi)`          | `v` limited to the range, for `Int` or `Float`.   |
 | `min(a, b)`, `max(a, b)`   | `Int` if both are `Int`, otherwise `Float`.       |
 
+`x.round` gives the nearest whole number, halves away from zero: `2.5.round`
+is 3, `-2.5.round` is -3 and `0.5.round` is 1. `x.round(digits)` rounds the
+value scaled by `10 ** digits` the same way. The same holds in GPU systems.
+
 `Math.sqrt`, `Math.sin`, `Math.cos`, `Math.tan`, `Math.atan2(y, x)`,
 `Math.exp`, `Math.log`, `Math.lerp(a, b, t)` and
 `Math.lerp_angle(from, to, t)` take and return `Float`; angles are in radians.
@@ -4160,16 +4573,41 @@ What follows from this:
 ### What a draw costs
 
 - A draw of a shape or an image in ordinary code (upright or rotated) appends
-  32 bytes to the frame's list. A window that is shown sends the list to the
-  device once a frame, after its render systems have run.
+  32 bytes to the frame's list, and a tapered line with a gradient or a
+  triangle with a gradient appends 64. A window that is shown sends the list
+  to the device once a frame, after its render systems have run.
 - Each draw statement of a GPU block has a record of 32 bytes among every
-  run's records, used or not: a block with three draws keeps 96 bytes for
-  each entity. On a device they are written there and nothing travels.
+  run's records, used or not, and a tapered line with a gradient or a
+  triangle with a gradient has 64: a block with three draws keeps 96 bytes
+  for each entity. On a device they are written there and nothing travels.
 - A draw of text in ordinary code appends 32 bytes and the bytes of its
   string to the frame's list.
-- A shape costs the device a test for every pixel of the smallest upright
-  rectangle that holds it, covered or not.
-- An image costs the device a test for every pixel of the image's
+- A circle and an upright rectangle cost the device a test for every pixel
+  of the smallest upright rectangle that holds them, made one pixel larger,
+  covered or not. A line, a tapered line, an ellipse, a rotated rectangle, a
+  rotated image and a triangle cost a test for every pixel of a
+  quadrilateral around them, at most 1.5 pixels wider on every side than
+  their own box: the box along a line, an ellipse's or a rotated shape's
+  turned box, a triangle's box along its longest edge. A 400-pixel branch
+  at 45 degrees, 12 pixels wide, tests about 6,000 pixels.
+- A gradient adds, for each pixel it covers, the integer interpolation and
+  the dither, and `Gradient.out`, and `down` and `out` on a line, a
+  correctly rounded square root or division done in integers. A rectangle
+  that fills the sky with a gradient is that work for every pixel of the
+  frame.
+- A layer with light costs, once a frame, a clear of the light target, its
+  light draws (the same shapes, adding into pixels of 8 bytes), a copy of
+  the viewport and the composite over it. Under `Filter::Pixel` and
+  `Filter::Smooth` a light draw computes its coverage under the strict
+  rules, with a correctly rounded square root or division done in integers
+  for each pixel it tests where a shape laid over uses one plain operation.
+  A program with light keeps 12 bytes for each pixel of the frame from the
+  first frame that has light (8 for the light target, 4 for the copy):
+  24 MiB at 1920 by 1080, 768 MiB at 8192 by 8192. A program without light
+  keeps nothing and does nothing for it. Since the blend is part of a
+  draw's state, a light system between two systems of the same layer,
+  camera and filter adds the uploads of the spans it splits.
+- An upright image costs the device a test for every pixel of the image's
   rectangle, made one pixel larger, and one texel read for each pixel
   covered. Quarter turns on an image have zero extra rendering cost over
   upright images. Which images a frame draws, and in what order, costs
@@ -4177,9 +4615,7 @@ What follows from this:
 - A rotated `Draw.rect` or `Draw.image` stays 32 bytes per record (weight 8
   plus its arguments). The vertex shader computes `sin` and `cos` once per
   draw and passes them flat to the fragment shader, which inverse-rotates
-  each tested pixel center. The device tests every pixel of the conservative
-  rotated bounding box, largest at 45 degrees (up to √2 times as wide and
-  high).
+  each tested pixel center, over the turned quadrilateral above.
 - When a frame is rendered, the CPU writes 32 bytes for each character of
   a text that shows a glyph, and the device tests every pixel of each such
   character's cell, made one pixel larger, as for a small rectangle.
@@ -4199,9 +4635,9 @@ with shapes of about 16 by 16 pixels, the four kinds in turn, drawn by an
 | Shapes    | RTX 5090 | Integrated Radeon | `llvmpipe`, 32 threads |
 | --------- | -------- | ----------------- | ---------------------- |
 | none      | 0.15 ms  | 0.19 ms           | 0.86 ms                |
-| 10,000    | 0.19 ms  | 1.5 ms            | 5.2 ms                 |
-| 100,000   | 0.36 ms  | 12 ms             | 41 ms                  |
-| 1,000,000 | 4.8 ms   | 118 ms            | 356 ms                 |
+| 10,000    | 0.19 ms  | 1.4 ms            | 5.4 ms                 |
+| 100,000   | 0.35 ms  | 11 ms             | 44 ms                  |
+| 1,000,000 | 4.6 ms   | 107 ms            | 380 ms                 |
 
 Making the list of a million draws takes the CPU about 2.6 ms of that
 with its loop on every core, and about 1.6 ms on one thread; a tick that
@@ -4209,7 +4645,7 @@ makes no frame runs no render system and spends nothing on it. The same
 shapes drawn by a `gpu render system` with four draw statements, one of
 which each run reaches, cost the RTX 5090 the same up to 100,000 and less
 than half at a million (no list is made, and the records never travel
-from the CPU), the Radeon about 10% more and `llvmpipe` 50% to 65% more:
+from the CPU), the Radeon about 15% more and `llvmpipe` 50% to 70% more:
 the three records left unused are handed to the device too.
 
 Text at 24 points, in lines of 40 characters of which 34 show a glyph,
@@ -4231,14 +4667,14 @@ Opaque images of 16 by 16 pixels, drawn by an `every` of a
 | Images                          | RTX 5090 | Integrated Radeon | `llvmpipe`, 32 threads |
 | ------------------------------- | -------- | ----------------- | ---------------------- |
 | none                            | 0.15 ms  | 0.20 ms           | 0.87 ms                |
-| 10,000                          | 0.21 ms  | 4.1 ms            | 7.0 ms                 |
-| 100,000                         | 0.53 ms  | 38 ms             | 54 ms                  |
-| 1,000,000                       | 4.5 ms   | 378 ms            | 405 ms                 |
-| 10,000 over a 1920 by 1080 image | 0.22 ms  | 6.1 ms            | 8.4 ms                 |
+| 10,000                          | 0.21 ms  | 4.2 ms            | 7.1 ms                 |
+| 100,000                         | 0.54 ms  | 39 ms             | 55 ms                  |
+| 1,000,000                       | 4.8 ms   | 382 ms            | 411 ms                 |
+| 10,000 over a 1920 by 1080 image | 0.22 ms  | 6.2 ms            | 8.6 ms                 |
 
 Making the list of a million image draws takes the CPU about 1.8 ms of
 that. Drawn by a `gpu render system` with one draw statement, a million
-16 by 16 images take 3.1 ms on the RTX 5090 (no list is made, and the
+16 by 16 images take 3.2 ms on the RTX 5090 (no list is made, and the
 records never travel from the CPU) and the same as a `render system` on
 the Radeon and `llvmpipe`.
 
@@ -4248,10 +4684,53 @@ tick:
 
 | Rotated draws (16 by 16) | RTX 5090 | Integrated Radeon | `llvmpipe`, 32 threads |
 | ------------------------ | -------- | ----------------- | ---------------------- |
-| 10,000 rectangles        | 0.19 ms  | 2.2 ms            | 6.6 ms                 |
-| 100,000 rectangles       | 0.41 ms  | 20 ms             | 51 ms                  |
-| 10,000 images            | 0.23 ms  | 7.0 ms            | 9.1 ms                 |
-| 100,000 images           | 0.72 ms  | 67 ms             | 69 ms                  |
+| 10,000 rectangles        | 0.19 ms  | 1.8 ms            | 6.5 ms                 |
+| 100,000 rectangles       | 0.39 ms  | 15 ms             | 51 ms                  |
+| 10,000 images            | 0.21 ms  | 5.4 ms            | 8.5 ms                 |
+| 100,000 images           | 0.63 ms  | 51 ms             | 66 ms                  |
+
+Ellipses, tapered lines and gradients of about 16 by 16 pixels, drawn by
+an `every` of a `render system`, add to a tick, on the same three devices:
+
+| Draws (about 16 by 16) | Discrete GPU | Integrated GPU | `llvmpipe` |
+| --- | --- | --- | --- |
+| 10,000 turned ellipses | 0.18 ms | 1.2 ms | 6.0 ms |
+| 100,000 turned ellipses | 0.34 ms | 9.9 ms | 49 ms |
+| 10,000 tapered lines | 0.18 ms | 1.3 ms | 5.5 ms |
+| 100,000 tapered lines | 0.34 ms | 10 ms | 44 ms |
+| 10,000 rectangles, `Gradient.down` | 0.22 ms | 8.1 ms | 9.6 ms |
+| 100,000 rectangles, `Gradient.down` | 0.70 ms | 78 ms | 69 ms |
+| 10,000 rectangles, `Gradient.out` | 0.23 ms | 9.8 ms | 11 ms |
+| 100,000 rectangles, `Gradient.out` | 0.78 ms | 95 ms | 77 ms |
+| 10,000 tapered lines, `Gradient.out` (64 bytes each) | 0.23 ms | 7.0 ms | 9.4 ms |
+| 10,000 lines of 400 pixels at 45 degrees, 12 wide | 0.35 ms | 25 ms | 26 ms |
+
+A pixel painted with a gradient costs the integrated GPU and `llvmpipe`
+several times a pixel of a solid color: a gradient that fills a frame of
+1920 by 1080 costs them about 6 ms. A million circles painted with
+`Gradient.out` take 5.4 ms on the discrete GPU drawn by a
+`gpu render system` and 6.2 ms by a `render system`, and about 920 ms and
+560 ms on the other two either way. The 45-degree lines tested their
+upright boxes before the oriented quadrilaterals, and took 2.0 ms, 268 ms
+and 154 ms.
+
+A layer of light, drawn by a system with `blend: Blend::Add` over a frame
+of 1920 by 1080, beside the same draws laid over:
+
+| Light (a layer of its own) | Discrete GPU | Integrated GPU | `llvmpipe` |
+| --- | --- | --- | --- |
+| 1,000 circles of radius 32, laid over, `Filter::Crisp` | 0.17 ms | 1.4 ms | 2.4 ms |
+| the same as light, `Filter::Crisp` | 0.20 ms | 3.4 ms | 4.8 ms |
+| 1,000 circles of radius 32, laid over, `Filter::Smooth` | 0.17 ms | 1.8 ms | 2.8 ms |
+| the same as light, `Filter::Smooth` | 0.23 ms | 11 ms | 9.0 ms |
+| one rectangle that fills the frame, laid over | 0.16 ms | 0.89 ms | 1.5 ms |
+| the same as light | 0.20 ms | 4.0 ms | 5.3 ms |
+
+The clear, the copy and the composite of a lit layer cost about 0.04 ms,
+3 ms and 4 ms a frame on the three devices. With the strict coverage of
+light draws under `Filter::Smooth`, the 1,000 light circles cost the
+integrated GPU about six times what the same circles laid over cost, and
+`llvmpipe` about three times.
 
 `bench/draws.sh` measures these on the machine it runs on.
 
@@ -4266,9 +4745,17 @@ What follows from this:
   that is not used.
 - **Build a GPU block's colors from numbers the compiler can bound.** A
   `Color` built from a number it cannot bound is a store that can fail,
-  and makes the block wait as any operation that can fail does: `clamp`
-  each number to 0 and 255, or read the color from a component, a
-  constant or a resource field.
+  and makes the block wait as any operation that can fail does: vary a
+  color with `c.scale(f)`, `Color.lerp(a, b, t)` and `c.with_alpha(a)`,
+  which never fail, `clamp` each number to 0 and 255, or read the color
+  from a component, a constant or a resource field.
+- **Paint with gradients, not with many draws.** One `Gradient.down`
+  rectangle is a sky without bands, where stacked translucent rectangles
+  band and cost a draw each; one `Gradient.out` circle in a light system
+  is a glow without rings.
+- **Give light a layer, and keep lit layers few.** Each lit layer costs a
+  clear, a copy and a composite of the frame, whatever its light draws
+  cover.
 - **Keep sheet indexes in GPU blocks bounded.** Indexing a sheet with an
   index the compiler cannot bound is an operation that can fail and makes
   the block wait as any such operation does: write the bounded expression
@@ -4301,6 +4788,17 @@ error: unknown component `Postion`
 zero-argument calls, and single-line command parentheses on `puts`, `print`,
 `emit` and command-position `spawn`—without disturbing comments, blank lines
 or indentation. `--check` reports needed changes without modifying files.
+
+The names other toolkits give colors, paint and light are errors that name
+the form to write: `Color.mix`, `c.lighten`, `c.darken`, `c.fade`, `c * f`,
+`c + d` and their kin name the [color helpers](#the-window);
+`Gradient.linear`, `Gradient.radial`, `Gradient.up`, `Gradient.conic`,
+`Gradient(…)` and their kin name the three constructors; `Draw.polygon`,
+`Draw.curve`, `Draw.oval`, `Draw.capsule`, `Draw.gradient`, `Draw.glow`
+and `Draw.blend` and their kin name a statement, a gradient or the `blend:`
+clause; and `light:`, `additive:`, `blend_mode:`, `composite:` and `mode:`
+clauses, `blend:` on a draw, and `Blend::Additive`, `Blend::Normal`,
+`Blend::Multiply` and their kin name `blend:` and its two values.
 
 **Runtime errors** print a message with the source location to standard error
 and end the program with status 1:
@@ -4341,9 +4839,9 @@ one thread: that of the earliest failing row in visiting order. See
 [Several cores](#several-cores).
 
 Drawing itself adds no runtime error: a shape or image of no size, an empty
-image, a draw with a NaN among its numbers, or a rotated rectangle or image
-with a non-finite `angle` draws nothing, and a draw while no window is open
-is dropped. (Indexing a sheet out of range in a draw's argument is still a
+image, a draw with a NaN among its numbers, or a rotated rectangle, ellipse
+or image with a non-finite `angle` draws nothing, a gradient and a color
+helper cannot fail, and a draw while no window is open is dropped. (Indexing a sheet out of range in a draw's argument is still a
 runtime error.)
 
 A program that runs out of memory stops with `midnight: out of memory`,
@@ -4374,7 +4872,7 @@ def          = "def" (IDENT | OPERATOR) [ "(" param { "," param } ")" ]
                [ "->" type ] NL block "end"
 param        = IDENT ":" type
 system       = [ "strict" ] [ "gpu" ] [ "render" ] "system" IDENT { "," sys_clause } NL block "end"
-sys_clause   = ("when" | "layer" | "camera" | "filter") ":" expr
+sys_clause   = ("when" | "layer" | "camera" | "filter" | "blend") ":" expr
 type         = TYPE | "[" type "]"
 
 block        = { statement NL }
@@ -4433,14 +4931,15 @@ place        = postfix
 and `ASSIGN_OP` is one of `= += -= *= /= %=`. A place that is a bare `IDENT`
 not yet in scope creates the variable.
 A `do_block` after a call is accepted only for the loop forms listed in this
-document. A draw, `Draw.rect(…)` and the other five, is a `simple`
+document. A draw, `Draw.rect(…)` and the other six, is a `simple`
 statement written in the form of a call, with its parentheses and every
 positional argument by position, plus optional trailing named `angle:` (on
-`Draw.rect` and `Draw.image`) and `z:` (on all six); it is not an expression. The `NL` after `do |…|`, and the one after the last statement of a
+`Draw.rect`, `Draw.ellipse` and `Draw.image`), `end_width:` (on `Draw.line`) and `z:` (on all seven); it is not an expression. A call argument may also be
+named `end:`, which no call takes. The `NL` after `do |…|`, and the one after the last statement of a
 block, may be left out when the block goes on along the same line:
 `xs.length.times do |i| xs[i] *= 2 end`.
 
-## Not in 0.18
+## Not in 0.19
 
 These are deliberately absent from this version: optional values and `nil`,
 maps and sets, ranges and slices, string indexing, user-defined generics,
@@ -4474,14 +4973,19 @@ built-in one, fonts as values, and text whose characters differ in width;
 a call that measures text, alignment, wrapping, rotated `Draw.text`, outlines
 and shadows of text; characters outside the font drawn as themselves,
 combining marks, right-to-left text and shaping; outlines, rounded
-rectangles, ellipses, arcs, polygons of more than three corners, curves
-and paths; a depth buffer or per-draw `z:` inside a `gpu render system`;
-blending other than laying a color over what is under it; drawing into
-anything but the window's frame, and keeping a frame's pixels for the next
-one; reading a frame's pixels in a program, and commands that look at pixels;
-named options on draws other than `angle:` (on `Draw.rect` and `Draw.image`)
-and `z:`; three dimensions; code written in Midnight that runs for each pixel;
-and lines for draws in `midnight plan`.
+rectangles, arcs, polygons of more than three corners, curves and paths,
+and joins without seams between separate shapes; a depth buffer or per-draw
+`z:` inside a `gpu render system`; gradients with more than two stops, on
+text or images, or placed in absolute coordinates; blend modes other than
+over and add, light maps, shadows, bloom and blur, text and images in light
+systems, and a `blend:` computed while the program runs; dithering of
+anything but gradients and light; drawing into anything but the window's
+frame, and keeping a frame's pixels for the next one; reading a frame's
+pixels in a program, and commands that look at pixels; named options on
+draws other than `angle:` (on `Draw.rect`, `Draw.ellipse` and
+`Draw.image`), `end_width:` (on `Draw.line`) and `z:`; three dimensions;
+code written in Midnight that runs for each pixel; and lines for draws in
+`midnight plan`.
 
 Driving leaves these out: interrupting a `tick N` that is running;
 servicing a shown window while a session waits for a command; frames

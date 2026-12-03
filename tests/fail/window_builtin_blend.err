@@ -1,0 +1,5 @@
+error: `Blend` is a built-in name and can't be redefined
+ --> tests/fail/window_builtin_blend.12am:4:6
+  |
+4 | enum Blend
+  |      ^^^^^

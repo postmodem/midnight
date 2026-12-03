@@ -54,6 +54,23 @@ from the language reference to individual tests.
   that file. `UPDATE_EXPECT=1` rewrites `.draws` files from its release
   run and no other. A `NAME.frames` file holds the other answers.
   `thread_programs` requires the same `draws` answers for every setting.
+- The decode table of light: the unit tests of `src/srgb.rs`
+  (`the_table_is_the_formula`, `a_table_out_of_order_is_refused`,
+  `the_header_holds_every_entry`) hold `docs/srgb.md`'s bits to the
+  formula computed at 64 bits, each the nearest float, increasing, and
+  the header the driver writes to every entry.
+- `blend_over_is_no_clause` requires the C of `tests/run/blend_over.12am`
+  to be that of the same program with its `blend: Blend::Over` clauses
+  removed. `only_gradients_and_light_build_with_their_headers` builds
+  `tests/run/taper_frames.12am`, `gradient_frames.12am` and
+  `light_view.12am` with a C compiler of its own that records what each
+  compile is given: the first with neither `-DMN_GRADIENTS` nor
+  `-DMN_LIGHT` and neither header, the second with `-DMN_GRADIENTS` and
+  `midnight_strict.h`, the third with `-DMN_LIGHT`, `midnight_strict.h`
+  and `midnight_srgb.h`; the strict header must hold exactly the text of
+  `s32_div` and `s32_sqrt` that `midnight emit-wgsl` prints for
+  `tests/run/strict_div_sqrt.12am`, and the light header the table of
+  `docs/srgb.md`.
 - Text: `font_file_is_the_font` requires `runtime/font.txt` to have the
   form, the 191 glyphs and the header the reference's "Text" and spec 0011
   give it, and the table the driver writes from it to hold the same bits.
@@ -87,7 +104,12 @@ from the language reference to individual tests.
 - `tests/json_lines/mod.rs` reads JSON lines strictly (Midnight's own
   escapes, no spaces, no member twice) and writes a program's JSON
   lines back as their text, `query` and `resource` values as their
-  leaves.
+  leaves. Its unit tests rebuild the text from the JSON and back for
+  ellipses, tapered lines, every gradient direction and `blend:` states
+  (`draws_ellipses_and_tapered_lines_in_runtime_text`,
+  `draws_gradients_in_runtime_text`, `draws_light_states_in_runtime_text`)
+  and the leaves of a `Gradient` value
+  (`gradient_leaves_match_between_text_and_json`).
 - `run_both_forms` runs a program as it is and with
   `MIDNIGHT_FORMAT=json` and requires the same status and standard
   output, and the JSON lines, as text, to be its standard error. It
@@ -159,7 +181,9 @@ With `MIDNIGHT_TEST_GPU=software` (llvmpipe) or
 `MIDNIGHT_TEST_GPU=hardware` (the machine's GPU), the tests
 `gpu_programs`, `gpu_stats_match_plan`, `gpu_stats_match_expected`,
 `gpu_driver_finds_its_parts`, `gpu_strict_div_sqrt`, `gpu_strict_trig`,
-`window_frames`, `window_drawn`, `text_stats`, `image_stats`,
+`window_frames`, `window_drawn`, `text_stats`, `image_stats`, `light_stats`,
+`window_records_cap_keeps_oriented_quads`,
+`window_records_cap_keeps_continuations`, `window_records_cap_keeps_light`,
 `the_limit_of_texels`, `session_capture` and
 `window_headless_capture_without_sdl` also run, on release and debug builds.
 Without it they do nothing. `checks.gpu` is the software mode in the build
@@ -227,24 +251,64 @@ loader finds, which a `VK_DRIVER_FILES` the caller sets chooses, with
   pixels (by CRC-32) its answer gives. The answers are the same on every
   device. `frames_are_the_colors_painted`, which needs no device, holds
   the CRCs in those files to the colors the programs paint: change it
-  with them.
+  with them. For `tests/run/taper_frames.12am` (opaque tapered lines and
+  ellipses) and `tests/run/gradient_frames.12am` (opaque gradients on
+  every shape) it holds them to the reference renderer's pictures of
+  their `draws` answers.
 - `window_drawn` runs every program of `tests/run` and `examples` whose
   commands have a `draws` on the line before a `capture`, headless, in
   both build modes, as given and again after a `scale` of 1.25, 1.5 and
   2, and requires each such capture to agree with what
   `tests/render/mod.rs`, the reference renderer, makes of that `draws`
   answer: every byte equal, but for a pixel under translucent draws,
-  which may differ by one for each of them. The renderer states
-  "Which pixels a shape covers", "Color", "Which pixels text covers" and
+  which may differ by one for each of them (two under `Filter::Pixel` and
+  `Filter::Smooth`), and one more for each light draw of a layer that
+  covers it, counted at the end of the layer. The renderer states
+  "Which pixels a shape covers", "Color" (gradients and the dither
+  included), "Light", "Which pixels text covers" and
   "Which pixels an image covers" apart from the shaders (including quarter
-  turns and rotated `Draw.rect` and `Draw.image`), reads the glyphs from
-  `runtime/font.txt` and declared images from the PNGs `midnight assets
-  --write` writes (via `check_drawn`), and has unit tests of its own
+  turns, rotated `Draw.rect`, `Draw.ellipse` and `Draw.image`, and tapered
+  lines), reads the glyphs from `runtime/font.txt`, the decode table from
+  `docs/srgb.md` and declared images from the PNGs `midnight assets
+  --write` writes (via `check_drawn`), computes a light draw's smoothed
+  coverage by the strict steps, sums light in 64 bits and rounds each
+  pixel's sum to 32 bits at the layer's end, and has unit tests of its own
   (covering all 8 D4 orientations, the scale-1.5 zero-angle identity,
-  non-finite and huge angles, and rotated rect/image equality).
+  non-finite and huge angles, rotated rect/image equality, ellipses and
+  tapered lines by hand, their smoothed coverage within a pixel of the
+  shape, `a_tapered_line_has_no_seam` on `tests/run/taper_seam.draws`,
+  the box and paint of each gradient by hand, equal and clear stops, the
+  Bayer matrix, the decode table and the encode rule, the light of a draw,
+  light at the end of its layer, strict light coverage against the
+  smoothed coverage, and the reading of every new form).
   `rotate_rect_only`, `rotate_rect_text`, `rotate_image_only` and
   `rotate_all` cover all four `(MN_TEXT, MN_IMAGES)` bind-group
-  permutations in `window_drawn` and `window_shown`.
+  permutations in `window_drawn` and `window_shown`; `gradient_text`,
+  `gradient_image`, `gradient_all`, `light_view` (light without
+  gradients), `light_text`, `light_image`, `light_all`,
+  `light_gradient_text`, `light_gradient_image` and `light_gradient_all`,
+  with `gradients` and `light`, cover each of them with `MN_GRADIENTS`,
+  `MN_LIGHT` and both. `tests/run/light_rim.12am` draws a full-white
+  light circle of radius 1,000 pixels at 2,048 by 2,048 under
+  `Filter::Smooth`; its commands end with `scale 1`, so `window_shown`,
+  whose output is smaller, leaves it out.
+- `window_records_cap_keeps_oriented_quads` (`tests/run/oriented_quads.12am`,
+  `-DMN_RECORDS_CAP=4`), `window_records_cap_keeps_continuations`
+  (`gradients` and `gradient_records`, caps 4 and 5) and
+  `window_records_cap_keeps_light` (`light`, cap 4) build a program so
+  that `records_send` sends its records a few at a time, and hold its
+  captures to the reference renderer at scales 1 and 1.5 in both build
+  modes: no quadrilateral loses a pixel, no chunk ends between a draw and
+  its continuation, and the light pass reopens as it was.
+- `light_stats` runs `tests/run/light_stats.12am`, whose light systems
+  each have a layer of their own, with its captures and
+  `MIDNIGHT_GPU=stats`, in both build modes, and requires the `stats`
+  lines of the same program with its `blend:` clauses removed; and runs
+  `tests/run/light_split.12am`, whose light system lies between two
+  systems of one view state, and requires the lines of
+  `light_split.captured.stats` (a file only this test reads; the `.stats`
+  harness blanks captures), two uploads a rendered tick more than without
+  its `blend:`, and every other count equal.
 - `text_stats` runs `tests/run/text_stats.12am`, which draws shapes and
   text and captures a frame each tick, on the device with
   `MIDNIGHT_GPU=stats`, in both build modes, and requires the `stats`
@@ -374,7 +438,9 @@ only `tests/window/input.c` types or clicks, as below.
   `tests/harness/`, their recorded inputs `evals/test/`; `cargo test`
   runs them, and `checks.evals` runs them in the build sandbox with the
   packaged compiler and `midnight-eval`. The package's own check leaves
-  them out.
+  them out. The harness reads gradients, ellipses, `end_width:` and
+  `blend:` states in `draws` answers and compares them
+  (`light_states_are_read_and_compared` among its tests).
 
 ## Coverage and updating expectations
 

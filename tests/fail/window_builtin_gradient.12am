@@ -1,0 +1,6 @@
+# expect: `Gradient` is a built-in name and can't be redefined
+# at: line 4, the name `Gradient`
+
+struct Gradient
+  from: Int
+end

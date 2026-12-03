@@ -98,26 +98,26 @@ Sessions run windows headless. `capture` needs a device: don't set
   in simulation `system`s or top-level code). Render systems are read-only
   over simulation state; use `Time.alpha` with `Math.lerp` / `Math.lerp_angle`
   to interpolate between saved `prev` and current fields in `World.run`.
-- System headers take comma-separated clauses: `, when: EXPR` on any system
-  (e.g. `gpu system sim, when: Game.mode == Mode::Playing`), plus `, layer: INT`,
-  `, camera: Camera2D`, and `, filter: Filter` on render systems. Clauses run
+- System headers take comma-separated clauses: `, when: EXPR` on any system, plus
+  `, layer:`, `, camera:`, `, filter:` and `, blend:` on render systems. Clauses run
   on the CPU, are read-only, and forbid `Draw.*`; `when: false` skips the rest.
-- Use `Window.open(title, w, h, resizable: false)` for fixed-size windows,
-  `View.fit(w, h)` / `View.integer(w, h)` / `View.expand(w, h)` / `View.reset`
-  for logical scaling (`View.letterbox`, `View.filter` = `Filter::Crisp` /
-  `Pixel` / `Smooth`), and `Camera2D(x:, y:, zoom:, angle:)` (with
-  `world_x`/`world_y`/`view_x`/`view_y`). `Mouse` maps into `View` space.
+- `Window.open(title, w, h, resizable: false)` for a fixed size; `View.fit(w, h)` /
+  `View.integer` / `View.expand` / `View.reset` for logical scaling (`View.letterbox`,
+  `View.filter` = `Filter::Crisp` / `Pixel` / `Smooth`); `Camera2D(x:, y:, zoom:,
+  angle:)` with `world_x`/`world_y`/`view_x`/`view_y`. `Mouse` maps into `View` space.
 - Headless ticks render lazily on `draws`, `capture`, or `render [ALPHA]`
   (e.g. `render 0.5` checks mid-tick interpolation without touching state).
 - Declare pictures as top-level constants (`HERO = Image("art/hero.png")`,
-  `WALK = Sheet("art/walk.png", 16, 16)`), never inside a system or draw.
-  Write inline pictures (`Image(w, h, colors, rows)`) only when small (<= 16x16,
-  24 at most). Mirror with `.flip_x`/`.flip_y`, turn with `.turn_cw`/`.turn_ccw`/
-  `.turn_180`, and animate with `WALK[(Time.tick / ticks) % WALK.frames]`.
-- Draw with `Draw.image(x, y, image, scale, color)` (`scale` is texel size;
-  `Color(255, 255, 255)` or `Color.hex("#fff")` draws as-is). Add trailing
-  `angle:` (radians clockwise around center) on `Draw.rect`/`Draw.image`, and
-  `z:` (CPU ascending sort key within a layer) on any `Draw.*` statement.
+  `WALK = Sheet("art/walk.png", 16, 16)`); inline `Image(w, h, colors, rows)` only
+  when small (<= 16x16). Mirror with `.flip_x`/`.flip_y`, turn with `.turn_cw`/
+  `.turn_ccw`/`.turn_180`, animate with `WALK[(Time.tick / ticks) % WALK.frames]`.
+- `Draw.image(x, y, image, scale, color)`: `scale` is texel size, white draws as-is.
+  Trailing `angle:` (radians clockwise around center) on `Draw.rect`, `Draw.ellipse`
+  and `Draw.image`; `z:` (CPU sort key within a layer) on any draw but in light.
+- Paint and light: `Draw.ellipse(x, y, rx, ry, color)`, a tapered branch `Draw.line(…,
+  end_width: w)`; `Gradient.down/right/out(a, b)` in a shape's color slot (skies, shading);
+  `, blend: Blend::Add` on a render system for glows: its light lands at the end of its
+  layer. Vary colors with `c.scale(f)`, `Color.lerp(a, b, t)`, `c.with_alpha(a)`.
 - Check PNG sizes with `midnight assets` on a one-line `Image("…")` file, and
   inspect written pictures with `midnight assets FILE --write DIR --scale 4`.
 

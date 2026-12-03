@@ -20,8 +20,8 @@ The expected output of the `cores_*` programs is what each prints on one
 thread, read against its source; every run on several threads must give
 the same.
 
-Counts: 363 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
-442 in `tests/fail`, 106 in `tests/panic`, 18 in `tests/plan`, 46 in
+Counts: 404 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
+464 in `tests/fail`, 111 in `tests/panic`, 18 in `tests/plan`, 48 in
 `tests/loops`, 17 in `tests/json`, 11 in `tests/session`, 3 in
 `tests/assets`, and 176 PNGs in `tests/png`.
 
@@ -329,6 +329,7 @@ Counts: 363 programs in `tests/run` (plus 4 helpers in `tests/run/lib`),
 | `render system`, `gpu render system`, `strict gpu render system`: run after simulation, read-only over simulation state, require `Window.open`, modifier ordering | `render_alpha`, `render_alpha_gpu`, `examples/drift`, `examples/flock`, `fail/render_header_*`, `fail/strict_render_system_not_gpu`, `fail/render_without_window`, `fail/render_readonly_writes`, `fail/render_readonly_effects`, `fail/render_gpu_forbidden`, `fail/render_uncalled_mixed` |
 | `Time.alpha`: interpolation fraction in `[0, 1]` inside render systems and render-only helpers, read-only, rejected outside render and in constants | `render_alpha`, `render_alpha_gpu`, `examples/drift`, `examples/flock`, `fail/render_only_in_sim`, `fail/render_alpha_assign`, `fail/render_alpha_const` |
 | System header clauses (`, when:`, `, layer:`, `, camera:`, `, filter:`) on all six system forms: uniform leading comma, immediate source-order CPU evaluation, `when: false` short-circuiting and skipped GPU dispatches (`MIDNIGHT_GPU=stats`), `Time.alpha` in render clauses, `plan`/`loops`, runtime errors, and purity/type/simulation diagnostics | `when_modes`, `when_gpu` (`.stats`), `when_render` (`.draws`), `when_gpu_render_stats` (`.stats`), `view_layers_and_clauses` (`.draws`), `examples/sparks` (`.draws`, `.stats`), `examples/drift` (`.draws`), `plan/when_guard`, `loops/when_guard`, `panic/when_sim_panic`, `panic/when_div_zero`, `panic/when_render_panic`, `fail/when_*`, `fail/system_clause_missing_comma`, `fail/system_clauses_sim`, `fail/system_clauses_types`, `fail/system_clauses_purity` |
+| The `, blend:` clause on render systems: a constant `Blend` (a named constant too), not evaluated at run time, reset to `Blend::Over` for every system, `blend: Blend::Over` compiled as no clause, a light system's forbidden draws; diagnostics | `light`, `blend_over`, `blend_over_is_no_clause`, `fail/light_names`, `fail/light_clause`, `fail/blend_twice`, `fail/light_draws` |
 | Decoupled `World.run`: fixed-timestep simulation accumulator decoupled from variable display refresh rate and hidden-workspace pacing | `window_keeps_time`, `window_decoupled_run` |
 
 ## Driving
@@ -415,6 +416,13 @@ run inside `tests/window/compositor.sh`.
 | `Window`, `Color`, `WindowResized`, `WindowClosed` are built in and can't be declared | `fail/window_builtin_window`, `fail/window_builtin_color`, `fail/window_builtin_event` |
 | A program that names `Color` alone has no window; `Color`'s fields, the default alpha, a plain value, a field of a component | `color`, `color_hex` |
 | `Color.hex("#RGB" \| "#RGBA" \| "#RRGGBB" \| "#RRGGBBAA")`: standalone, constants, field defaults, written `Image` palettes, split loops, `gpu system`, `strict gpu system`, and compile-time errors | `color_hex`, `color_hex_gpu`, `color_hex_window`, `fail/color_hex`, `fail/color_hex_calls`, `fail/color_hex_palette` |
+| `Gradient` and `Blend` are built in and can't be declared | `fail/window_builtin_gradient`, `fail/window_builtin_blend` |
+| Color helpers `c.scale(f)`, `Color.lerp(a, b, t)`, `c.with_alpha(a)`: rounding ties away from zero, clamping past both ends, NaN and infinite factors, extrapolating `t`, alpha kept, constants, field and resource defaults, an `Int` factor; split loops on several cores | `color_helpers` (`.split`, `thread_programs`) |
+| The color helpers in a plain and a strict GPU system, on the device and with `strict-cpu`: strict bytes those of the CPU, plain ties exact, no wait added | `color_helpers_gpu` (`.stats`, `gpu_programs`) |
+| The names other toolkits give the color helpers; their argument counts, keywords and types; a `Float` alpha; `c * f`, `c + d`; the label of an unknown method of the type `Color` names `Color.lerp` | `fail/color_helper_names`, `fail/color_helper_calls`, `fail/color_hex_calls` |
+| `Gradient.down`, `right`, `out`: a constant, a local, a field of a component and a resource, a list element, a parameter and a result; `==`, `!=`, `to_s`; `query` and `resource` in text and JSON | `gradient_values` (`.queries`), `gradient_leaves_match_between_text_and_json` |
+| A gradient's fields are not readable or writable; it stands only in a shape's color slot (`Draw.text`, `Draw.image`, `Window.background` refuse it); its constructors take two colors; `Gradient(…)`, other directions and kinds, `Draw.gradient` and its kin | `fail/gradient_values`, `fail/gradient_names` |
+| `Blend` and the `blend:` clause: a named constant holding `Blend::Add`; `blend: Blend::Over` compiles to the program without the clause | `light` (constant `LIGHT`), `blend_over`, `blend_over_is_no_clause` |
 | A component of `Color` out of range is the error of any `UInt8` | `frame_bytes` (the colors of 256 ticks, wrapped with `% 256` where they would not fit) |
 | The fields of `Window`: 0 before a window is opened, the sizes asked for headless, kept after a close; `background` starts black and is assigned, also a field of it | `window_fields` |
 | Assigning a field other than `background` is a compile error | `fail/window_readonly_size` |
@@ -475,7 +483,7 @@ reference renderer, `tests/render/mod.rs`, at four scales.
 | A draw with no window open evaluates its arguments and is dropped; a window opened again | `draw_window` |
 | Order: systems in source order, statements in theirs, entities in visiting order; an argument that draws comes first | `draw_order`, `draw_mixed` |
 | A program that draws and opens no window | `fail/draw_without_window` |
-| The names of other toolkits, unknown members, a color first, `Draw.sprite` and other toolkit names | `fail/draw_shape_names`, `fail/draw_unknown_member`, `fail/draw_color_first`, `fail/draw_not_shapes` |
+| The names of other toolkits, unknown members, a color first, `Draw.sprite` and other toolkit names; `Draw.oval`, `Draw.ellipse_rotated`, the polygon, curve and capsule families, an `Ellipse` type and `draw_ellipse` | `fail/draw_shape_names`, `fail/draw_unknown_member`, `fail/draw_color_first`, `fail/draw_not_shapes`, `fail/draw_shape_toolkit_names` |
 | Which pixels a shape covers: the examples, shared edges, a line one point wide, shapes far larger than the frame, the cut to the frame | the renderer's unit tests `the_examples_of_the_reference`, `rectangles_side_by_side_neither_overlap_nor_leave_a_gap`, `triangles_that_share_edges_cover_each_pixel_once`, `a_line_one_point_wide_is_one_row_or_column`, `shapes_far_larger_than_the_frame`, `a_frame_of_every_size_is_covered_by_its_own_rectangle`; on devices `draw_many`, `draw_huge` in `window_drawn` and `window_frames` |
 | Color: the bytes as they are, the rule for a translucent draw, a pixel under translucent draws within one step of the rule for each | `the_color_rule`; `draw_layers`, `examples/shapes` in `window_drawn` |
 | An opaque frame is the same bytes on every device | the `.frames` files of `draw_many` and `draw_huge`, in `window_frames` on hardware and `llvmpipe` |
@@ -495,6 +503,34 @@ reference renderer, `tests/render/mod.rs`, at four scales.
 | Optional trailing `angle:` on `Draw.rect` and `Draw.image`: radians clockwise around center, `Int` angle, edge angles (`0.0`, `-0.0`, subnormal, `NaN`, `±Infinity`, negative, huge), rotated draw before `Window.open`, left-to-right argument order, ordinary code, functions, split loops, plain and strict GPU systems | `draw_angle` (`.draws`, `.split`), `panic/draw_image_angle_order`, `loops/rotation_cores`, `json/rotation`, `session/rotation`, `examples/drift` |
 | Named-option and `angle:` form errors, duplicate `angle:`, unknown options (`rotation:`, `degrees:`, `pivot:`, `flip_x:`, etc.), 6 positional arguments on `Draw.rect`/`Draw.image`, `angle:` on `Draw.circle`/`Draw.line`/`Draw.triangle`/`Draw.text`, toolkit rotated draw and radian/degree hints | `fail/draw_angle_form`, `fail/draw_no_angle`, `fail/draw_image_form`, `fail/rotation_toolkit_hints` |
 | Rotated pixels and all four `(MN_TEXT, MN_IMAGES)` bind-group permutations on devices and reference renderer | `rotate_rect_only`, `rotate_rect_text`, `rotate_image_only`, `rotate_all`, `examples/drift` in `window_drawn` (four scales) and `window_shown`; `tests/render/mod.rs` unit tests (`u32_sincosf_matches_spec_and_cancellation_vectors`, `turns_and_angles_are_read`, `all_eight_d4_orientations_on_non_square_image`, `zero_angle_short_circuit_at_scale_one_point_five`, `rotated_rect_and_opaque_image_cover_same_pixels_at_binary_scales`, `non_finite_angles_cover_nothing`, `huge_and_negative_angles`) |
+
+### Ellipses, tapered lines, gradients and light
+
+Every program here runs in `window_drawn` at four scales, in both build
+modes, on hardware and `llvmpipe`, held to the reference renderer: light
+with one unit more per covering light draw of the layer.
+
+| Construct | Files |
+| --- | --- |
+| `Draw.ellipse(x, y, rx, ry, color)` with `angle:` absent, `0`, `-0.0`, subnormal, `NaN`, `Infinity`, 64 angles, `rx` equal to `ry`, thin ones, `rx` or `ry` not above zero; under all three filters, with and without a rotated `Camera2D`; in render systems, split loops, plain and strict GPU render systems | `taper_ellipse` (`.draws`), `taper_frames` (`.frames`), `oriented_quads`; `ellipses_and_tapered_lines_by_hand`, `smoothed_ellipses_and_tapered_lines_stay_within_a_pixel` |
+| `Draw.ellipse`'s form: four numbers and a color, its angle by name, toolkit option names; options evaluated in written order (`z:` before `angle:`) | `fail/draw_ellipse_form`, `panic/draw_ellipse_z_order` |
+| `Draw.line(…, end_width: w)`: end widths larger, smaller, equal and zero, one disc inside the other, ends at one point, 64 angles, sub-pixel offsets, the Crisp test between the discs; a line without `end_width:` is the line of 0.18 | `taper_ellipse` (`.draws`), `taper_frames` (`.frames`), `oriented_quads`; `draw_shapes` (its `.draws` unchanged) |
+| `end_width:` on `Draw.line` only, once, by name, in written order with `z:`; `taper:`, `width2:`, `tip_width:`, `to_width:`, `end:`, `w2:`, `width_end:`; the label of an unknown option of `Draw.line` | `fail/draw_taper_options`, `panic/draw_end_width_order` |
+| A tapered branch has no seam where two triangles have one | `taper_seam` (`.draws`), `a_tapered_line_has_no_seam` |
+| Oriented quadrilaterals lose no pixel: lines, tapered lines, ellipses, rotated rectangles and images, triangles at 64 angles, sizes from below a pixel to larger than the viewport, every filter, a rotated camera; with `-DMN_RECORDS_CAP=4` | `oriented_quads` (`.draws`), `window_records_cap_keeps_oriented_quads` |
+| Gradients in the color slot of every shape (rectangle, rotated rectangle, circle, ellipse, rotated ellipse, line, tapered line, triangle), `down`, `right` and `out`, opaque and translucent, every filter, a rotated camera; second stops whose bytes are a NaN's or an infinity's; degenerate boxes; pixels where `t` is NaN | `gradients` (`.draws`) |
+| The exact paint and the dither: opaque gradients the same bytes on every device; a 480-pixel sky; equal stops, clear stops and the ends; `t`, `tq`, `V` and the bytes by hand for each shape and direction; the Bayer matrix; a solid draw, an image and text not dithered | `gradient_frames` (`.frames`), `frames_are_the_colors_painted`; `the_box_of_each_shape_by_hand`, `the_paint_of_a_gradient_by_hand`, `stops_paint_their_colors`, `the_dither_is_the_bayer_matrix`, `an_opaque_gradient_resets_the_tolerance`, `gradients_are_read`; the `.frames` files of 0.18 programs unchanged |
+| Continuation records: 64 bytes for a tapered line or a triangle with a gradient; listed and counted once; pages that begin or end beside one; the `z:` sort; records caps 4 and 5; split loops (`MIDNIGHT_THREADS` settings, ThreadSanitizer); GPU and strict GPU render systems with branches, on the device and on the CPU, with no transfer | `gradient_records` (`.draws`, `.split`), `gradients`, `gradient_gpu_stats` (`.stats`), `window_records_cap_keeps_continuations`, `thread_programs`, `tsan_programs` |
+| `midnight_strict.h` and `-DMN_GRADIENTS`, `midnight_srgb.h` and `-DMN_LIGHT`, only for programs that use them; the strict header's text is `s32_div` and `s32_sqrt` of `emit-wgsl`, the light header's table `docs/srgb.md`'s | `only_gradients_and_light_build_with_their_headers`; `src/srgb.rs` unit tests |
+| Every combination of `MN_TEXT`, `MN_IMAGES`, `MN_GRADIENTS` and `MN_LIGHT` | `gradients`, `gradient_text`, `gradient_image`, `gradient_all`, `light`, `light_view`, `light_text`, `light_image`, `light_all`, `light_gradient_text`, `light_gradient_image`, `light_gradient_all`, with the 0.18 programs, in `window_drawn` and `window_shown` |
+| The light step: every shape as a light draw, solid and with a gradient, under each filter, on the screen and through a rotated camera; lit layers with an opaque draw between; a light followed in its layer by an opaque system; 300 light circles on a pixel; light past full white; a light system whose `when:` is false | `light` (`.draws`, pages 40 and 340) |
+| Light under a camera and with `View.fit` letterbox bars, which stay exact; in plain and strict GPU render systems and on cores; in a layer where another system draws with `z:` (light draws listed at `z: 0.0`); the strict smoothed rim of a light circle at 2,048 by 2,048; a lit layer with `-DMN_RECORDS_CAP=4` | `light_view`, `light_gpu` (`.draws`), `light_z` (`.draws`), `light_rim`, `window_records_cap_keeps_light` |
+| The decode table and the encode rule; zero light keeps every byte, a sum of 1 or more gives 255, half a step of light gives the higher byte at 32 pixels of each 8×8 block; the light of a draw; light at the end of its layer; strict light coverage | `the_decode_table_is_the_formula`, `the_encode_rule_by_hand`, `the_light_of_a_draw_by_hand`, `light_lands_at_the_end_of_its_layer`, `strict_light_coverage_is_the_smoothed_coverage`, `light_states_are_read`; `src/srgb.rs` unit tests |
+| Light makes no uploads of its own; a light system between two systems of one view state adds the uploads of the spans it splits | `light_stats` (`light_stats`, `light_split.captured.stats`) |
+| `blend:` on a render system only, once, a constant; the unknown clauses `light:`, `additive:`, `blend_mode:`, `composite:`, `mode:`; `Blend` variants of other toolkits; `blend:` on a draw; `Draw.light`, `Draw.glow`, `Draw.blend` and its kin | `fail/light_names`, `fail/light_clause`, `fail/blend_twice`, parser unit tests |
+| A light system draws no `z:`, text or image, in its body or in a `def` it reaches (with a note naming the light system and the call); a `def` that a system without light also calls | `fail/light_draws` |
+| `draws` text and JSON: every gradient direction, `Draw.ellipse` with and without `angle:` and `z:`, `end_width:` with `z:`, `View.state(…, blend: Blend::Add)` and the return to `Blend::Over` across pages | `gradients`, `taper_ellipse`, `light` (`.draws`); `programs_in_json`; `draws_ellipses_and_tapered_lines_in_runtime_text`, `draws_gradients_in_runtime_text`, `draws_light_states_in_runtime_text`; `light_states_are_read_and_compared` (evals' harness) |
+| A tree in the wind: tapered branches shaded round with `Gradient.out`, a `Gradient.down` sky, ground and hills, a sun's glow and glowing leaves as light, turned ellipses sorted by `z:`; its loops on cores | `examples/tree` (`.draws`) in `window_drawn` and `window_shown` |
 
 ### Text
 
@@ -912,8 +948,8 @@ prints, with the programs whose `.loops` file shows it and the unit test in
 | `n.abs`, `x.abs` | `num_abs`, `ops_unary_minus` |
 | `n.to_f` | `num_conversions` |
 | `x.to_i` | `num_conversions` |
-| `x.floor`, `x.ceil`, `x.round` | `num_conversions`, `num_round_half` (assumption 11) |
-| `x.round(digits)` | `num_round_digits` |
+| `x.floor`, `x.ceil`, `x.round`; `x.round` halves away from zero in ordinary code and GPU systems | `num_conversions`, `num_round_half` (assumption 11), `color_helpers`, `color_helpers_gpu` |
+| `x.round(digits)`, halves away from zero | `num_round_digits`, `color_helpers`, `color_helpers_gpu` |
 | `x.nan?` | `num_nan`, `ops_float_special` |
 | `v.clamp(lo, hi)` for Int and Float | `num_clamp` |
 | `min(a, b)`, `max(a, b)` | `num_min_max` |
@@ -993,6 +1029,7 @@ prints, with the programs whose `.loops` file shows it and the unit test in
 | What several cores cost: the weight of a run | the unit tests `the_weight_of_a_run_counts_its_operations`, `the_weight_of_a_run_is_never_less_than_one`, `a_branch_weighs_its_condition_and_its_heaviest_arm`, `a_loop_that_is_not_a_query_weighs_eight_rounds`, `a_nested_each_weighs_its_block_times_its_rows_wherever_it_stands`, `a_call_weighs_what_its_function_weighs`, `factors_stop_at_the_limit`, `a_summary_has_the_weight_of_a_call` and `a_draw_weighs_its_arguments_and_8` in `src/check/tests/effects.rs`. The weight of a GPU block: the unit test `a_block_has_a_weight_and_runs_the_rows_it_is_given` in `src/emit/tests/gpu.rs` |
 | What several cores cost: the size of a piece, the work from which a loop is split, the number of threads | `pieces_and_threads_follow_the_work` in `tests/suite.rs`, on the two loops of `cores_emit` with `MIDNIGHT_THREADS` set to `16,info`, `4,info` and `1,info`; `nix run .#bench-cores` measures the result. `cores_gpu_tables`, `cores_queued`, `cores_emit`, `cores_sums` and `cores_reads` have enough work to be split with `MIDNIGHT_THREADS=4`, into pieces of several rows that cross from one table into the next |
 | A store of a value the compiler can bound within the field is not an operation that can fail: each rule, and the nearest case that does not fit | the unit test `a_store_whose_range_fits_is_not_checked` in `src/emit/tests/gpu.rs`; `gpu_narrow_ranges` (values at the ends of each range, no check left in the shader), `panic/gpu_store_clamp_too_wide`, `panic/gpu_store_mod_too_wide` |
+| What a draw costs: 32 bytes a record, 64 for a tapered line or a triangle with a gradient (in ordinary code and GPU blocks); a light layer's targets and passes; the time of a frame | `gradient_records` (two slots a statement in GPU blocks, `draws` counting draws), `window_records_cap_keeps_continuations`, `light_stats`; `bench/draws.sh` measures the times |
 | The other layout and cost facts (tables, 20 bytes per entity, tags take no space, costs of operations) | not observable from a program's output; not covered |
 
 ## Errors
@@ -1221,7 +1258,7 @@ is kept to the files named, so a disagreement stays local.
 9. `Int ** Int` wraps on overflow. `types_int_wrap_power`.
 10. The smallest Int divided by -1 wraps, and its remainder is 0.
     `types_int_wrap_division`.
-11. `round` sends halves away from zero. `num_round_half`.
+11. `round` sends halves away from zero, as "Numbers" states. `num_round_half`, `color_helpers`.
 12. `delete_at` accepts a negative index. `list_delete_at_negative`.
 13. Mixed Int and Float operands are accepted by `<`, `<=`, `>`, `>=`, and
     Int arguments by `clamp` on a Float and by `include?` on a `[Float]`.
@@ -1697,6 +1734,19 @@ against that header.
 | `Color.hex` format diagnostics (missing `#`, length, invalid digits, whitespace, control char, backtick, UTF-8) | `color_hex.12am` | 4 to 19 | The window: Color |
 | `Color.hex` call diagnostics (unknown method, arity, keyword arg, non-literal/constant/interpolated, non-place assignment) | `color_hex_calls.12am` | 7 to 17 | The window: Color |
 | `Color.hex` inside written `Image` palettes (inline malformed, `do` block, failed constants) | `color_hex_palette.12am` | 4 to 12 | Drawing: Images |
+| `Gradient` is a built-in name and can't be redefined | `window_builtin_gradient.12am` | 4 | The window |
+| `Blend` is a built-in name and can't be redefined | `window_builtin_blend.12am` | 4 | The window |
+| the names other toolkits give the color helpers (`Color.mix`, `blend`, `interpolate`; `c.lighten`, `lighter`, `brighten`, `darken`, `darker`, `dim`, `brightness`, `multiply`, `scaled`, `fade`, `with_opacity`, `opacity`, `alpha`) | `color_helper_names.12am` | 8 to 23 | The window: color helpers |
+| `Color` has no `*` or `+` operator (naming `c.scale(f)` and `Color.lerp(a, b, t)`); the helpers' argument counts, keywords and types; a `Float` given `c.with_alpha` | `color_helper_calls.12am` | 7 to 24 | The window: color helpers |
+| `Draw.ellipse`'s arguments, its angle by name, and the names other toolkits give its options | `draw_ellipse_form.12am` | 8 to 17 | Drawing |
+| `Draw` has no `oval`, `ellipse_rotated`, `polygon`, `poly`, `quad`, `path`, `curve`, `bezier`, `spline`, `arc`, `capsule`, `taper`, `stroke`; `Ellipse` and `draw_ellipse` | `draw_shape_toolkit_names.12am` | 7 to 21 | Drawing |
+| `end_width:` on a shape other than `Draw.line`, given twice, or as `taper:`, `width2:`, `tip_width:`, `to_width:`, `end:`, `w2:`, `width_end:`; an unknown option of `Draw.line` | `draw_taper_options.12am` | 8 to 23 | Drawing |
+| `Gradient(…)`, `Gradient.linear`, `vertical`, `horizontal`, `radial`, `circular`, `up`, `left`, `conic`, `sweep`, `angular` and any other `Gradient.NAME`; `Draw` has no `gradient`, `rect_gradient`, `gradient_rect`, `circle_gradient` | `gradient_names.12am` | 7 to 25 | The window: `Gradient`; Drawing |
+| unknown field `from` (`to`, `way`) for `Gradient`, read and written; `Draw.text` and `Draw.image` take a `Color`, not a `Gradient`; a gradient where a `Color` is expected; the constructors' arguments | `gradient_values.12am` | 9 to 21 | The window: `Gradient` |
+| unknown system header clause `light:` (naming `blend: Blend::Add`) | `light_clause.12am` | 4 | System header clauses |
+| a system can have only one `blend:` clause | `blend_twice.12am` | 4 | System header clauses |
+| `blend:` on a simulation system; `blend:` takes a constant; unknown variants of `Blend` (`Additive`, `Plus`, `Lighter`, `Alpha`, `Normal`, `Mix`, `Multiply`, `Screen`, `Subtract`); `blend:` on a draw; `Draw` has no `light`, `glow`, `blend`, `set_blend`, `blend_mode` | `light_names.12am` | 16 to 39 | System header clauses; Drawing: Light |
+| `z:`, `Draw.text` and `Draw.image` in a `blend: Blend::Add` system, and in `def`s it reaches, with a note naming the light system and the call | `light_draws.12am` | 7 to 20 | System header clauses |
 | `render` is a reserved keyword and can't be used as a variable or function name | `render_as_keyword.12am` | 4, 6 | Lexical structure: keywords |
 | invalid `render` / `gpu` / `strict` system modifier orderings and `strict render system` without `gpu` | `render_header_gpu_order.12am`, `render_header_gpu_strict.12am`, `render_header_gpu_strict_render.12am`, `render_header_misplaced.12am`, `render_header_render_strict.12am`, `render_header_strict_gpu_order.12am`, `strict_render_system_not_gpu.12am` | 4 | Systems and ticks; GPU systems |
 | `Draw.*` and `Time.alpha` outside a render system (directly, in top-level code, in constants/defaults, and through helpers) and assigning to `Time.alpha` | `render_only_in_sim.12am`, `render_alpha_assign.12am`, `render_alpha_const.12am` | 5 to 26 | Systems and ticks; Drawing |

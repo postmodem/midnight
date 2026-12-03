@@ -1,6 +1,6 @@
 # 0020 — Paint and light
 
-- **Status:** approved
+- **Status:** implemented
 - **Depends on:** 0019
 
 ## Goal
@@ -1763,3 +1763,345 @@ and `cargo fmt` clean.
     `nix flake check` (including the GPU checks on `llvmpipe`, ThreadSanitizer
     and the windows), `nix run .#gpu-test` and `nix run .#window-test` pass;
     `nix run .#eval -- self-test` passes. No eval runs.
+
+## Outcome
+
+Implemented in Midnight **0.19.0** (JSON `format` stays `3`).
+
+### What was built
+
+- **Color helpers and `round`.** `c.scale(f)`, `Color.lerp(a, b, t)` and
+  `c.with_alpha(a)` in the checker, in C (`static inline` under "Numbers"
+  in `midnight_rt.h`, so pieces call them), in constants and defaults, and
+  in the GPU IR (plain and strict helpers), with their known-name and type
+  errors. "Numbers" states the tie rule of `x.round`.
+- **Tapered lines and ellipses.** `Draw.line(…, end_width: w)` and
+  `Draw.ellipse(x, y, rx, ry, color)` with `angle:` and `z:` through
+  parser, checker, TIR, C and GPU emit; kinds 10 to 12; the exact
+  `Filter::Crisp` tests in `fs` and the reference renderer; the smoothed
+  coverage in `fs_smooth` and the reference renderer; oriented
+  quadrilaterals with a 1.5-pixel margin for lines, tapered lines,
+  ellipses, rotated rectangles and images and triangles.
+- **Gradients and the dither.** The built-in plain value `Gradient`
+  (hidden fields, three constructors, `==`, `to_s`, JSON), accepted in the
+  color slot of the five shapes in ordinary code, split loops and GPU
+  blocks; the paint bits and the second stop in the record; continuation
+  records through every reader (the list, the `z:` sort, pieces,
+  `records_send`, GPU blocks with two slots a statement, `draws`);
+  `Capabilities.gradients`, `-DMN_GRADIENTS` and `midnight_strict.h`
+  printed from the IR of strict GPU systems; coverage times paint in the
+  2D shader, with the exact paint and the 8×8 ordered dither.
+- **Light.** The built-in enum `Blend`, the `blend:` clause and its
+  constant rule, the light-system errors reaching through `def`s,
+  `MnViewState.blend`, `mn_window_render_blend`, `Capabilities.light`,
+  `-DMN_LIGHT`, `docs/srgb.md` (the decode table at 64 bits, rounded once)
+  and `midnight_srgb.h` made from it, `LIGHT_WGSL` with its strict smoothed
+  coverage, the light target, the copy of the frame and the composite, in
+  the per-layer order of work; `draws` state lines and JSON `blend`.
+- **The tree.** `examples/tree.12am` (`.drive`, `.draws`, `.out`): 255
+  branches, each a damped spring whose pose is carried out from the trunk
+  one depth at a time, 1,024 leaves, and a wind of two slow sines and
+  random gusts that die away; a `Gradient.down` sky, ground and hills (the
+  far hill blended toward the sky with `Color.lerp`), the sun's glow as one
+  `Gradient.out` circle in a light system, the shadow as a `Gradient.out`
+  ellipse leaning with the wind, one tapered line a branch shaded with
+  `Gradient.out(bark.scale(1.25), bark.scale(0.7))`, leaves as turned
+  ellipses lit with `leaf.tint.scale(lit)` and sorted by `z: -lit`, and a
+  second light system in which the most sunlit leaves glow, under
+  `View.fit(480, 270)` and `Filter::Smooth`. Its commands take a `draws`
+  and a `capture` at the first tick, at tick 120, at tick 120 with
+  `render 0.5` and nine ticks into a gust, and list a page of its leaves
+  and glows. `midnight loops` puts `sway`, `place_leaves` and the three
+  render loops on cores; `propagate`, which reads a parent's pose while
+  writing poses, stays on one core.
+- **Benchmarks.** `bench/draw_paint.12am` and `bench/draw_light.12am`,
+  and their sections of `bench/draws.sh`, beside the 45-degree lines of
+  `bench/draw_lines.12am`.
+- **Documentation.** `docs/language.md` is Midnight 0.19 (it grew by
+  about 460 lines, where the design estimated 200: the box and line
+  formulas of a gradient, the exact paint, the dither, the light step and
+  the tests of the two shapes are given in full); `docs/srgb.md`,
+  `docs/json.md`, `docs/testing.md`, `docs/building.md`, `README.md`,
+  `AGENTS.md`, `bench/README.md`, `skills/midnight/SKILL.md` (150 lines)
+  and `tests/COVERAGE.md`. `Cargo.toml` and `Cargo.lock` are `0.19.0`.
+
+### Acceptance criteria
+
+1. **Nothing changes for programs that use none of this spec.** `midnight
+   emit-c` and `midnight emit-wgsl` of every `.12am` file of `tests/` and
+   `examples/` at 0.18.0, run on 0.18.0's own copies of the files, from a
+   build of `18e6904` and from a build of 0.19.0, standard output, standard
+   error and status, with the version the generated C carries set aside:
+   of 2,116 outputs, the 4 that differ are the diagnostics of
+   `tests/fail/color_hex_calls.12am` (its label names
+   `Color.lerp(a, b, t)`) and of 0.18.0's
+   `tests/fail/draw_unknown_member.12am` (whose `Draw.ellipse` line is now
+   a known statement), each from `emit-c` and `emit-wgsl`; every program
+   that compiles emits 0.18.0's C and WGSL byte for byte. Of the expected
+   files of 0.18.0, only `tests/fail/draw_unknown_member.12am` and `.err`
+   (`Draw.oval`) and `tests/fail/color_hex_calls.err` (the label names
+   `Color.lerp(a, b, t)`) changed. `only_gradients_and_light_build_with_their_headers`
+   checks the builds of a program with neither capability, one with
+   gradients and one with light. `window_frames` checksums and
+   `window_drawn` agreement of every 0.18.0 program are unchanged on
+   `llvmpipe`, a discrete GPU and an integrated GPU, with the oriented
+   quads in place.
+2. **Color helpers and `round`.** `tests/run/color_helpers` (ties,
+   clamping, NaN and infinite factors, extrapolation, alpha kept, constants,
+   field and resource defaults, a split loop under every
+   `thread_programs` setting) and `tests/run/color_helpers_gpu` (a plain
+   and a strict GPU system, on the device and with `strict-cpu`; strict
+   bytes those of the CPU, plain ties exact and other plain bytes within
+   one of the strict ones; its `.stats` holds the waits of the same block
+   with every helper replaced by a copy). `x.round` and `x.round(digits)`
+   at `0.5`, `1.5`, `2.5`, `-0.5`, `-2.5` in both.
+3. **Tapered lines and ellipses.** `taper_ellipse` and `oriented_quads`
+   agree with the reference renderer at all four scales, in both build
+   modes, on `llvmpipe`, a discrete GPU and an integrated GPU, every
+   opaque `Filter::Crisp` pixel exactly; `taper_frames` has the same
+   checksums on every device and in `frames_are_the_colors_painted`. A
+   line without `end_width:` emits 0.18.0's C and WGSL (criterion 1).
+4. **No seam.** `a_tapered_line_has_no_seam` finds a pixel of the
+   triangles' diagonal that is not the fill color and none inside the
+   tapered line of `tests/run/taper_seam`, which `window_drawn` holds to
+   the reference on devices.
+5. **Oriented quads lose no pixel.** `oriented_quads` in `window_drawn`
+   and `window_records_cap_keeps_oriented_quads`; the 45-degree lines
+   below.
+6. **Gradients, exact.** `gradients` (every shape and direction, opaque
+   and translucent, every filter, NaN and infinity bit patterns as second
+   stops, degenerate boxes, NaN `t`) in `window_drawn`; `gradient_frames`
+   (a 480-pixel sky among them) with the same checksums on every device
+   and in `frames_are_the_colors_painted`; the reference renderer's unit
+   tests of equal and clear stops, the ends, `t`, `tq`, `V` and the bytes
+   by hand, and the Bayer matrix; the strict header's text checked against
+   `emit-wgsl`; all sixteen combinations of `MN_TEXT`, `MN_IMAGES`,
+   `MN_GRADIENTS` and `MN_LIGHT` that programs reach, in `window_drawn` and
+   `window_shown`.
+7. **Continuation records.** `gradient_records` (`.draws` with pages that
+   begin and end beside a continuation, `.split`, GPU and strict GPU
+   blocks with branches, the same `draws` on the device and on the CPU),
+   `gradient_gpu_stats` (no transfer), `window_records_cap_keeps_continuations`
+   (caps 4 and 5), and the `z:` sort in `gradients`. The split loops run
+   under every setting of `thread_programs` (`1`, `4`, `3,small`,
+   `7,small,reverse`, `64,small,jitter`, `2,small,awake`) and under
+   ThreadSanitizer, which cover what `8,small`, `8,reverse` and `8,jitter`
+   name.
+8. **Light.** The reference renderer's unit tests of the decode table, the
+   encode rule (zero light, a sum of 1 or more, half a step at 32 pixels
+   of each 8×8 block), the light of a draw, the layer's end and strict
+   coverage; `light`, `light_view`, `light_gpu`, `light_z`, `light_rim`
+   (2,048 by 2,048) and `window_records_cap_keeps_light` in `window_drawn`,
+   with one unit of tolerance per covering light draw; `blend_over` and
+   `blend_over_is_no_clause`, the named constant and the `when: false`
+   light system of `light`, `light_z`'s `.draws` at `z: 0.0`, `light_gpu`'s
+   `.draws` under `MIDNIGHT_GPU=off`, `fail/light_draws`; `light_stats`
+   (no uploads of its own; two more where a light system splits a span,
+   the same on every device); `window_shown` includes the lit programs.
+9. **`draws` text and JSON.** The `.draws` files of `gradients`,
+   `taper_ellipse`, `light`, `light_z` and `examples/tree`, and the
+   `tests/json_lines` unit tests, rebuild each text from its JSON and back;
+   `gradient_values` prints gradients in `query` and `resource` in both
+   forms.
+10. **Diagnostics.** Every row has a `tests/fail` program (see
+    `tests/COVERAGE.md`), the clause names of other toolkits also in the
+    parser's unit tests.
+11. **The tree.** It checks clean, runs headless with its commands, its
+    `.draws` and `.out` match, and every capture agrees with the reference
+    renderer at all four scales, in both build modes, on `llvmpipe`, a
+    discrete GPU and an integrated GPU. Its captures show branches without
+    seams, a sky without bands and a sun without rings.
+12. **Documentation and version.** As listed above.
+13. **Benchmarks.** Below.
+14. **Full verification.** `cargo fmt --check` and `cargo clippy
+    --all-targets -- -D warnings` are clean. `cargo test` passes 494 unit
+    tests, 5 of the second binary, 97 of the evals' harness and 181 of the
+    suite, the same with `MIDNIGHT_TEST_GPU=software` (`window_drawn`: 432
+    runs of 54 programs, 664 captures; `window_frames`: 6 programs, 538
+    captures; `gpu_programs`: 135 programs) and with
+    `MIDNIGHT_TEST_GPU=hardware` on a discrete GPU; the drawing, frame,
+    GPU-program, stats and records-cap tests pass on an integrated GPU too.
+    `MIDNIGHT_TEST_TSAN=1` runs 194 programs with no report.
+    `tests/window/test.sh`, `nix run .#gpu-test`, `nix run .#window-test`
+    and `nix run .#eval -- self-test` pass, and `nix flake check` passes
+    every check (`window_keeps_time`, whose limit is 2.3 seconds, once took
+    2.6 seconds for its program of ten thousand shapes while the GPU and
+    ThreadSanitizer checks ran beside it, and passed when run again). No
+    eval ran.
+
+### Benchmarks
+
+What a frame of 1920 by 1080 adds to a tick, from `bench/draws.sh` on the
+three devices of the reference's tables (a discrete GPU, an integrated GPU
+and `llvmpipe`), before (0.18 with the color helpers) and after this spec,
+in milliseconds:
+
+The rows of "What a draw costs" that 0.18 had (drawn by an `every` of a
+`render system`), before → after:
+
+| Row | Discrete GPU | Integrated GPU | `llvmpipe` |
+| --- | --- | --- | --- |
+| no shapes | 0.150 → 0.152 | 0.181 → 0.188 | 0.877 → 0.861 |
+| 10,000 shapes | 0.186 → 0.186 | 1.477 → 1.360 | 5.202 → 5.448 |
+| 100,000 shapes | 0.357 → 0.350 | 12.209 → 11.076 | 41.297 → 44.271 |
+| 1,000,000 shapes | 4.799 → 4.615 | 118.196 → 107.198 | 355.569 → 380.228 |
+| 1,000,000 shapes, GPU block | 2.316 → 2.309 | 130.391 → 123.298 | 588.929 → 639.435 |
+| no text | 0.152 → 0.151 | 0.192 → 0.199 | 0.868 → 0.870 |
+| 10,000 characters | 0.179 → 0.180 | 1.757 → 1.838 | 5.558 → 5.657 |
+| 100,000 characters | 0.373 → 0.373 | 15.591 → 16.425 | 42.022 → 43.025 |
+| no images | 0.151 → 0.152 | 0.202 → 0.187 | 0.876 → 0.870 |
+| 10,000 images | 0.206 → 0.206 | 4.139 → 4.177 | 7.104 → 7.149 |
+| 100,000 images | 0.532 → 0.536 | 38.335 → 38.709 | 54.110 → 55.174 |
+| 1,000,000 images | 4.626 → 4.760 | 377.968 → 381.500 | 404.795 → 411.022 |
+| 1,000,000 images, GPU block | 3.113 → 3.169 | 376.887 → 380.455 | 397.881 → 410.249 |
+| 10,000 images over a full-frame image | 0.217 → 0.218 | 6.128 → 6.175 | 8.552 → 8.559 |
+| 10,000 rotated rectangles | 0.192 → 0.189 | 2.185 → 1.788 | 6.550 → 6.498 |
+| 100,000 rotated rectangles | 0.409 → 0.390 | 19.368 → 15.278 | 50.904 → 51.301 |
+| 1,000,000 rotated rectangles | 4.417 → 4.830 | 188.812 → 149.128 | 435.660 → 445.198 |
+| 10,000 rotated images | 0.226 → 0.213 | 6.979 → 5.426 | 9.372 → 8.510 |
+| 100,000 rotated images | 0.719 → 0.628 | 66.492 → 51.108 | 69.601 → 65.932 |
+| 1,000,000 rotated images | 5.700 → 4.925 | 659.508 → 505.016 | 519.462 → 509.566 |
+| 10,000 lines of 400 pixels at 45 degrees | 2.005 → 0.351 | 267.958 → 25.486 | 153.605 → 26.158 |
+
+The oriented quadrilaterals make the 45-degree lines 5.7, 10.5 and 5.9
+times faster, and rotated rectangles and images up to a quarter faster
+on the integrated GPU. Frames of many small shapes cost `llvmpipe` up to
+7% more, and a GPU block's unused records up to 9% more, where the vertex
+stage places the four corners of a turned box for lines and triangles; a
+million rotated rectangles cost the discrete GPU 9% more; the other rows
+are within a few percent of their times before.
+
+The new rows:
+
+| Row | Discrete GPU | Integrated GPU | `llvmpipe` |
+| --- | --- | --- | --- |
+| 10,000 turned ellipses | 0.183 | 1.244 | 6.000 |
+| 100,000 turned ellipses | 0.342 | 9.885 | 48.691 |
+| 10,000 tapered lines | 0.181 | 1.323 | 5.469 |
+| 100,000 tapered lines | 0.336 | 10.479 | 43.939 |
+| 10,000 rectangles, `Gradient.down` | 0.221 | 8.121 | 9.641 |
+| 100,000 rectangles, `Gradient.down` | 0.701 | 78.240 | 68.662 |
+| 10,000 rectangles, `Gradient.out` | 0.229 | 9.812 | 10.544 |
+| 100,000 rectangles, `Gradient.out` | 0.781 | 94.829 | 76.766 |
+| 10,000 tapered lines, `Gradient.out` (64-byte records) | 0.233 | 7.048 | 9.397 |
+| 1,000,000 circles, `Gradient.out`, GPU block | 5.362 | 920.226 | 561.507 |
+| 1,000,000 circles, `Gradient.out`, ordinary | 6.223 | 921.174 | 565.879 |
+| 1,000 circles laid over, `Filter::Crisp` | 0.169 | 1.397 | 2.376 |
+| 1,000 light circles, `Filter::Crisp` | 0.199 | 3.372 | 4.813 |
+| 1,000 circles laid over, `Filter::Smooth` | 0.169 | 1.776 | 2.769 |
+| 1,000 light circles, `Filter::Smooth` | 0.231 | 10.671 | 9.014 |
+| one full-frame rectangle laid over | 0.164 | 0.893 | 1.494 |
+| one full-frame light rectangle | 0.200 | 3.972 | 5.254 |
+
+Light under `Filter::Smooth` costs what the design estimated, several
+times the same smoothed shapes laid over, on the integrated GPU and
+`llvmpipe`; the discrete GPU hides it. The reference's tables hold these
+rows, rounded.
+
+### Readings of the design
+
+Where the design left a choice, or its literal text and the code part, the
+reference describes what the code does:
+
+- **Color helpers.** A known name written on a value says "unknown method"
+  even without parentheses (`c.lighter`); the labels use the design's
+  templates (`c`, `f`, `a`), not the receiver's text. `c * x` takes the
+  `scale` label for any right operand; `c / d` and `c % d` keep the label
+  they had, and `f * c` keeps "expected a number". "Rounded" in C is a
+  truncation and a step up at `>= 0.5`, equal to `round` on the values it
+  sees, so `midnight_rt.h` needs no `math.h`. Plain GPU blocks are tested
+  with finite factors (a plain block may give any result for comparisons
+  with NaN); NaN and infinities are tested strict and on the CPU.
+- **Barriers that compose.** The barrier `mul`, `add` and `sub` of
+  `SHAPE_WGSL` XOR their results with `mn_z[0] ^ mn_z[1]`, so that nesting
+  two (`add(mul(a, b), c)`) cannot cancel the barrier and let a compiler
+  fuse an FMA; this holds the camera inverse of `fs` and every strict step
+  that builds on them.
+- **The tapered line's smoothed coverage** is written in the line's form
+  `clamp(min(0.5, -g) + min(0.5, g + 2 * r), 0, 1)`: the same function as
+  `min(g + 0.5, 0) - max(g - 0.5, -2r)`, but exactly 1 deep inside, so an
+  opaque interior pixel stays `±0`.
+- **The tapered line's test along a long line.** `A * C < B * B` is of
+  degree four, and its rounding grows with the distance along the line:
+  more than about `3000 * sqrt(2r + 1)` draw units from the first end, a
+  pixel more than a pixel outside can test inside. Device and reference
+  compute the same test, but the oriented quad and the reference's upright
+  bounds then hold different such pixels. The reference states it beside
+  the overflow of the products of degree four; the fixtures stay within
+  ±3000.
+- **`end:`** is a keyword; a call argument may be named `end:`, so that
+  `Draw.line(…, end: w)` gets its known-name error.
+- **Ellipse forms.** `Draw.ellipse` with six positional arguments gets the
+  rectangle's "takes its angle by name" error; `Ellipse(…)` and
+  `draw_ellipse` name `Draw.ellipse`.
+- **Oriented quads.** A rotated rectangle or image whose angle is zero or
+  subnormal keeps its upright box; a tapered line whose ends are one point
+  and a triangle with no area (by the quad's own arithmetic) use the
+  upright box. Corners are checked per vertex for finiteness and for lying
+  within 65,536 pixels of the viewport, all four deciding alike. The vertex
+  test of a NaN among an ellipse's numbers covers `n[0]` to `n[4]`.
+- **A gradient's text and JSON** are generated for each program in
+  `src/emit/types.rs`, as every record's are, instead of by runtime
+  functions `mn_sb_gradient` and `mn_json_gradient`. A member of a
+  gradient that is not one of its fields is
+  ``unknown field or method `x` for `Gradient` ``; the hidden fields give
+  ``unknown field `from` for `Gradient` ``.
+- **`midnight_strict.h` and `midnight_srgb.h`** are text the compiler
+  makes, as `midnight_font.h` is, so they are not entries of the runtime's
+  static table: their text joins the runtime key's hash and is written
+  into the cache's sources folder, or beside the build without a cache.
+- **The paint step** computes `t` in one WGSL function (`g_t`) from the
+  record, the strict Crisp point (`crisp_pt`, the steps of `fs`) and the
+  turn, called after coverage from `fs` and `fs_smooth`; the coverage cases
+  stay as they were, and one step reads the paint words.
+- **The second record of an instance.** Every GPU block that draws, in a
+  program with gradients, keeps the spare record, and the renderer binds
+  vertex buffer 1 one record further on for every span; the CPU buffer
+  likewise. A records cap below 2 is an `#error` under `MN_GRADIENTS`.
+  The masking of the kind word, and the vertex NaN test that leaves out a
+  second stop in `n[5]`, are in every program's shader; the paint step,
+  the second vertex buffer and its attribute exist only under
+  `MN_GRADIENTS`, and a program without gradients keeps its generated C
+  and WGSL.
+- **The `z:` sort** gives a continuation its head's key, skips
+  continuation records (known by their kind) and moves each with its head.
+- **`min` and `max`** of a triangle's box, and `max(h1, h2)` of a line
+  whose `l` is zero, are selects on `<` (the first of equal values),
+  mirrored by the reference with subnormals flushed.
+- **`blend:`** accepts `Blend::Over`, `Blend::Add` or a constant that holds
+  one through any chain of constants; any other expression of type `Blend`
+  is `` `blend:` takes a constant ``, and one of another type gets the
+  ordinary type error. `Blend` is put into a program when the source names
+  it or writes a `blend:` clause, after the other built-ins, and its
+  typedef is emitted only when a value has its type, so a clause-only
+  `blend: Blend::Over` leaves the C alone. `tir::SystemClauseKind::Blend`
+  exists for the checker's messages; the value is `tir::System.blend` and
+  never enters the clauses that run. The parser's empty clause is
+  "expected a blend expression after `blend:`".
+- **Light-system errors** are one per offending draw, with a note naming
+  the first light system that reaches it, in the form of the existing
+  notes ("light system `glow` calls `mark` here", "… reaches `label` from
+  here, through `labels`"); `z:` is marked at its value.
+- **The light module** shares `SHAPE_WGSL` as text through named pieces
+  joined at run time; the shape module's text is byte for byte what it
+  was for all sixteen combinations of `MN_TEXT`, `MN_IMAGES`,
+  `MN_GRADIENTS` and `MN_LIGHT`. The paint step is shared only under
+  `MN_GRADIENTS`; a light build without gradients paints the color. Light
+  draws' smoothed coverage writes `min`, `max`, `abs` and the limit to
+  0..1 as selects on `<` and a bit mask. `light_out` and the composite use
+  the barrier helpers without flushing subnormals (a subnormal light is
+  below a half float's resolution). `lo` is found by an 8-step binary
+  search over the table. The light target is cleared with the frame
+  pass's clear; its alpha is never read. A light target or copy the device
+  cannot make stops the program with "can't make a light target of WxH
+  pixels" or "can't make a copy of a frame of WxH pixels".
+- **Tests.** The uploads of `tests/run/light_split.12am` are held in
+  `light_split.captured.stats` by `light_stats`, which runs with captures
+  (the `.stats` harness blanks them, so no frame renders there). The light
+  system whose `when:` is false is part of `tests/run/light.12am`, whose
+  capture agrees with the reference exactly where no light covers.
+  `tests/fail/window_builtin_gradient` and `window_builtin_blend` hold the
+  two reserved names.
+- **The cost tables** this spec adds to the reference name their devices
+  generically ("a discrete GPU", "an integrated GPU", `llvmpipe`), the same
+  three as the tables before them.

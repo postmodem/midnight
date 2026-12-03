@@ -1,0 +1,7 @@
+# expect: `Blend` is a built-in name and can't be redefined
+# at: line 4, the name `Blend`
+
+enum Blend
+  Over
+  Add
+end

@@ -37,7 +37,7 @@ The first line of every JSON form, from the compiler and from a program,
 is
 
 ```json
-{"kind":"midnight","format":3,"version":"0.18.2"}
+{"kind":"midnight","format":3,"version":"0.19.0"}
 ```
 
 `format` is the version of the forms on this page, an integer; `version`
@@ -63,7 +63,10 @@ draws rather than all of them; `format` 3 came with Midnight 0.14, when
   `7.0385307e-26` and `-7.0385307e-26`. The text forms of `draws`, `query`
   and `resource` use the same rule.
 
-A `Color` is an array of its four bytes, `[r, g, b, a]`. An entity is the
+A `Color` is an array of its four bytes, `[r, g, b, a]`. A `Gradient` is
+the object `{"gradient":"down","from":[r,g,b,a],"to":[r,g,b,a]}`, with
+`"gradient"` one of `"down"`, `"right"` and `"out"` and its two colors in
+the order of the constructor's arguments. An entity is the
 string `to_s` gives it: `"Entity(3v1)"`, `"Entity(none)"`. An `Image` is an
 object of optional members, in this order: `name` (the declared name),
 `frame` (for a frame of a sheet, from 0), `flip_x` and `flip_y` (`true` or
@@ -290,7 +293,7 @@ the tick that last ended), then members by command:
 | `resize`, `scale`, `close`, `quit`, the keyboard and mouse commands | none |
 | `render`, `render ALPHA` | `alpha` (`Float`: `1.0` when omitted, or `ALPHA`) |
 | `capture FILE` | `file`, `frame_tick`, `pixel_width`, `pixel_height`, `crc` (eight hex digits, as the text) |
-| `draws`, `draws from N` | `frame_tick`, `width`, `height`, `background` (a color, with the `a` the program gave it), `view` (optional: present when logical `View` scaling is active or `View.filter` is not `Filter::Crisp`), `states` (optional: per-page deduplicated array of non-default `(layer, camera, filter)` states in order of first appearance among listed draws on this page), `count` (the draws in the frame, all of them), `from` (the first draw listed), `draws`: an array of at most 100 shapes |
+| `draws`, `draws from N` | `frame_tick`, `width`, `height`, `background` (a color, with the `a` the program gave it), `view` (optional: present when logical `View` scaling is active or `View.filter` is not `Filter::Crisp`), `states` (optional: per-page deduplicated array of non-default `(layer, camera, filter, blend)` states in order of first appearance among listed draws on this page), `count` (the draws in the frame, all of them), `from` (the first draw listed), `draws`: an array of at most 100 shapes |
 | `query …` | `count` (the entities that match, all of them), `from` (the first row listed), `rows`: an array of at most 100 rows |
 | `resource NAME` | `resource` (the name), `fields`: the resource as an object |
 
@@ -301,19 +304,24 @@ color, present for `"fit"` and `"integer"`), and `filter` (`"Pixel"` or
 `"Smooth"`, omitted when `"Crisp"`; required when `mode` is `"window"`). When
 `states` is present, each entry has `layer` (an integer), optional `camera`
 (`{"x":…,"y":…,"zoom":…,"angle":…}`, 64-bit `Float` numbers or non-finite
-strings, omitted for screen space), and optional `filter` (`"Crisp"`,
-`"Pixel"`, or `"Smooth"`, omitted when equal to `View.filter`).
+strings, omitted for screen space), optional `filter` (`"Crisp"`,
+`"Pixel"`, or `"Smooth"`, omitted when equal to `View.filter`), and
+optional `blend` (`"Add"`, omitted for `Blend::Over`).
 
-A shape is an object with `shape` (`rect`, `circle`, `line`, `triangle`,
-`text` or `image`) and its arguments in order under the names of the
-reference's table (`x`, `y`, `width`, `height`, `radius`, `x1` … `y3`,
-`text`, `size`, `image`, `scale`), each number a `Float32`, `text` a string
-and `image` an image object, then `color`, optional `angle` on `rect` and
-`image` (a `Float32`, or `"NaN"`, `"Infinity"`, `"-Infinity"`) when `angle:`
-was written, optional `z` (a `Float32`, or `"NaN"`, `"Infinity"`,
-`"-Infinity"`) when `z:` was written, and optional `state` (an integer index
-into this page's `states` array, omitted for the frame's default state). A
-string of any length is written whole.
+A shape is an object with `shape` (`rect`, `circle`, `ellipse`, `line`,
+`triangle`, `text` or `image`) and its arguments in order under the names
+of the reference's table (`x`, `y`, `width`, `height`, `radius`, `rx`,
+`ry`, `x1` … `y3`, `text`, `size`, `image`, `scale`), each number a
+`Float32`, `text` a string and `image` an image object, then `color` (for a
+draw painted with a gradient, its first color), optional `gradient`
+(`"down"`, `"right"` or `"out"`) and `to` (the second color), both present
+exactly when the paint is a gradient, optional `angle` on `rect`, `ellipse`
+and `image` (a `Float32`, or `"NaN"`, `"Infinity"`, `"-Infinity"`) when
+`angle:` was written, optional `end_width` on `line` (a `Float32`) when
+`end_width:` was written, optional `z` (a `Float32`, or `"NaN"`,
+`"Infinity"`, `"-Infinity"`) when `z:` was written, and optional `state`
+(an integer index into this page's `states` array, omitted for the frame's
+default state). A string of any length is written whole.
 
 ```json
 {"kind":"answer","name":"draws","command":"draws","line":2,"tick":1,"frame_tick":1,"width":64,"height":48,"background":[10,20,30,255],"count":3,"from":0,"draws":[{"shape":"circle","x":10.0,"y":10.0,"radius":2.25,"color":[4,5,6,7]},{"shape":"text","x":4.0,"y":4.5,"text":"SCORE 00040\nLIVES 3","size":24.0,"color":[255,255,255,255]},{"shape":"image","x":40.0,"y":52.5,"image":{"name":"MOTH","frame":2,"flip_x":true,"flip_y":false},"scale":2.0,"color":[255,255,255,255]}]}
@@ -324,6 +332,13 @@ A rotated rectangle and a quarter-turned, rotated image look like:
 ```json
 {"shape":"rect","x":120.0,"y":80.0,"width":8.0,"height":3.0,"color":[24,24,30,140],"angle":0.5}
 {"shape":"image","x":40.0,"y":52.5,"image":{"name":"CAR","flip_x":true,"flip_y":false,"turn":"cw"},"scale":2.0,"color":[255,255,255,255],"angle":-0.25}
+```
+
+A turned ellipse painted with a gradient, and a tapered line, look like:
+
+```json
+{"shape":"ellipse","x":240.0,"y":238.0,"rx":78.0,"ry":9.0,"color":[20,40,20,110],"gradient":"out","to":[20,40,20,0],"angle":0.05}
+{"shape":"line","x1":240.0,"y1":236.0,"x2":240.0,"y2":190.0,"width":14.0,"color":[78,56,40,255],"end_width":8.68}
 ```
 
 A row of `query` is an object: `entity`, then a member for each
