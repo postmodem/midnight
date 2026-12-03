@@ -2,20 +2,20 @@
 tick
 draws
 capture tree-start.png
-# Two seconds on, as the wind eases after a gust.
-tick 119
+# Six seconds on, as the wind eases after a gust.
+tick 359
 draws
-capture tree-120.png
+capture tree-360.png
 # The same tick drawn halfway from the tick before.
 render 0.5
 draws
-capture tree-120-half.png
+capture tree-360-half.png
 # Nine ticks into the next gust.
-tick 30
+tick 17
 draws
 capture tree-gust.png
 # The last leaves, the least lit, laid on top, and the first of the glows.
-draws from 1240
+draws from 2150
 # The window is closed.
 close
 tick
